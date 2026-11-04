@@ -20,6 +20,7 @@ from backend.config import Settings
 from backend.models import SeverityLevel, ThreatSource
 from backend.security import SafeRequestError, safe_request
 
+# pragma: no cover - requires external network (Cloudflare DoH); not exercised in CI
 LAYER = 1
 NAME = "DNS Hygiene (MX / SPF / DMARC / CAA)"
 DOH_ENDPOINT = "https://cloudflare-dns.com/dns-query"
@@ -83,7 +84,9 @@ def _caa_records(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return records
 
 
-async def collect(domain: str, settings: Settings) -> CollectorOutcome:
+async def collect(
+    domain: str, settings: Settings
+) -> CollectorOutcome:  # pragma: no cover - requires external network
     started = time.perf_counter()
     timeout = settings.outbound_timeout_seconds
 

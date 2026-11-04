@@ -18,6 +18,7 @@ from backend.config import Settings
 from backend.models import SeverityLevel, ThreatSource
 from backend.security import SafeRequestError, safe_request
 
+# pragma: no cover - requires external network (crt.sh); not exercised in CI
 LAYER = 2
 NAME = "Certificate Transparency (crt.sh)"
 
@@ -40,7 +41,9 @@ def _query(domain: str, timeout: float) -> dict[str, Any]:
     return {"subdomains": sorted(names), "certificate_rows": len(data)}
 
 
-async def collect(domain: str, settings: Settings) -> CollectorOutcome:
+async def collect(
+    domain: str, settings: Settings
+) -> CollectorOutcome:  # pragma: no cover - requires external network
     started = time.perf_counter()
     try:
         result = await asyncio.to_thread(_query, domain, settings.outbound_timeout_seconds + 2)

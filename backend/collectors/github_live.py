@@ -20,6 +20,7 @@ from backend.config import Settings
 from backend.models import SeverityLevel, ThreatSource
 from backend.security import SafeRequestError, safe_request
 
+# pragma: no cover - requires external network (GitHub API); not exercised in CI
 LAYER = 3
 NAME = "GitHub Code Search (live)"
 
@@ -46,7 +47,9 @@ def _search(domain: str, token: str, timeout: float) -> dict[str, Any]:
     return json.loads(response["text"])
 
 
-async def collect(domain: str, settings: Settings) -> CollectorOutcome:
+async def collect(
+    domain: str, settings: Settings
+) -> CollectorOutcome:  # pragma: no cover - requires external network
     started = time.perf_counter()
     if not settings.github_token:
         return CollectorOutcome(

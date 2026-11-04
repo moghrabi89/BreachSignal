@@ -19,6 +19,7 @@ from backend.config import Settings
 from backend.models import SeverityLevel, ThreatSource
 from backend.security import SafeRequestError, safe_request
 
+# pragma: no cover - requires external network (urlscan.io API); not exercised in CI
 LAYER = 3
 NAME = "urlscan.io (live scan)"
 SUBMIT_URL = "https://urlscan.io/api/v1/scan/"
@@ -54,7 +55,9 @@ def _fetch_result(uuid: str, timeout: float) -> dict[str, Any]:
     return json.loads(response["text"])
 
 
-async def collect(domain: str, settings: Settings) -> CollectorOutcome:
+async def collect(
+    domain: str, settings: Settings
+) -> CollectorOutcome:  # pragma: no cover - requires external network
     started = time.perf_counter()
     timeout = settings.outbound_timeout_seconds
     api_key = settings.urlscan_api_key

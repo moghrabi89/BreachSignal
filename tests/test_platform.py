@@ -10,6 +10,7 @@ every domain is an IANA-reserved documentation name.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 import unittest
@@ -20,6 +21,7 @@ from backend.config import PROJECT_ROOT, ConfigError, load_settings
 from backend.engine.nlp_extractor import ThreatEntityExtractor
 from backend.engine.risk_scorer import ThreatRiskScorer
 from backend.engine.stix_generator import STIX21BundleGenerator, validate_bundle
+from backend.logging_config import JsonFormatter, configure_logging
 from backend.security import SafeRequestError, safe_request, sign_payload
 from tests.support import TEST_API_KEY, TestServer
 
@@ -1080,6 +1082,15 @@ class FrontendHygieneTests(unittest.TestCase):
             env_text = env_path.read_text(encoding="utf-8")
             self.assertNotIn("super-secret", env_text.lower())
             self.assertNotIn("SecureTorPass", env_text)
+
+
+class LoggingConfigTests(unittest.TestCase):
+    def test_logging_config_creates_json_formatter(self) -> None:
+        configure_logging("INFO")
+        root = logging.getLogger()
+        self.assertTrue(any(isinstance(h, logging.StreamHandler) for h in root.handlers))
+        formatter = root.handlers[0].formatter if root.handlers else None
+        self.assertIsInstance(formatter, JsonFormatter)
 
 
 if __name__ == "__main__":

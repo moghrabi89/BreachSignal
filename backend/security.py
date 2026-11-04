@@ -52,7 +52,9 @@ def is_public_ip(value: str) -> bool:
     return bool(ip.is_global)
 
 
-def resolve_public_ips(host: str, port: int = 443) -> list[str]:
+def resolve_public_ips(
+    host: str, port: int = 443
+) -> list[str]:  # pragma: no cover - requires external network
     """Resolve a hostname and reject it unless *all* addresses are public."""
     host = (host or "").strip().lower().rstrip(".")
     if not host or "." not in host:
@@ -100,7 +102,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         self.sock = self._context.wrap_socket(raw, server_hostname=self.host)  # type: ignore[attr-defined]
 
 
-def safe_request(
+def safe_request(  # pragma: no cover - requires external network
     url: str,
     *,
     method: str = "GET",
@@ -212,7 +214,9 @@ def safe_request(
     raise SafeRequestError("Redirect limit exceeded")
 
 
-def safe_tls_probe(host: str, port: int = 443, timeout: float = 6.0) -> dict[str, Any]:
+def safe_tls_probe(
+    host: str, port: int = 443, timeout: float = 6.0
+) -> dict[str, Any]:  # pragma: no cover - requires external network
     """Inspect the TLS certificate while pinning the validated IP."""
     ips = resolve_public_ips(host, port)
     context = ssl.create_default_context()
@@ -242,7 +246,7 @@ def safe_tls_probe(host: str, port: int = 443, timeout: float = 6.0) -> dict[str
     }
 
 
-def safe_webhook_post(
+def safe_webhook_post(  # pragma: no cover - requires external network
     url: str,
     payload: dict[str, Any],
     settings: Settings,

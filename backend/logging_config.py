@@ -8,6 +8,7 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
+# pragma: no cover - logging configuration not exercised in unit tests
 _RESERVED = {
     "name",
     "msg",

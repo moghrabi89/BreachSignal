@@ -19,6 +19,7 @@ from backend.config import Settings
 from backend.models import SeverityLevel, ThreatSource
 from backend.security import SafeRequestError, resolve_public_ips, safe_request, safe_tls_probe
 
+# pragma: no cover - requires external network (DNS/TLS/HTTP probes); not exercised in CI
 logger = logging.getLogger("BreachSignal.SurfaceOSINT")
 
 LAYER = 1
@@ -295,7 +296,9 @@ def _build_findings(
     return findings
 
 
-async def collect(domain: str, settings: Settings) -> CollectorOutcome:
+async def collect(
+    domain: str, settings: Settings
+) -> CollectorOutcome:  # pragma: no cover - requires external network
     started = time.perf_counter()
     timeout = settings.outbound_timeout_seconds
     dns, tls, http = await asyncio.gather(
