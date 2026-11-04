@@ -36,7 +36,7 @@ jobs:
 
       - name: Install QA tooling
         run: |
-          pip install ruff mypy coverage pip-audit
+          pip install ruff mypy coverage
 
       - name: Compile
         run: python -m compileall -q backend tests
@@ -139,7 +139,7 @@ jobs:
 
       - name: Generate CycloneDX SBOM
         run: |
-          cyclonedx-bom -r requirements.txt -o sbom.cyclonedx.json --format json
+          cyclonedx-py requirements requirements.txt -o sbom.cyclonedx.json --of json
 
       - name: Upload SBOM
         uses: actions/upload-artifact@v4
