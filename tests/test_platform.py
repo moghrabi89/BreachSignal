@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import unittest
 from unittest import mock
 
@@ -176,7 +177,11 @@ class RemediationWebhookTests(unittest.TestCase):
         response = server.request(
             "/api/scan",
             method="POST",
-            body={"domain": "example.com", "deep_scan_surface": False},
+            body={
+                "domain": "example.com",
+                "deep_scan_surface": False,
+                "include_simulated": True,
+            },
         )
         self.assertEqual(response.status, 200, response.text)
         return response.json()["threats"][0]["id"]
@@ -540,7 +545,11 @@ class AuditAndOverrideTests(unittest.TestCase):
             scan = server.request(
                 "/api/scan",
                 method="POST",
-                body={"domain": "example.com", "deep_scan_surface": False},
+                body={
+                    "domain": "example.com",
+                    "deep_scan_surface": False,
+                    "include_simulated": True,
+                },
             ).json()
             threat_id = scan["threats"][0]["id"]
             original = scan["threats"][0]["risk_score"]
@@ -550,7 +559,6 @@ class AuditAndOverrideTests(unittest.TestCase):
                 method="POST",
                 body={
                     "new_score": 12.5,
-                    "analyst_id": "SOC_LEAD_ANALYST",
                     "reason": "Validated by analyst during triage",
                 },
             )
@@ -577,7 +585,11 @@ class AuditAndOverrideTests(unittest.TestCase):
             scan = server.request(
                 "/api/scan",
                 method="POST",
-                body={"domain": "example.com", "deep_scan_surface": False},
+                body={
+                    "domain": "example.com",
+                    "deep_scan_surface": False,
+                    "include_simulated": True,
+                },
             ).json()
             threat_id = scan["threats"][0]["id"]
             bad_reason = server.request(
@@ -669,7 +681,11 @@ class AssetAndStealerTests(unittest.TestCase):
             server.request(
                 "/api/scan",
                 method="POST",
-                body={"domain": "example.com", "deep_scan_surface": False},
+                body={
+                    "domain": "example.com",
+                    "deep_scan_surface": False,
+                    "include_simulated": True,
+                },
             )
             records = server.request("/api/stealers?active_only=true&limit=10").json()
             self.assertGreater(records["total"], 0)
@@ -693,7 +709,11 @@ class StixAndTaxiiTests(unittest.TestCase):
             server.request(
                 "/api/scan",
                 method="POST",
-                body={"domain": "example.com", "deep_scan_surface": False},
+                body={
+                    "domain": "example.com",
+                    "deep_scan_surface": False,
+                    "include_simulated": True,
+                },
             )
             first = server.request("/api/export/stix/example.com")
             self.assertEqual(first.status, 200)
@@ -721,7 +741,11 @@ class StixAndTaxiiTests(unittest.TestCase):
             server.request(
                 "/api/scan",
                 method="POST",
-                body={"domain": "example.com", "deep_scan_surface": False},
+                body={
+                    "domain": "example.com",
+                    "deep_scan_surface": False,
+                    "include_simulated": True,
+                },
             )
             discovery = server.request("/taxii2/")
             self.assertEqual(discovery.status, 200)
@@ -782,7 +806,11 @@ class StixAndTaxiiTests(unittest.TestCase):
             server.request(
                 "/api/scan",
                 method="POST",
-                body={"domain": "example.com", "deep_scan_surface": False},
+                body={
+                    "domain": "example.com",
+                    "deep_scan_surface": False,
+                    "include_simulated": True,
+                },
             )
             listings = server.request("/api/iab?limit=10").json()
             self.assertGreater(listings["total"], 0)
@@ -829,7 +857,8 @@ class WebhookSecurityTests(unittest.TestCase):
 
     def test_webhook_receiver_requires_signature_when_configured(self) -> None:
         body = b'{"event":"unit-test"}'
-        with TestServer(webhook_signing_secret="unit-test-secret") as server:
+        secret = "unit-test-secret"
+        with TestServer(webhook_signing_secret=secret) as server:
             unsigned = server.request(
                 "/api/webhook/receiver", method="POST", body=body, raw=True, key=None
             )
@@ -845,6 +874,8 @@ class WebhookSecurityTests(unittest.TestCase):
             )
             self.assertEqual(bad.status, 401)
 
+            timestamp = str(int(time.time()))
+            nonce = "unit-test-nonce-0001"
             good = server.request(
                 "/api/webhook/receiver",
                 method="POST",
@@ -852,13 +883,19 @@ class WebhookSecurityTests(unittest.TestCase):
                 raw=True,
                 key=None,
                 headers={
-                    "X-BreachSignal-Signature": sign_payload("unit-test-secret", body)
+                    "X-BreachSignal-Timestamp": timestamp,
+                    "X-BreachSignal-Nonce": nonce,
+                    "X-BreachSignal-Signature": sign_payload(
+                        secret, body, timestamp=timestamp, nonce=nonce
+                    ),
                 },
             )
             self.assertEqual(good.status, 200)
             self.assertEqual(good.json()["status"], "ACCEPTED")
 
             array_body = b"[]"
+            invalid_ts = str(int(time.time()))
+            invalid_nonce = "unit-test-nonce-0002"
             invalid = server.request(
                 "/api/webhook/receiver",
                 method="POST",
@@ -866,7 +903,11 @@ class WebhookSecurityTests(unittest.TestCase):
                 raw=True,
                 key=None,
                 headers={
-                    "X-BreachSignal-Signature": sign_payload("unit-test-secret", array_body)
+                    "X-BreachSignal-Timestamp": invalid_ts,
+                    "X-BreachSignal-Nonce": invalid_nonce,
+                    "X-BreachSignal-Signature": sign_payload(
+                        secret, array_body, timestamp=invalid_ts, nonce=invalid_nonce
+                    ),
                 },
             )
             self.assertEqual(invalid.status, 400)

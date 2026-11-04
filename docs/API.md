@@ -245,8 +245,13 @@ SOAR/IdP playbook.
 - In demo mode, only `example.com`, `example.net`, `example.org`, `.example`,
   `.test`, and `.invalid` are accepted unless an operator explicitly enables
   real targets.
-- `deep_scan_surface=false` disables live DNS/TLS/HTTP.
+- `deep_scan_surface=false` disables live DNS/TLS/HTTP and DNS hygiene.
 - `include_simulated=false` disables every demo layer.
+- DNS hygiene (MX/SPF/DMARC/CAA) runs live at layer 1 whenever
+  `deep_scan_surface=true`; no API key is required.
+- urlscan.io runs live at layer 3 whenever `deep_scan_code` or
+  `deep_scan_paste` is true and `URLSCAN_API_KEY` is configured; otherwise it
+  is reported as `skipped`.
 
 Response shape (abridged):
 

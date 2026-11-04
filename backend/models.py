@@ -13,7 +13,6 @@ _DOMAIN_RE = re.compile(
     r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
 )
 _RESERVED_SUFFIXES = (".local", ".internal", ".localhost", ".home.arpa", ".onion")
-_ANALYST_RE = re.compile(r"^[A-Za-z0-9_.@-]{3,64}$")
 
 
 def normalize_domain(value: str) -> str:
@@ -70,6 +69,7 @@ class ThreatSource(str, Enum):
 
 class DataOrigin(str, Enum):
     LIVE = "LIVE"
+    MANUAL = "MANUAL"
     SIMULATED = "SIMULATED"
 
 
@@ -99,7 +99,7 @@ class ThreatFinding(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     remediation_action: str = Field(max_length=1000)
     status: str = Field(default="ACTIVE", max_length=64)
-    data_origin: DataOrigin = DataOrigin.SIMULATED
+    data_origin: DataOrigin = DataOrigin.LIVE
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -121,7 +121,7 @@ class StealerCredential(BaseModel):
     autofill_count: int = Field(default=0, ge=0)
     has_active_session: bool = False
     remediation_status: str = "PENDING"
-    data_origin: DataOrigin = DataOrigin.SIMULATED
+    data_origin: DataOrigin = DataOrigin.MANUAL
 
 
 class InitialAccessListing(BaseModel):
@@ -142,7 +142,7 @@ class InitialAccessListing(BaseModel):
     escrow_verified: bool = False
     mitre_kill_chain_stage: str = Field(max_length=200)
     recommended_mitigation: str = Field(max_length=1000)
-    data_origin: DataOrigin = DataOrigin.SIMULATED
+    data_origin: DataOrigin = DataOrigin.MANUAL
 
 
 class Asset(BaseModel):
@@ -158,6 +158,8 @@ class Asset(BaseModel):
     total_threats_detected: int = Field(default=0, ge=0)
     average_risk_score: float = Field(default=0.0, ge=0.0, le=100.0)
     data_origin: DataOrigin = DataOrigin.LIVE
+    verification_status: str = "UNVERIFIED"
+    verified_at: Optional[str] = None
 
 
 class AssetCreate(BaseModel):
@@ -198,7 +200,7 @@ class ScanRequest(BaseModel):
     deep_scan_teleint: bool = True
     deep_scan_darknet: bool = True
     deep_scan_iab: bool = True
-    include_simulated: bool = True
+    include_simulated: bool = False
 
     @field_validator("domain")
     @classmethod
@@ -219,14 +221,6 @@ class AnalystOverrideRequest(BaseModel):
 
     new_score: float = Field(ge=1.0, le=100.0)
     reason: str = Field(min_length=5, max_length=500)
-    analyst_id: str = Field(default="SOC_LEAD_ANALYST", max_length=64)
-
-    @field_validator("analyst_id")
-    @classmethod
-    def _analyst(cls, value: str) -> str:
-        if not _ANALYST_RE.fullmatch(value):
-            raise ValueError("analyst_id contains unsupported characters")
-        return value
 
 
 class RemediationRequest(BaseModel):
@@ -263,6 +257,35 @@ class ApiKeyCreate(BaseModel):
         max_length=32,
         pattern=r"^[a-z0-9][a-z0-9-]{1,31}$",
     )
+    expires_in_days: int = Field(default=0, ge=0, le=3650)
+
+
+class IABImportItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    broker_handle: str = Field(min_length=1, max_length=120)
+    target_domain_hint: str = Field(min_length=3, max_length=200)
+    target_industry: str = Field(default="Unknown", max_length=120)
+    target_country: str = Field(default="Unknown", max_length=120)
+    revenue_range: str = Field(default="Unknown", max_length=120)
+    access_type: str = Field(min_length=1, max_length=200)
+    privilege_level: str = Field(default="Unknown", max_length=200)
+    asking_price_usd: int = Field(default=0, ge=0)
+    asking_price_crypto: str = Field(default="", max_length=120)
+    forum_origin: str = Field(default="Manual import", max_length=200)
+    escrow_verified: bool = False
+    mitre_kill_chain_stage: str = Field(default="Initial Access (TA0001)", max_length=200)
+    recommended_mitigation: str = Field(
+        default="Validate the claim and review authentication logs.", max_length=1000
+    )
+    source_reference: str = Field(default="", max_length=500)
+
+
+class IABImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: List[IABImportItem] = Field(min_length=1, max_length=500)
+    source: str = Field(default="Manual import", max_length=120)
 
 
 class Paginated(BaseModel):

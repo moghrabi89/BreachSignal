@@ -85,15 +85,16 @@ def _as_list(name: str, default: Iterable[str] = ()) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "BreachSignal CTI Platform"
-    version: str = "0.0.1"
+    version: str = "0.1.0"
     environment: str = "development"
     host: str = "127.0.0.1"
     port: int = 8000
     log_level: str = "INFO"
 
-    # Data & demo behaviour
-    demo_mode: bool = True
-    seed_demo_data: bool = True
+    # Data & demo behaviour. Demo collectors are opt-in only; a normal
+    # deployment runs real collectors and never fabricates evidence.
+    demo_mode: bool = False
+    seed_demo_data: bool = False
     allow_real_targets_in_demo: bool = False
     demo_target_allowlist: tuple[str, ...] = (
         "example.com",
@@ -104,10 +105,21 @@ class Settings:
         ".invalid",
     )
 
+    # Target authorisation. Real targets must publish a TXT record unless the
+    # operator explicitly accepts responsibility for unverified scanning.
+    require_target_verification: bool = True
+    allow_unverified_targets: bool = False
+    verification_txt_prefix: str = "_breachsignal"
+
+    # Scan concurrency / queueing
+    max_concurrent_scans: int = 2
+    scan_queue_size: int = 50
+
     # Authentication
     require_api_key: bool = True
     api_key: Optional[str] = None
     generated_api_key: bool = False
+    api_key_default_ttl_days: int = 0
 
     # HTTP security
     allowed_origins: tuple[str, ...] = (
@@ -115,7 +127,8 @@ class Settings:
         "http://localhost:8000",
     )
     allowed_hosts: tuple[str, ...] = ("*",)
-    rate_limit_per_minute: int = 60
+    rate_limit_per_minute: int = 120
+    rate_limit_backend: str = "memory"
     trust_proxy_headers: bool = False
     metrics_public: bool = False
     max_body_bytes: int = 1_048_576
@@ -128,16 +141,21 @@ class Settings:
     scan_timeout_seconds: float = 20.0
     outbound_timeout_seconds: float = 6.0
     webhook_allowed_hosts: tuple[str, ...] = ()
+    allow_unlisted_webhooks: bool = False
     allow_insecure_webhooks: bool = False
     webhook_signing_secret: Optional[str] = None
+    webhook_replay_window_seconds: int = 300
 
     # Optional external audit anchoring (not a WORM store by itself)
     audit_anchor_url: Optional[str] = None
     audit_anchor_secret: Optional[str] = None
     audit_anchor_timeout_seconds: float = 10.0
+    audit_retention_days: int = 0
 
     # Optional live integrations (disabled unless configured)
     github_token: Optional[str] = None
+    hibp_api_key: Optional[str] = None
+    urlscan_api_key: Optional[str] = None
 
     frontend_dir: Path = field(default=DEFAULT_FRONTEND_DIR)
 
@@ -162,6 +180,16 @@ class Settings:
             "demo_mode": self.demo_mode,
             "auth_required": self.auth_enabled,
             "max_body_bytes": self.max_body_bytes,
+            "target_verification_required": self.require_target_verification,
+            "allow_unverified_targets": self.allow_unverified_targets,
+            "live_sources": [
+                "Surface DNS/TLS/HTTP",
+                "Certificate Transparency",
+                "DNS email/CAA hygiene",
+                "urlscan.io",
+                *(["GitHub Code Search"] if self.github_token else []),
+                *(["Have I Been Pwned"] if self.hibp_api_key else []),
+            ],
         }
 
 
@@ -178,7 +206,7 @@ def load_settings(overrides: Optional[Dict[str, object]] = None) -> Settings:
     if environment not in {"development", "staging", "production"}:
         raise ConfigError("ENVIRONMENT must be development, staging or production")
 
-    demo_default = environment != "production"
+    demo_default = False
     demo_mode = _as_bool("DEMO_MODE", demo_default)
     if environment == "production" and demo_mode:
         raise ConfigError("DEMO_MODE must be false when ENVIRONMENT=production")
@@ -210,16 +238,19 @@ def load_settings(overrides: Optional[Dict[str, object]] = None) -> Settings:
 
     db_path = Path(_env("BREACHSIGNAL_DB_PATH", str(PROJECT_ROOT / "breachsignal.db")) or "")
     audit_path = Path(_env("AUDIT_LOG_PATH", str(PROJECT_ROOT / "audit.jsonl")) or "")
+    rate_limit_backend = (_env("RATE_LIMIT_BACKEND", "memory") or "memory").lower()
+    if rate_limit_backend not in {"memory", "sqlite"}:
+        raise ConfigError("RATE_LIMIT_BACKEND must be 'memory' or 'sqlite'")
 
     settings = Settings(
         app_name=_env("APP_NAME", "BreachSignal CTI Platform") or "BreachSignal CTI Platform",
-        version=_env("APP_VERSION", "0.0.1") or "0.0.1",
+        version=_env("APP_VERSION", "0.1.0") or "0.1.0",
         environment=environment,
         host=_env("HOST", "127.0.0.1") or "127.0.0.1",
         port=_as_int("PORT", 8000, 1),
         log_level=(_env("LOG_LEVEL", "INFO") or "INFO").upper(),
         demo_mode=demo_mode,
-        seed_demo_data=_as_bool("SEED_DEMO_DATA", demo_mode),
+        seed_demo_data=_as_bool("SEED_DEMO_DATA", False),
         allow_real_targets_in_demo=_as_bool("ALLOW_REAL_TARGETS_IN_DEMO", False),
         demo_target_allowlist=tuple(
             item.lower() for item in _as_list(
@@ -227,12 +258,19 @@ def load_settings(overrides: Optional[Dict[str, object]] = None) -> Settings:
                 ("example.com", "example.net", "example.org", ".example", ".test", ".invalid"),
             )
         ),
+        require_target_verification=_as_bool("REQUIRE_TARGET_VERIFICATION", True),
+        allow_unverified_targets=_as_bool("ALLOW_UNVERIFIED_TARGETS", False),
+        verification_txt_prefix=_env("VERIFICATION_TXT_PREFIX", "_breachsignal") or "_breachsignal",
+        max_concurrent_scans=_as_int("MAX_CONCURRENT_SCANS", 2, 1),
+        scan_queue_size=_as_int("SCAN_QUEUE_SIZE", 50, 1),
         require_api_key=require_api_key,
         api_key=api_key,
         generated_api_key=generated,
+        api_key_default_ttl_days=_as_int("API_KEY_DEFAULT_TTL_DAYS", 0, 0),
         allowed_origins=allowed_origins,
         allowed_hosts=allowed_hosts,
-        rate_limit_per_minute=_as_int("RATE_LIMIT_PER_MINUTE", 60, 1),
+        rate_limit_per_minute=_as_int("RATE_LIMIT_PER_MINUTE", 120, 1),
+        rate_limit_backend=rate_limit_backend,
         trust_proxy_headers=_as_bool("TRUST_PROXY_HEADERS", False),
         metrics_public=_as_bool("METRICS_PUBLIC", False),
         max_body_bytes=_as_int("MAX_BODY_BYTES", 1_048_576, 1024),
@@ -243,12 +281,17 @@ def load_settings(overrides: Optional[Dict[str, object]] = None) -> Settings:
         webhook_allowed_hosts=tuple(
             host.lower() for host in _as_list("WEBHOOK_ALLOWED_HOSTS")
         ),
+        allow_unlisted_webhooks=_as_bool("ALLOW_UNLISTED_WEBHOOKS", False),
         allow_insecure_webhooks=_as_bool("ALLOW_INSECURE_WEBHOOKS", False),
         webhook_signing_secret=_env("WEBHOOK_SIGNING_SECRET"),
+        webhook_replay_window_seconds=_as_int("WEBHOOK_REPLAY_WINDOW_SECONDS", 300, 30),
         audit_anchor_url=_env("AUDIT_ANCHOR_URL"),
         audit_anchor_secret=_env("AUDIT_ANCHOR_SECRET"),
         audit_anchor_timeout_seconds=_as_float("AUDIT_ANCHOR_TIMEOUT_SECONDS", 10.0, 1.0),
+        audit_retention_days=_as_int("AUDIT_RETENTION_DAYS", 0, 0),
         github_token=_env("GITHUB_TOKEN"),
+        hibp_api_key=_env("HIBP_API_KEY"),
+        urlscan_api_key=_env("URLSCAN_API_KEY"),
         frontend_dir=Path(_env("FRONTEND_DIR", str(DEFAULT_FRONTEND_DIR)) or ""),
     )
 

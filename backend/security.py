@@ -29,14 +29,12 @@ from collections import defaultdict, deque
 from typing import Any, Deque, Dict, Iterable, Optional, Tuple
 from urllib.parse import urljoin, urlsplit
 
-from fastapi import HTTPException, Request, Security
-from fastapi.security import APIKeyHeader
+from fastapi import Request
 
 from backend.config import Settings
 
 logger = logging.getLogger("BreachSignal.Security")
 
-API_KEY_HEADER = APIKeyHeader(name="X-API-Key", auto_error=False)
 MAX_REDIRECTS = 3
 ALLOWED_PORTS = {80, 443}
 
@@ -123,12 +121,22 @@ def safe_request(
     current_method = method.upper()
     current_body = body
     request_headers = {
-        "User-Agent": "BreachSignal-CTI/0.0.1 (+https://breachsignal.local)",
+        "User-Agent": "BreachSignal-CTI/0.1.0 (+https://breachsignal.local)",
         "Accept": "*/*",
         "Accept-Encoding": "identity",
         "Connection": "close",
         **(headers or {}),
     }
+    sensitive_headers = {
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "x-api-key",
+        "x-breachsignal-signature",
+        "x-breachsignal-timestamp",
+        "x-breachsignal-nonce",
+    }
+    current_origin: Optional[Tuple[str, str, int]] = None
 
     for _hop in range(max_redirects + 1):
         parts = urlsplit(current)
@@ -147,6 +155,16 @@ def safe_request(
             raise SafeRequestError("Invalid port") from exc
         if port not in ALLOWED_PORTS:
             raise SafeRequestError("Only ports 80 and 443 are allowed")
+
+        origin = (scheme, host, port)
+        if current_origin is None:
+            current_origin = origin
+        elif origin != current_origin:
+            # Credentials must never follow a redirect to a different origin.
+            for key in list(request_headers):
+                if key.lower() in sensitive_headers:
+                    request_headers.pop(key, None)
+            current_origin = origin
 
         ips = resolve_public_ips(host, port)
         path = parts.path or "/"
@@ -236,7 +254,12 @@ def safe_webhook_post(
     extra_headers: Optional[Dict[str, str]] = None,
     timeout: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Validate the destination and deliver a JSON webhook with no redirects."""
+    """Validate the destination and deliver a JSON webhook with no redirects.
+
+    A delivery is successful only when the remote end returns HTTP 2xx. Any
+    other status is a failure and must be dead-lettered by the caller; the
+    platform never reports an external action that did not happen.
+    """
     parts = urlsplit(url)
     host = (parts.hostname or "").lower()
     if settings.webhook_allowed_hosts:
@@ -248,6 +271,11 @@ def safe_webhook_post(
             raise SafeRequestError(
                 "Webhook destination is not in WEBHOOK_ALLOWED_HOSTS"
             )
+    elif not settings.allow_unlisted_webhooks:
+        raise SafeRequestError(
+            "Webhook destinations must be explicitly listed in WEBHOOK_ALLOWED_HOSTS "
+            "(or set ALLOW_UNLISTED_WEBHOOKS=true for a controlled test environment)"
+        )
 
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     response = safe_request(
@@ -260,8 +288,10 @@ def safe_webhook_post(
         max_redirects=0,
         require_https=not settings.allow_insecure_webhooks,
     )
+    status = int(response["status"])
     return {
-        "status_code": response["status"],
+        "status_code": status,
+        "delivered": 200 <= status < 300,
         "response_preview": response["text"][:200],
         "ip": response["ip"],
     }
@@ -316,48 +346,34 @@ def client_ip(request: Request, settings: Settings) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _bearer_token(request: Request) -> Optional[str]:
-    header = request.headers.get("authorization", "")
-    if header.lower().startswith("bearer "):
-        return header[7:].strip()
-    return None
+def sign_payload(
+    secret: str,
+    body: bytes,
+    timestamp: Optional[str] = None,
+    nonce: Optional[str] = None,
+) -> str:
+    """Sign a payload.
+
+    When ``timestamp`` and ``nonce`` are supplied the signature binds the body
+    to a time window and a one-time value, defeating replay attacks.
+    """
+    material = body
+    if timestamp is not None:
+        material = f"{timestamp}.{nonce or ''}.".encode("utf-8") + body
+    return "sha256=" + hmac.new(secret.encode("utf-8"), material, hashlib.sha256).hexdigest()
 
 
-def request_has_valid_key(request: Request, settings: Settings) -> bool:
-    """Check a request API key without raising (used by the webhook receiver)."""
-    if not settings.auth_enabled:
-        return True
-    token = request.headers.get("x-api-key") or _bearer_token(request)
-    return bool(token and settings.api_key and hmac.compare_digest(token, settings.api_key))
-
-
-def make_auth_dependency(settings: Settings):
-    async def require_api_key(
-        request: Request,
-        x_api_key: Optional[str] = Security(API_KEY_HEADER),
-    ) -> str:
-        if not settings.auth_enabled:
-            return "anonymous"
-        token = x_api_key or _bearer_token(request)
-        if token and settings.api_key and hmac.compare_digest(token, settings.api_key):
-            return "authenticated"
-        raise HTTPException(
-            status_code=401,
-            detail="Unauthorized: provide a valid X-API-Key header or Bearer token.",
-            headers={"WWW-Authenticate": "ApiKey"},
-        )
-
-    return require_api_key
-
-
-def sign_payload(secret: str, body: bytes) -> str:
-    return "sha256=" + hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-
-
-def verify_signature(secret: str, body: bytes, signature: Optional[str]) -> bool:
+def verify_signature(
+    secret: str,
+    body: bytes,
+    signature: Optional[str],
+    timestamp: Optional[str] = None,
+    nonce: Optional[str] = None,
+) -> bool:
     if not signature:
         return False
-    return hmac.compare_digest(sign_payload(secret, body), signature.strip())
+    expected = sign_payload(secret, body, timestamp=timestamp, nonce=nonce)
+    return hmac.compare_digest(expected, signature.strip())
 
 
 class BodyTooLarge(Exception):
@@ -452,8 +468,8 @@ class SecurityHeadersMiddleware:
         csp = (
             "default-src 'self'; base-uri 'self'; object-src 'none'; "
             "frame-ancestors 'none'; img-src 'self' data:; "
-            "font-src 'self' https://fonts.gstatic.com; "
-            "style-src 'self' https://fonts.googleapis.com; "
+            "font-src 'self'; "
+            "style-src 'self'; "
             "script-src 'self'; connect-src 'self'; form-action 'self'"
         )
         if settings.is_production:
@@ -467,8 +483,22 @@ class SecurityHeadersMiddleware:
             b"cross-origin-opener-policy": b"same-origin",
             b"cross-origin-resource-policy": b"same-origin",
         }
+        # Swagger UI loads its assets from a CDN. Only the documentation route
+        # receives the relaxed policy; the application itself stays strict.
+        docs_csp = (
+            "default-src 'self'; base-uri 'self'; object-src 'none'; "
+            "frame-ancestors 'none'; img-src 'self' data: https://fastapi.tiangolo.com; "
+            "font-src 'self' https://fonts.gstatic.com; "
+            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
+            "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+            "connect-src 'self'; form-action 'self'"
+        )
+        self.docs_headers = {**self.headers, b"content-security-policy": docs_csp.encode()}
         if settings.is_production:
             self.headers[b"strict-transport-security"] = (
+                b"max-age=31536000; includeSubDomains; preload"
+            )
+            self.docs_headers[b"strict-transport-security"] = (
                 b"max-age=31536000; includeSubDomains; preload"
             )
 
@@ -477,11 +507,18 @@ class SecurityHeadersMiddleware:
             await self.app(scope, receive, send)
             return
 
+        path = scope.get("path", "")
+        selected = (
+            self.docs_headers
+            if path.startswith("/api/docs") or path.startswith("/api/openapi")
+            else self.headers
+        )
+
         async def send_wrapper(message):
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
                 existing = {key.lower() for key, _ in headers}
-                for key, value in self.headers.items():
+                for key, value in selected.items():
                     if key not in existing:
                         headers.append((key, value))
                 message["headers"] = headers

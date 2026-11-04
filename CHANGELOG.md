@@ -2,6 +2,59 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [0.1.0] — 2026-11-04
+
+### Real collectors (live by default)
+
+- Added `backend/collectors/dns_hygiene.py` (layer 1): live DNS-over-HTTPS
+  queries for MX, SPF, DMARC and CAA records via Cloudflare's public resolver.
+  Produces informational hygiene findings marked `data_origin=LIVE`; no API key
+  required.
+- Added `backend/collectors/urlscan.py` (layer 3): optional live urlscan.io
+  passive scan. Requires `URLSCAN_API_KEY`; reported as `skipped` when unset so
+  no results are fabricated.
+- `backend/collectors/registry.py` now runs live collectors by default. Demo
+  collectors run only when `demo_mode=true` AND `include_simulated=true`;
+  otherwise the layer is reported as skipped.
+- Surface OSINT / DNS hygiene details are keyed per collector so adding a new
+  layer-1 collector never overwrites the surface probe payload.
+
+### Honesty and data origin
+
+- `include_simulated` defaults to `false`; simulated rows are excluded from the
+  real aggregate risk score and are never treated as evidence.
+- `DataOrigin.MANUAL` added for manual stealer/IAB imports; the stealer ingest
+  parser marks records `MANUAL`.
+- Normalized version line to `0.1.0`.
+- `example.com`, `keeperxtech.site` and subdomains are the authorized test
+  targets; real third-party organizations are never scanned.
+
+### Security and reliability
+
+- Atomic scan persistence: asset upsert, threat/stealer/IAB inserts and stats
+  recomputation now commit or roll back in a single SQLite transaction
+  (`Database.persist_scan_atomic`).
+- Webhook deliveries accept only HTTP 2xx as success; failures go to the DLQ.
+- Webhook signatures bind `timestamp.nonce.body`; the receiver requires
+  `X-BreachSignal-Timestamp` and `X-BreachSignal-Nonce` and rejects replay.
+- DLQ/audit detail access is gated by role; signature headers are redacted in
+  DLQ storage.
+- Bootstrap key is one-time/revocable; it is never forced to `admin` on every
+  boot. API keys support `expires_in_days` and rotation.
+- Target ownership verification via DNS TXT (`_breachsignal.<domain>`), with an
+  explicit `ALLOW_UNVERIFIED_TARGETS` override.
+- Redirect credential stripping and CSP restricted to self-hosted fonts and
+  docs (external Google Fonts removed from the frontend).
+
+### Frontend and tests
+
+- Removed external Google Fonts from `frontend/index.html`; system/self-hosted
+  font stack used instead.
+- Full standard-library suite: 51 tests passing (Python 3.11/3.12 on CI, 3.15
+  locally). Tests updated for `include_simulated` opt-in, timestamp/nonce
+  webhook signatures, role restrictions, `MANUAL` origin, target verification,
+  bootstrap revocation, migrations, audit chain, exact domain matching and TAXII.
+
 ## [0.0.1] — 2026-11-02
 
 ### Security and authorization

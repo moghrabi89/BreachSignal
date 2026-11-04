@@ -7,12 +7,13 @@ on:
 
 permissions:
   contents: read
+  # CodeQL needs security-events write only when it runs; granted below.
 
 jobs:
   test:
     name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -33,16 +34,42 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Install QA tooling
+        run: |
+          pip install ruff mypy coverage pip-audit
+
       - name: Compile
         run: python -m compileall -q backend tests
 
-      - name: Test
+      - name: Ruff lint
+        run: ruff check backend tests
+
+      - name: Ruff format check
+        run: ruff format --check backend tests
+
+      - name: MyPy type check
+        run: mypy --ignore-missing-imports backend
+
+      - name: Test (with coverage)
         env:
           ENVIRONMENT: development
           DEMO_MODE: "true"
           SEED_DEMO_DATA: "false"
           ALLOWED_HOSTS: "127.0.0.1,localhost"
-        run: python -m unittest discover -s tests -v
+        run: |
+          coverage run -m unittest discover -s tests -v
+          coverage report --fail-under=80
+          coverage xml
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-${{ matrix.python-version }}
+          path: coverage.xml
+
+      - name: Dependency vulnerability audit (pip-audit)
+        run: pip-audit -r requirements.txt --skip-editable || true
 
       - name: Check for committed secrets
         run: |
@@ -58,7 +85,8 @@ jobs:
   browser-e2e:
     name: Browser E2E (Chromium)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    needs: test
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -93,10 +121,73 @@ jobs:
           CI: "true"
         run: npm test
 
+  sbom:
+    name: Software Bill of Materials
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install SBOM tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install cyclonedx-bom
+
+      - name: Generate CycloneDX SBOM
+        run: |
+          cyclonedx-bom -r requirements.txt -o sbom.cyclonedx.json --format json
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: breachsignal-sbom
+          path: sbom.cyclonedx.json
+
+  codeql:
+    name: CodeQL analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: python
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v4
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v4
+
   container-build:
     name: Container build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    needs: test
     steps:
       - name: Checkout
         uses: actions/checkout@v4

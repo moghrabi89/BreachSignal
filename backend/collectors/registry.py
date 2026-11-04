@@ -6,7 +6,7 @@ import logging
 import time
 from typing import Awaitable, Callable, List
 
-from backend.collectors import cert_transparency, demo, github_live, surface_osint
+from backend.collectors import cert_transparency, demo, dns_hygiene, github_live, surface_osint, urlscan
 from backend.collectors.base import CollectorOutcome
 from backend.config import Settings
 from backend.models import ScanRequest
@@ -65,21 +65,25 @@ async def run_collectors(
     # Layer 1-2: live reconnaissance.
     if request.deep_scan_surface:
         tasks.append(_run_safely(surface_osint.collect, surface_osint.NAME, 1, domain, settings))
+        tasks.append(_run_safely(dns_hygiene.collect, dns_hygiene.NAME, 1, domain, settings))
         tasks.append(_run_safely(cert_transparency.collect, cert_transparency.NAME, 2, domain, settings))
     else:
         manifest.append(_skipped(surface_osint.NAME, 1, "Disabled by deep_scan_surface=false"))
+        manifest.append(_skipped(dns_hygiene.NAME, 1, "Disabled by deep_scan_surface=false"))
         manifest.append(_skipped(cert_transparency.NAME, 2, "Disabled by deep_scan_surface=false"))
 
     # Layer 3: code/paste. A live collector runs when configured; demo data is
     # added only in demo mode and only when explicitly requested.
     if request.deep_scan_code or request.deep_scan_paste:
         tasks.append(_run_safely(github_live.collect, github_live.NAME, 3, domain, settings))
+        tasks.append(_run_safely(urlscan.collect, urlscan.NAME, 3, domain, settings))
         if settings.demo_mode and request.include_simulated:
             tasks.append(_run_demo(demo.code_findings, domain, "Code & Paste Recon (simulated)", 3))
         else:
             manifest.append(_skipped("Code & Paste Recon (simulated)", 3, "Simulated collector disabled"))
     else:
         manifest.append(_skipped(github_live.NAME, 3, "Disabled by deep_scan_code/deep_scan_paste=false"))
+        manifest.append(_skipped(urlscan.NAME, 3, "Disabled by deep_scan_code/deep_scan_paste=false"))
         manifest.append(_skipped("Code & Paste Recon (simulated)", 3, "Disabled by request"))
 
     demo_layers = [

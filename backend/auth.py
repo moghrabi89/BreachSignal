@@ -55,6 +55,24 @@ def current_tenant() -> str:
     return principal.tenant_id if principal else DEFAULT_TENANT
 
 
+def audit_actor() -> str:
+    """Return the non-repudiable audit identity for the current request.
+
+    Client-supplied analyst names are never trusted. The identity is derived
+    from the authenticated API key, which is the only credential the platform
+    verifies.
+    """
+    principal = get_current_principal()
+    if principal is None:
+        return "system"
+    return f"{principal.label} [{principal.key_id}]"
+
+
+def actor_key_id() -> Optional[str]:
+    principal = get_current_principal()
+    return principal.key_id if principal else None
+
+
 def validate_tenant_id(value: str) -> str:
     candidate = (value or "").strip().lower()
     if not TENANT_RE.fullmatch(candidate):

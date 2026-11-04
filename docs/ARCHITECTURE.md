@@ -86,13 +86,15 @@ requires PostgreSQL plus Redis/NATS/Kafka or an API gateway; see
 | `backend/tenancy.py` | Tenant registry, per-tenant database creation, request-scoped proxy |
 | `backend/security.py` | SSRF guard, pinned HTTP/TLS, webhook HMAC, body limit, headers, request context, rate-limit fallback |
 | `backend/models.py` | Pydantic models, domain validation, enums, pagination, remediation action |
-| `backend/database.py` | SQLite schema v5, WAL, retries, migrations, audit chain, API keys, events, rate limits, anchors, DLQ, stats |
+| `backend/database.py` | SQLite schema v6, WAL, retries, migrations, audit chain, API keys, events, rate limits, anchors, DLQ, stats |
 | `backend/metrics.py` | Bounded-label Prometheus counters |
 | `backend/collectors/base.py` | `CollectorOutcome`, stable IDs, finding builder |
 | `backend/collectors/registry.py` | Parallel layer orchestration, timeouts, skip manifest, demo gating |
 | `backend/collectors/surface_osint.py` | Live DNS/TLS/HTTP surface probe |
+| `backend/collectors/dns_hygiene.py` | Live DNS-over-HTTPS MX/SPF/DMARC/CAA hygiene |
 | `backend/collectors/cert_transparency.py` | Live crt.sh query |
 | `backend/collectors/github_live.py` | Optional GitHub code search |
+| `backend/collectors/urlscan.py` | Optional live urlscan.io passive scan |
 | `backend/collectors/demo.py` | Deterministic simulated code/paste, stealer, TELEINT, Tor, IAB |
 | `backend/collectors/stealer_ingest.py` | Manual log parser with password masking |
 | `backend/engine/risk_scorer.py` | Bounded explainable score and aggregation |
@@ -105,7 +107,7 @@ requires PostgreSQL plus Redis/NATS/Kafka or an API gateway; see
 
 ## Data model
 
-SQLite tables (schema version 5):
+SQLite tables (schema version 6):
 
 - `assets` — monitored domains, organisation metadata, criticality, keywords.
 - `threats` — findings with source, severity, confidence, risk score,
@@ -142,8 +144,10 @@ ScanRequest
   -> enforce demo target policy (HTTP 403 before network)
   -> run collectors in parallel (bounded timeout)
        layer 1 Surface OSINT            LIVE
+       layer 1 DNS hygiene (MX/SPF/DMARC/CAA) LIVE
        layer 2 Certificate Transparency LIVE
        layer 3 GitHub code search       LIVE only with token
+       layer 3 urlscan.io               LIVE only with URLSCAN_API_KEY
        layer 3 Code & Paste             SIMULATED
        layer 4 Stealer Log              SIMULATED
        layer 5 TELEINT                  SIMULATED

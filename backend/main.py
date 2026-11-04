@@ -13,12 +13,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator, Dict, List, Optional
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
@@ -34,6 +35,7 @@ from backend.auth import (
     ROLE_ADMIN,
     ROLE_ANALYST,
     Principal,
+    audit_actor,
     current_tenant,
     generate_api_key,
     make_auth_dependency,
@@ -41,6 +43,7 @@ from backend.auth import (
     set_current_principal,
     validate_tenant_id,
 )
+from backend.collectors.base import stable_id
 from backend.collectors.stealer_ingest import parse_stealer_text
 from backend.config import ConfigError, Settings, load_settings
 from backend.database import Database
@@ -50,6 +53,7 @@ from backend.models import (
     AnalystOverrideRequest,
     ApiKeyCreate,
     AssetCreate,
+    IABImportRequest,
     Paginated,
     RemediationRequest,
     ScanRequest,
@@ -63,6 +67,7 @@ from backend.security import (
     RequestContextMiddleware,
     SecurityHeadersMiddleware,
     client_ip,
+    safe_request,
     safe_webhook_post,
     sign_payload,
     verify_signature,
@@ -134,6 +139,88 @@ def _enforce_target_policy(domain: str, settings: Settings) -> None:
     )
 
 
+def _delivery_ok(result: Dict[str, Any]) -> bool:
+    """Treat only HTTP 2xx as a successful external action."""
+    if "delivered" in result:
+        return bool(result["delivered"])
+    try:
+        status = int(result.get("status_code", 0))
+    except (TypeError, ValueError):
+        return False
+    return 200 <= status < 300
+
+
+def _signed_webhook_headers(
+    secret: Optional[str], payload: Dict[str, Any]
+) -> tuple[bytes, Dict[str, str]]:
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers: Dict[str, str] = {}
+    if secret:
+        timestamp = str(int(time.time()))
+        nonce = secrets.token_hex(16)
+        headers = {
+            "X-BreachSignal-Timestamp": timestamp,
+            "X-BreachSignal-Nonce": nonce,
+            "X-BreachSignal-Signature": sign_payload(
+                secret, body, timestamp=timestamp, nonce=nonce
+            ),
+        }
+    return body, headers
+
+
+def _lookup_txt_values(name: str, settings: Settings) -> List[str]:
+    """Resolve TXT records over DNS-over-HTTPS using the SSRF-safe client."""
+    url = (
+        "https://cloudflare-dns.com/dns-query?name="
+        + quote(name, safe="")
+        + "&type=TXT"
+    )
+    response = safe_request(
+        url,
+        headers={"Accept": "application/dns-json"},
+        timeout=min(settings.outbound_timeout_seconds, 8.0),
+        max_bytes=65_536,
+    )
+    if response["status"] != 200:
+        raise RuntimeError(f"DNS-over-HTTPS returned HTTP {response['status']}")
+    data = json.loads(response["text"])
+    values: List[str] = []
+    for answer in data.get("Answer", []) or []:
+        if int(answer.get("type", 0)) != 16:
+            continue
+        value = str(answer.get("data", "")).strip()
+        if value.startswith('"') and value.endswith('"'):
+            value = value[1:-1].replace('\\"', '"')
+        values.append(value)
+    return values
+
+
+def _enforce_target_authorization(domain: str, db, settings: Settings) -> None:
+    """Require proof of control for outbound scans of real domains."""
+    if not settings.require_target_verification or settings.allow_unverified_targets:
+        return
+    if _is_demo_target(domain, settings):
+        return
+    asset = db.get_asset(domain)
+    if asset and str(asset.get("verification_status", "")).upper() == "VERIFIED":
+        return
+    token = (asset or {}).get("verification_token")
+    raise HTTPException(
+        status_code=403,
+        detail={
+            "message": (
+                "This domain has not been verified. Add the TXT record shown by "
+                "GET /api/assets/{domain}/verification (or set "
+                "ALLOW_UNVERIFIED_TARGETS=true only for an authorised engagement)."
+            ),
+            "domain": domain,
+            "verification_record": f"{settings.verification_txt_prefix}.{domain}",
+            "verification_token": token,
+            "verification_status": (asset or {}).get("verification_status", "UNVERIFIED"),
+        },
+    )
+
+
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
     settings = settings or load_settings()
     configure_logging(settings.log_level)
@@ -190,17 +277,27 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     auth = make_auth_dependency(settings, lookup_principal)
 
     async def rate_limit(request: Request) -> None:
-        key = client_ip(request, settings)
-        try:
-            allowed, retry_after = await asyncio.to_thread(
-                control_db.consume_rate_limit,
-                key,
-                settings.rate_limit_per_minute,
-                60.0,
-            )
-        except Exception:
-            # The shared limiter must not take the API down if SQLite is briefly
-            # unavailable; fall back to the per-process limiter.
+        principal = getattr(request.state, "principal", None)
+        key = (
+            f"key:{principal.key_id}"
+            if principal is not None
+            else f"ip:{client_ip(request, settings)}"
+        )
+        if settings.rate_limit_backend == "sqlite":
+            try:
+                allowed, retry_after = await asyncio.to_thread(
+                    control_db.consume_rate_limit,
+                    key,
+                    settings.rate_limit_per_minute,
+                    60.0,
+                )
+            except Exception:
+                # The shared limiter must not take the API down if SQLite is
+                # briefly unavailable; fall back to the per-process limiter.
+                allowed, retry_after = limiter.check(key)
+        else:
+            # Default: bounded in-memory limiter. No write per request, which
+            # keeps SQLite out of the hot path on a single-node deployment.
             allowed, retry_after = limiter.check(key)
         if not allowed:
             metrics.record_rate_limited()
@@ -209,6 +306,39 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 detail="Rate limit exceeded. Retry later.",
                 headers={"Retry-After": str(retry_after)},
             )
+
+    # Bounded concurrency: scans never consume the whole threadpool.
+    scan_semaphore = asyncio.Semaphore(settings.max_concurrent_scans)
+    scan_jobs: Dict[str, Dict[str, Any]] = {}
+
+    async def _run_scan_limited(payload: ScanRequest, actor: str) -> Dict[str, Any]:
+        async with scan_semaphore:
+            return await run_scan(db, settings, payload, actor=actor)
+
+    async def _execute_scan_job(job_id: str, payload: ScanRequest, actor: str) -> None:
+        job = scan_jobs.get(job_id)
+        if not job:
+            return
+        job["status"] = "RUNNING"
+        job["started_at"] = _now()
+        try:
+            result = await _run_scan_limited(payload, actor)
+            job["status"] = "COMPLETED"
+            job["result"] = result
+            job["finished_at"] = _now()
+            await app.state.bus.publish({
+                "type": "scan_completed",
+                "domain": payload.domain,
+                "scan_id": job_id,
+                "aggregate_risk_score": result.get("aggregate_risk_score"),
+                "findings": result.get("findings_breakdown", {}).get("total", 0),
+                "request_id": None,
+            })
+        except Exception as exc:  # pragma: no cover - exercised by failure tests
+            job["status"] = "FAILED"
+            job["error"] = str(exc)
+            job["finished_at"] = _now()
+            logger.exception("async_scan_failed", extra={"job_id": job_id})
 
     # ------------------------------------------------------------------
     # Middleware (last added = outermost)
@@ -227,6 +357,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "X-API-Key",
             "Authorization",
             "X-BreachSignal-Signature",
+            "X-BreachSignal-Timestamp",
+            "X-BreachSignal-Nonce",
         ],
         max_age=600,
     )
@@ -296,7 +428,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     # ------------------------------------------------------------------
     api = APIRouter(
         prefix="/api",
-        dependencies=[Depends(rate_limit), Depends(auth)],
+        dependencies=[Depends(auth), Depends(rate_limit)],
     )
 
     @api.get("/stats")
@@ -325,7 +457,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         domain: Optional[str] = Query(default=None, max_length=253),
         severity: Optional[str] = Query(default=None, max_length=20),
         source: Optional[str] = Query(default=None, max_length=80),
-        origin: Optional[str] = Query(default=None, pattern="^(LIVE|SIMULATED|ALL)$"),
+        origin: Optional[str] = Query(default=None, pattern="^(LIVE|MANUAL|SIMULATED|ALL)$"),
         status: Optional[str] = Query(default=None, max_length=64),
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
@@ -356,7 +488,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         threat = db.apply_analyst_override(
             threat_id=threat_id,
             new_score=payload.new_score,
-            analyst_id=payload.analyst_id,
+            analyst_id=audit_actor(),
             reason=payload.reason,
         )
         if not threat:
@@ -409,12 +541,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     ),
                     "threat": existing,
                 }
-            headers: Dict[str, str] = {}
-            if settings.webhook_signing_secret:
-                body = json.dumps(webhook_payload, ensure_ascii=False).encode("utf-8")
-                headers["X-BreachSignal-Signature"] = sign_payload(
-                    settings.webhook_signing_secret, body
-                )
+            body, headers = _signed_webhook_headers(
+                settings.webhook_signing_secret, webhook_payload
+            )
             try:
                 result = await asyncio.to_thread(
                     safe_webhook_post,
@@ -439,7 +568,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     event_type="REMEDIATION_WEBHOOK_FAILED",
                     target_id=threat_id,
                     action_details=f"Delivery to {target_host} failed: {exc}",
-                    analyst_id="ANALYST",
+                    analyst_id=audit_actor(),
                 )
                 return JSONResponse(
                     status_code=502,
@@ -451,12 +580,44 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                         "threat": existing,
                     },
                 )
+            if not _delivery_ok(result):
+                status_code = result.get("status_code")
+                failure = f"SOAR webhook returned non-2xx HTTP {status_code}"
+                dlq_id = db.push_to_dlq(
+                    "threat.remediate",
+                    {
+                        "url": payload.target_url,
+                        "body": webhook_payload,
+                        "headers": headers,
+                        "threat_id": threat_id,
+                        "target_host": target_host,
+                    },
+                    failure,
+                )
+                db.add_audit_log(
+                    event_type="REMEDIATION_WEBHOOK_FAILED",
+                    target_id=threat_id,
+                    action_details=f"{failure}; delivery was dead-lettered.",
+                    analyst_id=audit_actor(),
+                )
+                return JSONResponse(
+                    status_code=502,
+                    content={
+                        "status": "FAILED",
+                        "external_action_executed": False,
+                        "error": failure,
+                        "dlq_id": dlq_id,
+                        "remote": result,
+                        "threat": existing,
+                    },
+                )
             db.remediate_threat(
                 threat_id,
                 action_details=(
                     f"Remediation status recorded after SOAR webhook delivery to "
                     f"{target_host}."
                 ),
+                analyst_id=audit_actor(),
             )
             threat = db.get_threat(threat_id)
             db.add_audit_log(
@@ -466,7 +627,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     f"Remediation event delivered to {target_host} with HTTP "
                     f"{result.get('status_code')}."
                 ),
-                analyst_id="ANALYST",
+                analyst_id=audit_actor(),
             )
             await app.state.bus.publish({
                 "type": "threat_remediated",
@@ -494,7 +655,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 "threat": threat,
             }
 
-        changed = db.remediate_threat(threat_id)
+        changed = db.remediate_threat(threat_id, analyst_id=audit_actor())
         if not changed:
             raise HTTPException(status_code=404, detail="Threat not found")
         threat = db.get_threat(threat_id)
@@ -530,7 +691,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     @api.get("/stealers", response_model=Paginated)
     async def list_stealers(
         domain: Optional[str] = Query(default=None, max_length=253),
-        origin: Optional[str] = Query(default=None, pattern="^(LIVE|SIMULATED|ALL)$"),
+        origin: Optional[str] = Query(default=None, pattern="^(LIVE|MANUAL|SIMULATED|ALL)$"),
         active_only: bool = Query(default=False),
         limit: int = Query(default=100, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
@@ -547,7 +708,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     async def revoke_stealer(stealer_id: str, payload: RemediationRequest, request: Request):
         if not payload.confirm:
             raise HTTPException(status_code=400, detail="Revocation requires confirm=true")
-        changed = db.revoke_stealer(stealer_id)
+        changed = db.revoke_stealer(stealer_id, analyst_id=audit_actor())
         if not changed:
             raise HTTPException(status_code=404, detail="Stealer record not found")
         await app.state.bus.publish({
@@ -586,9 +747,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             target_id="manual-upload",
             action_details=(
                 f"Accepted {len(allowed_records)} record(s), skipped {skipped}, "
-                f"disallowed_by_demo_policy {disallowed}. Passwords were discarded."
+                f"DISALLOWED_BY_DEMO_POLICY {disallowed}. Passwords were discarded."
             ),
-            analyst_id="ANALYST",
+            analyst_id=audit_actor(),
         )
         await app.state.bus.publish({
             "type": "stealers_ingested",
@@ -606,12 +767,72 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     @api.get("/iab", response_model=Paginated)
     async def list_iab(
         domain: Optional[str] = Query(default=None, max_length=253),
-        origin: Optional[str] = Query(default=None, pattern="^(LIVE|SIMULATED|ALL)$"),
+        origin: Optional[str] = Query(default=None, pattern="^(LIVE|MANUAL|SIMULATED|ALL)$"),
         limit: int = Query(default=100, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ):
         items, total = db.list_iab_listings(domain=domain, origin=origin, limit=limit, offset=offset)
         return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    @api.post(
+        "/iab/import",
+        dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
+    )
+    async def import_iab(payload: IABImportRequest, request: Request):
+        listings: List[Dict[str, Any]] = []
+        for item in payload.items:
+            try:
+                domain_hint = normalize_domain(item.target_domain_hint)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Invalid target_domain_hint '{item.target_domain_hint}': {exc}",
+                ) from exc
+            listings.append({
+                "id": stable_id(
+                    "iab",
+                    payload.source,
+                    item.broker_handle,
+                    domain_hint,
+                    item.access_type,
+                ),
+                "discovered_at": _now(),
+                "broker_handle": item.broker_handle,
+                "target_industry": item.target_industry,
+                "target_country": item.target_country,
+                "target_domain_hint": domain_hint,
+                "revenue_range": item.revenue_range,
+                "access_type": item.access_type,
+                "privilege_level": item.privilege_level,
+                "asking_price_usd": item.asking_price_usd,
+                "asking_price_crypto": item.asking_price_crypto,
+                "forum_origin": f"{payload.source}: {item.forum_origin}"[:200],
+                "escrow_verified": item.escrow_verified,
+                "mitre_kill_chain_stage": item.mitre_kill_chain_stage,
+                "recommended_mitigation": item.recommended_mitigation,
+                "data_origin": "MANUAL",
+            })
+        db.insert_iab_listings(listings)
+        db.add_audit_log(
+            event_type="IAB_MANUAL_IMPORT",
+            target_id="manual-import",
+            action_details=(
+                f"Imported {len(listings)} manually supplied IAB listing(s) from "
+                f"'{payload.source}'. Records are marked MANUAL (unverified)."
+            ),
+            analyst_id=audit_actor(),
+        )
+        await app.state.bus.publish({
+            "type": "iab_imported",
+            "accepted": len(listings),
+            "request_id": getattr(request.state, "request_id", None),
+        })
+        return {
+            "status": "IMPORTED",
+            "accepted": len(listings),
+            "data_origin": "MANUAL",
+            "note": "Manually supplied intelligence is stored as MANUAL and is not counted as live evidence.",
+        }
 
     @api.post(
         "/iab/{listing_id}/contain",
@@ -631,7 +852,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 "Analyst recorded a containment review for an IAB listing. "
                 "No external blocking action was executed."
             ),
-            analyst_id="ANALYST",
+            analyst_id=audit_actor(),
         )
         return {
             "status": "REVIEW_RECORDED",
@@ -648,6 +869,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
     )
     async def create_asset(payload: AssetCreate, request: Request):
+        verification_token = secrets.token_hex(24)
         asset = db.upsert_asset({
             "id": str(uuid.uuid4()),
             "domain": payload.domain,
@@ -657,19 +879,86 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "created_at": _now(),
             "monitored_keywords": payload.monitored_keywords,
             "data_origin": "LIVE",
+            "verification_token": verification_token,
         })
+        token = db.ensure_verification_token(payload.domain, verification_token)
         db.add_audit_log(
             event_type="ASSET_CREATED",
             target_id=payload.domain,
             action_details=f"Asset created for {payload.organization_name}.",
-            analyst_id="ANALYST",
+            analyst_id=audit_actor(),
         )
         await app.state.bus.publish({
             "type": "asset_created",
             "domain": payload.domain,
             "request_id": getattr(request.state, "request_id", None),
         })
+        asset["verification_token"] = token
+        asset["verification_record"] = f"{settings.verification_txt_prefix}.{payload.domain}"
         return asset
+
+    @api.get("/assets/{domain}/verification")
+    async def get_asset_verification(domain: str):
+        try:
+            normalized = normalize_domain(domain)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        asset = db.get_asset(normalized)
+        if not asset:
+            raise HTTPException(status_code=404, detail="Asset not found")
+        token = db.ensure_verification_token(normalized, secrets.token_hex(24))
+        return {
+            "domain": normalized,
+            "status": asset.get("verification_status", "UNVERIFIED"),
+            "verified_at": asset.get("verified_at"),
+            "record_name": f"{settings.verification_txt_prefix}.{normalized}",
+            "record_type": "TXT",
+            "record_value": token,
+            "instructions": (
+                "Create the TXT record above at your DNS provider, wait for it to "
+                "propagate, then POST /api/assets/{domain}/verify."
+            ),
+        }
+
+    @api.post(
+        "/assets/{domain}/verify",
+        dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
+    )
+    async def verify_asset(domain: str):
+        try:
+            normalized = normalize_domain(domain)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        asset = db.get_asset(normalized)
+        if not asset:
+            raise HTTPException(status_code=404, detail="Asset not found")
+        token = db.ensure_verification_token(normalized, secrets.token_hex(24))
+        record_name = f"{settings.verification_txt_prefix}.{normalized}"
+        try:
+            values = await asyncio.to_thread(_lookup_txt_values, record_name, settings)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Could not resolve {record_name}: {exc}",
+            ) from exc
+        if not token or token not in values:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Verification TXT record {record_name} does not contain the "
+                    "expected token yet."
+                ),
+            )
+        updated = db.set_asset_verification(
+            normalized, "VERIFIED", "dns-txt", _now()
+        )
+        db.add_audit_log(
+            event_type="ASSET_VERIFIED",
+            target_id=normalized,
+            action_details=f"Ownership verified via TXT record {record_name}.",
+            analyst_id=audit_actor(),
+        )
+        return {"status": "VERIFIED", "asset": updated}
 
     @api.delete(
         "/assets/{domain}",
@@ -685,8 +974,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         db.add_audit_log(
             event_type="ASSET_DELETED",
             target_id=normalized,
-            action_details="Asset removed from monitoring.",
-            analyst_id="ANALYST",
+            action_details="Asset and its findings were removed from monitoring.",
+            analyst_id=audit_actor(),
         )
         return {"status": "DELETED", "domain": normalized}
 
@@ -696,7 +985,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     )
     async def scan(payload: ScanRequest, request: Request):
         _enforce_target_policy(payload.domain, settings)
-        result = await run_scan(db, settings, payload)
+        _enforce_target_authorization(payload.domain, db, settings)
+        result = await _run_scan_limited(payload, audit_actor())
         await app.state.bus.publish({
             "type": "scan_completed",
             "domain": payload.domain,
@@ -710,9 +1000,60 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         metrics.record_scan("MIXED" if result["data_quality"]["simulated"] else "LIVE")
         return result
 
-    @api.get("/dlq", response_model=Paginated)
+    @api.post(
+        "/scans",
+        status_code=202,
+        dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
+    )
+    async def submit_scan(payload: ScanRequest, request: Request):
+        """Queue a long-running scan instead of holding the HTTP worker."""
+        _enforce_target_policy(payload.domain, settings)
+        _enforce_target_authorization(payload.domain, db, settings)
+        if len(scan_jobs) >= settings.scan_queue_size:
+            for existing_id, existing_job in list(scan_jobs.items()):
+                if existing_job.get("status") in {"COMPLETED", "FAILED"}:
+                    scan_jobs.pop(existing_id, None)
+                    if len(scan_jobs) < settings.scan_queue_size:
+                        break
+        if len(scan_jobs) >= settings.scan_queue_size:
+            raise HTTPException(
+                status_code=503,
+                detail="Scan queue is full; retry after existing scans finish.",
+                headers={"Retry-After": "30"},
+            )
+        job_id = f"scan-{uuid.uuid4().hex[:16]}"
+        scan_jobs[job_id] = {
+            "id": job_id,
+            "domain": payload.domain,
+            "status": "QUEUED",
+            "created_at": _now(),
+            "started_at": None,
+            "finished_at": None,
+            "result": None,
+            "error": None,
+            "request_id": getattr(request.state, "request_id", None),
+        }
+        asyncio.create_task(_execute_scan_job(job_id, payload, audit_actor()))
+        return {"scan_id": job_id, "status": "QUEUED", "domain": payload.domain}
+
+    @api.get("/scans/{job_id}")
+    async def get_scan_job(job_id: str):
+        job = scan_jobs.get(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Scan job not found")
+        return job
+
+    @api.get("/scans")
+    async def list_scan_jobs():
+        return {"items": list(scan_jobs.values()), "total": len(scan_jobs)}
+
+    @api.get(
+        "/dlq",
+        response_model=Paginated,
+        dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
+    )
     async def list_dlq(limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0)):
-        items, total = db.list_dlq(limit=limit, offset=offset)
+        items, total = db.list_dlq(limit=limit, offset=offset, redact=True)
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
     @api.post(
@@ -720,7 +1061,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
     )
     async def retry_dlq(task_id: str):
-        task = db.get_dlq(task_id)
+        task = db.get_dlq(task_id, redact=False)
         if not task:
             raise HTTPException(status_code=404, detail="DLQ task not found")
         stored = task.get("payload") or {}
@@ -747,16 +1088,50 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             )
         except Exception as exc:
             db.update_dlq(task_id, "FAILED", str(exc))
-            return {"status": "FAILED", "error": str(exc)}
+            db.add_audit_log(
+                event_type="DLQ_RETRY_FAILED",
+                target_id=task_id,
+                action_details=f"Retry failed: {exc}",
+                analyst_id=audit_actor(),
+            )
+            return JSONResponse(
+                status_code=502,
+                content={"status": "FAILED", "error": str(exc)},
+            )
+        if not _delivery_ok(result):
+            failure = f"Remote endpoint returned HTTP {result.get('status_code')}"
+            db.update_dlq(task_id, "FAILED", failure)
+            db.add_audit_log(
+                event_type="DLQ_RETRY_FAILED",
+                target_id=task_id,
+                action_details=failure,
+                analyst_id=audit_actor(),
+            )
+            return JSONResponse(
+                status_code=502,
+                content={"status": "FAILED", "error": failure, "remote": result},
+            )
         db.update_dlq(task_id, "RETRIED")
+        db.add_audit_log(
+            event_type="DLQ_RETRY_DELIVERED",
+            target_id=task_id,
+            action_details=f"Retry delivered with HTTP {result.get('status_code')}.",
+            analyst_id=audit_actor(),
+        )
         return {"status": "RETRIED", **result}
 
-    @api.get("/audit")
+    @api.get(
+        "/audit",
+        dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
+    )
     async def list_audit(limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0)):
         items, total = db.list_audit(limit=limit, offset=offset)
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
-    @api.get("/audit/verify")
+    @api.get(
+        "/audit/verify",
+        dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
+    )
     async def verify_audit():
         return db.verify_audit_chain()
 
@@ -833,14 +1208,18 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "sent_at": _now(),
             "message": "BreachSignal webhook delivery test",
         }
+        _, headers = _signed_webhook_headers(settings.webhook_signing_secret, body)
         try:
-            result = await asyncio.to_thread(safe_webhook_post, payload.url, body, settings)
+            result = await asyncio.to_thread(
+                safe_webhook_post, payload.url, body, settings, headers
+            )
         except Exception as exc:
             dlq_id = db.push_to_dlq(
                 "webhook.test",
                 {
                     "url": payload.url,
                     "body": body,
+                    "headers": headers,
                     "integration": payload.integration_type,
                 },
                 str(exc),
@@ -849,7 +1228,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 event_type="WEBHOOK_TEST_FAILED",
                 target_id=payload.integration_type,
                 action_details=f"Delivery failed: {exc}",
-                analyst_id="ANALYST",
+                analyst_id=audit_actor(),
             )
             return {
                 "status": "FAILED",
@@ -857,11 +1236,36 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 "error": str(exc),
                 "dlq_id": dlq_id,
             }
+        if not _delivery_ok(result):
+            failure = f"Remote endpoint returned HTTP {result.get('status_code')}"
+            dlq_id = db.push_to_dlq(
+                "webhook.test",
+                {
+                    "url": payload.url,
+                    "body": body,
+                    "headers": headers,
+                    "integration": payload.integration_type,
+                },
+                failure,
+            )
+            db.add_audit_log(
+                event_type="WEBHOOK_TEST_FAILED",
+                target_id=payload.integration_type,
+                action_details=failure,
+                analyst_id=audit_actor(),
+            )
+            return {
+                "status": "FAILED",
+                "delivered": False,
+                "error": failure,
+                "dlq_id": dlq_id,
+                "remote": result,
+            }
         db.add_audit_log(
             event_type="WEBHOOK_TEST_DELIVERED",
             target_id=payload.integration_type,
             action_details=f"Webhook delivered with HTTP {result['status_code']}.",
-            analyst_id="ANALYST",
+            analyst_id=audit_actor(),
         )
         return {
             "status": "DELIVERED",
@@ -877,8 +1281,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     admin_api = APIRouter(
         prefix="/api/admin",
         dependencies=[
-            Depends(rate_limit),
             Depends(auth),
+            Depends(rate_limit),
             Depends(require_role(ROLE_ADMIN)),
         ],
     )
@@ -896,22 +1300,56 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         # Create the tenant database before returning a usable key.
         tenants.get(tenant_id)
         token = generate_api_key(payload.role)
+        ttl_days = payload.expires_in_days or settings.api_key_default_ttl_days
+        expires_at = (
+            (datetime.now(timezone.utc) + timedelta(days=ttl_days)).isoformat()
+            if ttl_days
+            else None
+        )
         record = control_db.create_api_key(
-            token, payload.label, payload.role, tenant_id
+            token, payload.label, payload.role, tenant_id, expires_at=expires_at
         )
         control_db.add_audit_log(
             event_type="API_KEY_CREATED",
             target_id=record["id"],
             action_details=(
                 f"Created {payload.role} key '{payload.label}' for tenant "
-                f"'{tenant_id}'."
+                f"'{tenant_id}' with expires_at={expires_at or 'never'}."
             ),
-            analyst_id="ADMIN",
+            analyst_id=audit_actor(),
         )
         return {
             **record,
             "api_key": token,
             "note": "Store this key now; it is not shown again.",
+        }
+
+    @admin_api.post("/keys/{key_id}/rotate", status_code=201)
+    async def rotate_api_key(key_id: str):
+        existing = control_db.get_api_key(key_id)
+        if not existing or not existing.get("active"):
+            raise HTTPException(status_code=404, detail="Active API key not found")
+        token = generate_api_key(existing["role"])
+        replacement = control_db.create_api_key(
+            token,
+            existing["label"],
+            existing["role"],
+            existing["tenant_id"],
+            expires_at=existing.get("expires_at"),
+            rotated_from=key_id,
+        )
+        control_db.revoke_api_key(key_id)
+        control_db.add_audit_log(
+            event_type="API_KEY_ROTATED",
+            target_id=replacement["id"],
+            action_details=f"Rotated key {key_id}; the old key is revoked.",
+            analyst_id=audit_actor(),
+        )
+        return {
+            **replacement,
+            "api_key": token,
+            "rotated_from": key_id,
+            "note": "Store this key now; the previous key is revoked.",
         }
 
     @admin_api.delete("/keys/{key_id}")
@@ -922,7 +1360,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             event_type="API_KEY_REVOKED",
             target_id=key_id,
             action_details="API key revoked by an administrator.",
-            analyst_id="ADMIN",
+            analyst_id=audit_actor(),
         )
         return {"status": "REVOKED", "id": key_id}
 
@@ -963,15 +1401,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "last_entry_id": head["last_entry_id"],
             "anchored_at": _now(),
         }
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        signature = sign_payload(settings.audit_anchor_secret, body)
+        _, headers = _signed_webhook_headers(settings.audit_anchor_secret, payload)
         try:
             result = await asyncio.to_thread(
                 safe_webhook_post,
                 settings.audit_anchor_url,
                 payload,
                 settings,
-                {"X-BreachSignal-Signature": signature},
+                headers,
                 settings.audit_anchor_timeout_seconds,
             )
         except Exception as exc:
@@ -980,7 +1417,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 {
                     "url": settings.audit_anchor_url,
                     "body": payload,
-                    "headers": {"X-BreachSignal-Signature": signature},
+                    "headers": headers,
                     "audit_head": head["head"],
                 },
                 str(exc),
@@ -991,6 +1428,34 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     "status": "ANCHOR_FAILED",
                     "error": str(exc),
                     "dlq_id": dlq_id,
+                    "audit_head": head["head"],
+                },
+            )
+        if not _delivery_ok(result):
+            failure = f"Anchor service returned non-2xx HTTP {result.get('status_code')}"
+            dlq_id = db.push_to_dlq(
+                "audit.anchor",
+                {
+                    "url": settings.audit_anchor_url,
+                    "body": payload,
+                    "headers": headers,
+                    "audit_head": head["head"],
+                },
+                failure,
+            )
+            db.add_audit_log(
+                event_type="AUDIT_ANCHOR_FAILED",
+                target_id=head["head"],
+                action_details=failure,
+                analyst_id=audit_actor(),
+            )
+            return JSONResponse(
+                status_code=502,
+                content={
+                    "status": "ANCHOR_FAILED",
+                    "error": failure,
+                    "dlq_id": dlq_id,
+                    "remote": result,
                     "audit_head": head["head"],
                 },
             )
@@ -1008,7 +1473,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 f"External audit anchor accepted with HTTP {result.get('status_code')} "
                 f"for head {head['head'][:16]}..."
             ),
-            analyst_id="ADMIN",
+            analyst_id=audit_actor(),
         )
         return {"status": "ANCHORED", "anchor": anchor, "remote": result}
 
@@ -1022,8 +1487,37 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         body = await request.body()
         if settings.webhook_signing_secret:
             signature = request.headers.get("x-breachsignal-signature")
-            if not verify_signature(settings.webhook_signing_secret, body, signature):
+            timestamp = request.headers.get("x-breachsignal-timestamp")
+            nonce = request.headers.get("x-breachsignal-nonce")
+            if not timestamp or not nonce:
+                raise HTTPException(
+                    status_code=401,
+                    detail=(
+                        "Signed webhooks require X-BreachSignal-Timestamp and "
+                        "X-BreachSignal-Nonce headers."
+                    ),
+                )
+            try:
+                sent_at = int(timestamp)
+            except ValueError as exc:
+                raise HTTPException(status_code=401, detail="Invalid webhook timestamp") from exc
+            if abs(int(time.time()) - sent_at) > settings.webhook_replay_window_seconds:
+                raise HTTPException(
+                    status_code=401,
+                    detail="Webhook timestamp is outside the accepted replay window",
+                )
+            if not verify_signature(
+                settings.webhook_signing_secret,
+                body,
+                signature,
+                timestamp=timestamp,
+                nonce=nonce,
+            ):
                 raise HTTPException(status_code=401, detail="Invalid webhook signature")
+            if not db.register_webhook_nonce(
+                nonce, _now(), settings.webhook_replay_window_seconds
+            ):
+                raise HTTPException(status_code=401, detail="Webhook replay detected")
             set_current_principal(
                 Principal("webhook", "webhook", ROLE_ANALYST, DEFAULT_TENANT)
             )
@@ -1054,7 +1548,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             event_type="WEBHOOK_RECEIVED",
             target_id=str(payload.get("event", "unknown"))[:120],
             action_details=f"Received {len(body)} bytes from an authenticated sender.",
-            analyst_id="WEBHOOK",
+            analyst_id=audit_actor(),
         )
         return {"status": "ACCEPTED", "received_bytes": len(body)}
 
@@ -1066,7 +1560,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     taxii = APIRouter(
         prefix="/taxii2",
-        dependencies=[Depends(rate_limit), Depends(auth)],
+        dependencies=[Depends(auth), Depends(rate_limit)],
     )
 
     def _taxii_json(payload: Dict[str, Any], status_code: int = 200) -> JSONResponse:
@@ -1120,6 +1614,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "objects": page,
             "more": more,
             "next": str(offset + limit) if more else None,
+            "total": len(objects),
+            "truncated": False,
         }
 
     def _taxii_filter(
@@ -1223,9 +1719,17 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         error = _taxii_collection_or_error(collection_id)
         if error:
             return error
-        threats, _ = db.list_threats(domain=domain, limit=1000)
+        threats, total = db.list_threats(domain=domain, limit=5000)
         objects = _taxii_filter(_taxii_objects(threats), request)
-        return _taxii_json(_taxii_page(objects, request))
+        page = _taxii_page(objects, request)
+        page["truncated"] = total > len(threats)
+        page["universe_total"] = total
+        if page["truncated"]:
+            page["truncation_notice"] = (
+                "The collection exceeds the maximum single-request window; "
+                "use domain filters or a dedicated export for a complete set."
+            )
+        return _taxii_json(page)
 
     @taxii.get("/api1/collections/{collection_id}/objects/{object_id}/")
     @taxii.get("/collections/{collection_id}/objects/{object_id}/")
@@ -1233,7 +1737,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         error = _taxii_collection_or_error(collection_id)
         if error:
             return error
-        threats, _ = db.list_threats(limit=1000)
+        threats, _ = db.list_threats(limit=5000)
         match = next(
             (obj for obj in _taxii_objects(threats) if obj.get("id") == object_id),
             None,
@@ -1248,7 +1752,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         error = _taxii_collection_or_error(collection_id)
         if error:
             return error
-        threats, _ = db.list_threats(limit=1000)
+        threats, _ = db.list_threats(limit=5000)
         versions = sorted(
             {
                 str(obj.get("modified") or obj.get("created"))
@@ -1266,7 +1770,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         error = _taxii_collection_or_error(collection_id)
         if error:
             return error
-        threats, _ = db.list_threats(limit=1000)
+        threats, total = db.list_threats(limit=5000)
         objects = _taxii_filter(_taxii_objects(threats), request)
         manifest = [
             {
@@ -1277,7 +1781,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             }
             for obj in objects
         ]
-        return _taxii_json(_taxii_page(manifest, request))
+        page = _taxii_page(manifest, request)
+        page["truncated"] = total > len(threats)
+        page["universe_total"] = total
+        return _taxii_json(page)
 
     app.include_router(taxii)
 
@@ -1292,12 +1799,17 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "stealers_total": stats_payload["platform_summary"]["total_stealer_identities"],
             "iab_total": stats_payload["platform_summary"]["active_iab_corporate_bids"],
             "live_findings": stats_payload["data_quality"]["live_findings"],
+            "manual_findings": stats_payload["data_quality"].get("manual_findings", 0),
             "simulated_findings": stats_payload["data_quality"]["simulated_findings"],
             "audit_entries": stats_payload["shock_metrics"]["audit_entries"],
         }
         return PlainTextResponse(metrics.render_prometheus(db_metrics))
 
-    metrics_deps = [Depends(rate_limit)] if settings.metrics_public else [Depends(rate_limit), Depends(auth)]
+    metrics_deps = (
+        [Depends(rate_limit)]
+        if settings.metrics_public
+        else [Depends(auth), Depends(rate_limit)]
+    )
     app.add_api_route("/metrics", metrics_endpoint, methods=["GET"], dependencies=metrics_deps)
 
     # ------------------------------------------------------------------

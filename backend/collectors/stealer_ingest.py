@@ -62,7 +62,7 @@ def _record(domain: str, username: str, url: str, raw: str, source: str) -> Dict
         "autofill_count": 0,
         "has_active_session": False,
         "remediation_status": "PENDING",
-        "data_origin": "LIVE",
+        "data_origin": "MANUAL",
         "fingerprint": fingerprint,
         "severity": SeverityLevel.HIGH.value,
         "confidence": 0.75,
