@@ -6,12 +6,13 @@ reads public repository metadata; it never clones or downloads repository
 content. When no token is configured the collector is reported as ``skipped``
 rather than fabricating results.
 """
+
 from __future__ import annotations
 
 import asyncio
 import json
 import time
-from typing import Any, Dict, List
+from typing import Any
 from urllib.parse import quote_plus
 
 from backend.collectors.base import CollectorOutcome, build_finding
@@ -23,7 +24,7 @@ LAYER = 3
 NAME = "GitHub Code Search (live)"
 
 
-def _search(domain: str, token: str, timeout: float) -> Dict[str, Any]:
+def _search(domain: str, token: str, timeout: float) -> dict[str, Any]:
     query = quote_plus(f'"{domain}" (password OR secret OR token)')
     response = safe_request(
         f"https://api.github.com/search/code?q={query}&per_page=5",
@@ -71,32 +72,41 @@ async def collect(domain: str, settings: Settings) -> CollectorOutcome:
             duration_ms=(time.perf_counter() - started) * 1000,
         )
 
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
     items = payload.get("items", []) if isinstance(payload, dict) else []
     for item in items[:5]:
         repository = item.get("repository", {}) or {}
         repo_name = repository.get("full_name", "unknown/repository")
         path = item.get("path", "unknown")
         html_url = item.get("html_url", "")
-        findings.append(build_finding(
-            prefix="github",
-            key=f"code-{repo_name}-{path}",
-            domain=domain,
-            source=ThreatSource.CODE_REPO.value,
-            source_channel="GitHub public code search API",
-            severity=SeverityLevel.MEDIUM.value,
-            title="Domain referenced in a public GitHub code result",
-            summary=(
-                f"The target domain appears in {repo_name}/{path}. The snippet was not "
-                "downloaded; a human must confirm whether a real secret is exposed."
-            ),
-            raw_payload=json.dumps({"repository": repo_name, "path": path, "url": html_url}, ensure_ascii=False),
-            mitre="T1552.001 Unsecured Credentials: Credentials In Files",
-            confidence=0.5,
-            remediation="Review the repository, confirm whether a secret is present, rotate it and purge history if needed.",
-            data_origin="LIVE",
-            metadata={"probe": "github", "repository": repo_name, "path": path, "url": html_url},
-        ))
+        findings.append(
+            build_finding(
+                prefix="github",
+                key=f"code-{repo_name}-{path}",
+                domain=domain,
+                source=ThreatSource.CODE_REPO.value,
+                source_channel="GitHub public code search API",
+                severity=SeverityLevel.MEDIUM.value,
+                title="Domain referenced in a public GitHub code result",
+                summary=(
+                    f"The target domain appears in {repo_name}/{path}. The snippet was not "
+                    "downloaded; a human must confirm whether a real secret is exposed."
+                ),
+                raw_payload=json.dumps(
+                    {"repository": repo_name, "path": path, "url": html_url}, ensure_ascii=False
+                ),
+                mitre="T1552.001 Unsecured Credentials: Credentials In Files",
+                confidence=0.5,
+                remediation="Review the repository, confirm whether a secret is present, rotate it and purge history if needed.",
+                data_origin="LIVE",
+                metadata={
+                    "probe": "github",
+                    "repository": repo_name,
+                    "path": path,
+                    "url": html_url,
+                },
+            )
+        )
 
     return CollectorOutcome(
         name=NAME,

@@ -7,10 +7,11 @@ evidence so the UI and the scoring pipeline can be exercised offline. Every
 record is marked ``SIMULATED`` and every finding title is prefixed ``[DEMO]``.
 They are disabled automatically when ``DEMO_MODE=false``.
 """
+
 from __future__ import annotations
 
 import random
-from typing import Any, Dict, List
+from typing import Any
 
 from backend.collectors.base import CollectorOutcome, build_finding, utc_now
 from backend.models import SeverityLevel, ThreatSource
@@ -26,7 +27,7 @@ def _rng(domain: str, layer: int) -> random.Random:
     return random.Random(f"{domain}|{layer}|demo-v3")
 
 
-def _finding(domain: str, layer: int, key: str, **kwargs: Any) -> Dict[str, Any]:
+def _finding(domain: str, layer: int, key: str, **kwargs: Any) -> dict[str, Any]:
     return build_finding(
         prefix=f"demo-l{layer}",
         key=key,
@@ -45,7 +46,9 @@ def code_findings(domain: str) -> CollectorOutcome:
     rng = _rng(domain, 3)
     findings = [
         _finding(
-            domain, 3, "github-secret",
+            domain,
+            3,
+            "github-secret",
             source=ThreatSource.CODE_REPO.value,
             source_channel="[DEMO] GitHub public repository scan",
             severity=SeverityLevel.HIGH.value,
@@ -66,7 +69,9 @@ def code_findings(domain: str) -> CollectorOutcome:
             remediation="Rotate the credential, purge repository history and enable secret scanning.",
         ),
         _finding(
-            domain, 3, "paste-mention",
+            domain,
+            3,
+            "paste-mention",
             source=ThreatSource.PASTE_SITE.value,
             source_channel="[DEMO] Paste site keyword monitor",
             severity=SeverityLevel.MEDIUM.value,
@@ -94,58 +99,68 @@ def code_findings(domain: str) -> CollectorOutcome:
     )
 
 
-def stealer_records(domain: str) -> List[Dict[str, Any]]:
+def stealer_records(domain: str) -> list[dict[str, Any]]:
     rng = _rng(domain, 4)
-    records: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
     for index in range(3):
         username = f"demo.user{index + 1}@{domain}"
-        records.append({
-            "id": f"demo-stealer-{index + 1}-{domain}",
-            "timestamp": utc_now(),
-            "target_domain": domain,
-            "username": username,
-            "password_masked": "********",
-            "compromised_service_url": f"https://{domain}/login",
-            "stealer_malware_family": rng.choice(MALWARE_FAMILIES),
-            "infected_machine_os": rng.choice(OS_NAMES),
-            "infected_machine_ip": f"203.0.113.{rng.randrange(10, 250)}",
-            "infected_machine_country": rng.choice(COUNTRIES),
-            "antivirus_installed": rng.choice(AV_NAMES),
-            "cookies_count": rng.randrange(5, 900),
-            "autofill_count": rng.randrange(0, 40),
-            "has_active_session": index == 0,
-            "remediation_status": "PENDING",
-            "data_origin": "SIMULATED",
-            "severity": SeverityLevel.CRITICAL.value if index == 0 else SeverityLevel.HIGH.value,
-            "confidence": 0.98,
-        })
+        records.append(
+            {
+                "id": f"demo-stealer-{index + 1}-{domain}",
+                "timestamp": utc_now(),
+                "target_domain": domain,
+                "username": username,
+                "password_masked": "********",
+                "compromised_service_url": f"https://{domain}/login",
+                "stealer_malware_family": rng.choice(MALWARE_FAMILIES),
+                "infected_machine_os": rng.choice(OS_NAMES),
+                "infected_machine_ip": f"203.0.113.{rng.randrange(10, 250)}",
+                "infected_machine_country": rng.choice(COUNTRIES),
+                "antivirus_installed": rng.choice(AV_NAMES),
+                "cookies_count": rng.randrange(5, 900),
+                "autofill_count": rng.randrange(0, 40),
+                "has_active_session": index == 0,
+                "remediation_status": "PENDING",
+                "data_origin": "SIMULATED",
+                "severity": SeverityLevel.CRITICAL.value
+                if index == 0
+                else SeverityLevel.HIGH.value,
+                "confidence": 0.98,
+            }
+        )
     return records
 
 
-def iab_listings(domain: str) -> List[Dict[str, Any]]:
+def iab_listings(domain: str) -> list[dict[str, Any]]:
     rng = _rng(domain, 7)
-    listings: List[Dict[str, Any]] = []
+    listings: list[dict[str, Any]] = []
     for index in range(2):
-        listings.append({
-            "id": f"demo-iab-{index + 1}-{domain}",
-            "discovered_at": utc_now(),
-            "broker_handle": rng.choice(BROKERS),
-            "target_industry": "Financial Services",
-            "target_country": "United Arab Emirates",
-            "target_domain_hint": domain,
-            "revenue_range": "$50M-$100M",
-            "access_type": "VPN appliance with valid MFA session" if index == 0 else "RDP exposed to the Internet",
-            "privilege_level": "Domain Admin" if index == 0 else "Local Admin",
-            "asking_price_usd": rng.choice([8000, 12000, 25000]),
-            "asking_price_crypto": f"{rng.uniform(0.1, 0.6):.3f} BTC",
-            "forum_origin": "[DEMO] Simulated IAB forum",
-            "escrow_verified": index == 0,
-            "mitre_kill_chain_stage": "Initial Access (TA0001)",
-            "recommended_mitigation": "Invalidate all VPN sessions, enforce phishing-resistant MFA and rotate privileged credentials.",
-            "data_origin": "SIMULATED",
-            "severity": SeverityLevel.CRITICAL.value if index == 0 else SeverityLevel.HIGH.value,
-            "confidence": 0.9,
-        })
+        listings.append(
+            {
+                "id": f"demo-iab-{index + 1}-{domain}",
+                "discovered_at": utc_now(),
+                "broker_handle": rng.choice(BROKERS),
+                "target_industry": "Financial Services",
+                "target_country": "United Arab Emirates",
+                "target_domain_hint": domain,
+                "revenue_range": "$50M-$100M",
+                "access_type": "VPN appliance with valid MFA session"
+                if index == 0
+                else "RDP exposed to the Internet",
+                "privilege_level": "Domain Admin" if index == 0 else "Local Admin",
+                "asking_price_usd": rng.choice([8000, 12000, 25000]),
+                "asking_price_crypto": f"{rng.uniform(0.1, 0.6):.3f} BTC",
+                "forum_origin": "[DEMO] Simulated IAB forum",
+                "escrow_verified": index == 0,
+                "mitre_kill_chain_stage": "Initial Access (TA0001)",
+                "recommended_mitigation": "Invalidate all VPN sessions, enforce phishing-resistant MFA and rotate privileged credentials.",
+                "data_origin": "SIMULATED",
+                "severity": SeverityLevel.CRITICAL.value
+                if index == 0
+                else SeverityLevel.HIGH.value,
+                "confidence": 0.9,
+            }
+        )
     return listings
 
 
@@ -153,7 +168,9 @@ def stealer_outcome(domain: str) -> CollectorOutcome:
     records = stealer_records(domain)
     findings = [
         _finding(
-            domain, 4, f"stealer-{index}",
+            domain,
+            4,
+            f"stealer-{index}",
             source=ThreatSource.STEALER_LOG.value,
             source_channel="[DEMO] Infostealer log marketplace",
             severity=record["severity"],
@@ -188,7 +205,9 @@ def teleint_findings(domain: str) -> CollectorOutcome:
     rng = _rng(domain, 5)
     findings = [
         _finding(
-            domain, 5, "telegram-sale",
+            domain,
+            5,
+            "telegram-sale",
             source=ThreatSource.TELEINT.value,
             source_channel="[DEMO] Telegram channel monitor",
             severity=SeverityLevel.HIGH.value,
@@ -198,7 +217,7 @@ def teleint_findings(domain: str) -> CollectorOutcome:
                 "No live Telegram API was queried."
             ),
             raw_payload=(
-                f"[SIMULATED] channel=demo_iab_{rng.randrange(100,999)}\n"
+                f"[SIMULATED] channel=demo_iab_{rng.randrange(100, 999)}\n"
                 f"message: 'selling access to {domain} - VPN + mailbox'\n{_demo_headers()}"
             ),
             mitre="T1598 Phishing for Information",
@@ -206,7 +225,9 @@ def teleint_findings(domain: str) -> CollectorOutcome:
             remediation="Correlate with VPN and mailbox audit logs; verify no unauthorised sessions exist.",
         ),
         _finding(
-            domain, 5, "discord-mention",
+            domain,
+            5,
+            "discord-mention",
             source=ThreatSource.TELEINT.value,
             source_channel="[DEMO] Discord OSINT monitor",
             severity=SeverityLevel.LOW.value,
@@ -232,7 +253,9 @@ def tor_findings(domain: str) -> CollectorOutcome:
     rng = _rng(domain, 6)
     findings = [
         _finding(
-            domain, 6, "tor-thread",
+            domain,
+            6,
+            "tor-thread",
             source=ThreatSource.DARKNET_FORUM.value,
             source_channel="[DEMO] Tor forum crawler",
             severity=SeverityLevel.HIGH.value,
@@ -242,7 +265,7 @@ def tor_findings(domain: str) -> CollectorOutcome:
                 "No onion service was contacted."
             ),
             raw_payload=(
-                f"[SIMULATED] thread=demo-{rng.randrange(10000,99999)}\n"
+                f"[SIMULATED] thread=demo-{rng.randrange(10000, 99999)}\n"
                 f"claim: 'initial access to {domain}'\n{_demo_headers()}"
             ),
             mitre="T1590 Gather Victim Network Information",
@@ -250,7 +273,9 @@ def tor_findings(domain: str) -> CollectorOutcome:
             remediation="Treat as unverified; check for matching intrusions in EDR and identity logs.",
         ),
         _finding(
-            domain, 6, "tor-leak",
+            domain,
+            6,
+            "tor-leak",
             source=ThreatSource.DARKNET_FORUM.value,
             source_channel="[DEMO] Tor leak-site monitor",
             severity=SeverityLevel.MEDIUM.value,
@@ -276,7 +301,9 @@ def iab_outcome(domain: str) -> CollectorOutcome:
     listings = iab_listings(domain)
     findings = [
         _finding(
-            domain, 7, f"iab-{index}",
+            domain,
+            7,
+            f"iab-{index}",
             source=ThreatSource.INITIAL_ACCESS_BROKER.value,
             source_channel="[DEMO] IAB marketplace",
             severity=listing["severity"],

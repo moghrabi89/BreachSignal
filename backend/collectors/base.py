@@ -1,10 +1,11 @@
 """Shared collector contracts and helpers."""
+
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 _NAMESPACE = uuid.UUID("0d6f0a1e-2a4e-5f2b-8d7e-1c3b5a9e7f21")
 
@@ -15,7 +16,7 @@ def stable_id(prefix: str, *parts: Any) -> str:
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 @dataclass
@@ -24,12 +25,12 @@ class CollectorOutcome:
     layer: int
     status: str  # ok | skipped | error | simulated
     data_origin: str  # LIVE | SIMULATED | NONE
-    findings: List[Dict[str, Any]] = field(default_factory=list)
+    findings: list[dict[str, Any]] = field(default_factory=list)
     notes: str = ""
     duration_ms: float = 0.0
-    details: Dict[str, Any] = field(default_factory=dict)
+    details: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "layer": self.layer,
             "name": self.name,
@@ -57,8 +58,8 @@ def build_finding(
     remediation: str,
     data_origin: str,
     status: str = "ACTIVE",
-    metadata: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     return {
         "id": stable_id(prefix, domain, key),
         "timestamp": utc_now(),

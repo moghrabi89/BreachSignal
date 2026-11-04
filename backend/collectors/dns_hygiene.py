@@ -6,12 +6,13 @@ email and certificate-authorisation records that protect a domain: MX, SPF,
 DMARC and CAA. No API key is required. Results are informational hygiene
 observations, not breach claims.
 """
+
 from __future__ import annotations
 
 import asyncio
 import json
 import time
-from typing import Any, Dict, List
+from typing import Any, cast
 from urllib.parse import quote
 
 from backend.collectors.base import CollectorOutcome, build_finding, utc_now
@@ -24,15 +25,9 @@ NAME = "DNS Hygiene (MX / SPF / DMARC / CAA)"
 DOH_ENDPOINT = "https://cloudflare-dns.com/dns-query"
 
 
-def _doh_query(name: str, rrtype: str, timeout: float) -> Dict[str, Any]:
+def _doh_query(name: str, rrtype: str, timeout: float) -> dict[str, Any]:
     """Run a single DNS-over-HTTPS query and return the parsed JSON payload."""
-    url = (
-        DOH_ENDPOINT
-        + "?name="
-        + quote(name, safe="")
-        + "&type="
-        + rrtype
-    )
+    url = DOH_ENDPOINT + "?name=" + quote(name, safe="") + "&type=" + rrtype
     response = safe_request(
         url,
         headers={"Accept": "application/dns-json"},
@@ -44,8 +39,8 @@ def _doh_query(name: str, rrtype: str, timeout: float) -> Dict[str, Any]:
     return json.loads(response["text"])
 
 
-def _txt_values(payload: Dict[str, Any]) -> List[str]:
-    values: List[str] = []
+def _txt_values(payload: dict[str, Any]) -> list[str]:
+    values: list[str] = []
     for answer in payload.get("Answer", []) or []:
         if int(answer.get("type", 0)) != 16:
             continue
@@ -56,8 +51,8 @@ def _txt_values(payload: Dict[str, Any]) -> List[str]:
     return values
 
 
-def _mx_records(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
-    records: List[Dict[str, Any]] = []
+def _mx_records(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
     for answer in payload.get("Answer", []) or []:
         if int(answer.get("type", 0)) != 15:
             continue
@@ -69,14 +64,14 @@ def _mx_records(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     return records
 
 
-def _caa_records(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
-    records: List[Dict[str, Any]] = []
+def _caa_records(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
     for answer in payload.get("Answer", []) or []:
         if int(answer.get("type", 0)) != 258:
             continue
         raw = str(answer.get("data", "")).strip()
         parts = raw.split(" ", 2)
-        record: Dict[str, Any] = {"flag": int(parts[0]) if parts and parts[0].isdigit() else 0}
+        record: dict[str, Any] = {"flag": int(parts[0]) if parts and parts[0].isdigit() else 0}
         if len(parts) > 1:
             record["tag"] = parts[1]
         if len(parts) > 2:
@@ -98,7 +93,12 @@ async def collect(domain: str, settings: Settings) -> CollectorOutcome:
         asyncio.to_thread(_doh_query, f"_dmarc.{domain}", "TXT", timeout),
         asyncio.to_thread(_doh_query, domain, "CAA", timeout),
         return_exceptions=True,
-    )
+    )  # type: ignore[has-type]
+    # Type ignores: asyncio.gather with return_exceptions=True yields Any types
+    mx_payload = cast(dict[str, Any], mx_payload)  # type: ignore[has-type]
+    spf_payload = cast(dict[str, Any], spf_payload)  # type: ignore[has-type]
+    dmarc_payload = cast(dict[str, Any], dmarc_payload)  # type: ignore[has-type]
+    caa_payload = cast(dict[str, Any], caa_payload)  # type: ignore[has-type]
 
     def coerce(value: Any) -> Any:
         return value if not isinstance(value, BaseException) else None
@@ -116,7 +116,7 @@ async def collect(domain: str, settings: Settings) -> CollectorOutcome:
     spf_value = next((v for v in spf_values if v.startswith("v=spf1")), None)
     dmarc_value = next((v for v in dmarc_values if v.startswith("v=DMARC1")), None)
 
-    details: Dict[str, Any] = {
+    details: dict[str, Any] = {
         "domain": domain,
         "scanned_at_utc": utc_now(),
         "mx": mx_records,
@@ -128,165 +128,181 @@ async def collect(domain: str, settings: Settings) -> CollectorOutcome:
     source = ThreatSource.SURFACE_OSINT.value
     channel = "Live DNS-over-HTTPS query (Cloudflare public resolver)"
 
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
 
     if not mx_records:
-        findings.append(build_finding(
-            prefix="dns-hygiene",
-            key="no-mx",
-            domain=domain,
-            source=source,
-            source_channel=channel,
-            severity=SeverityLevel.HIGH.value,
-            title="No MX records published for the domain",
-            summary=(
-                f"The domain {domain} publishes no MX records, so inbound e-mail "
-                "cannot be routed to a mail server. This may indicate a domain that "
-                "does not send or receive e-mail, or a misconfigured DNS zone."
-            ),
-            raw_payload=json.dumps({"mx": mx_records}, ensure_ascii=False),
-            mitre="T1595 Active Scanning",
-            confidence=0.95,
-            remediation="Confirm whether e-mail is intended for this domain and publish MX records if so.",
-            data_origin="LIVE",
-            metadata={"probe": "dns", "record": "MX"},
-        ))
+        findings.append(
+            build_finding(
+                prefix="dns-hygiene",
+                key="no-mx",
+                domain=domain,
+                source=source,
+                source_channel=channel,
+                severity=SeverityLevel.HIGH.value,
+                title="No MX records published for the domain",
+                summary=(
+                    f"The domain {domain} publishes no MX records, so inbound e-mail "
+                    "cannot be routed to a mail server. This may indicate a domain that "
+                    "does not send or receive e-mail, or a misconfigured DNS zone."
+                ),
+                raw_payload=json.dumps({"mx": mx_records}, ensure_ascii=False),
+                mitre="T1595 Active Scanning",
+                confidence=0.95,
+                remediation="Confirm whether e-mail is intended for this domain and publish MX records if so.",
+                data_origin="LIVE",
+                metadata={"probe": "dns", "record": "MX"},
+            )
+        )
     else:
-        findings.append(build_finding(
-            prefix="dns-hygiene",
-            key="mx-present",
-            domain=domain,
-            source=source,
-            source_channel=channel,
-            severity=SeverityLevel.INFO.value,
-            title=f"{len(mx_records)} MX record(s) published",
-            summary=(
-                f"The domain publishes {len(mx_records)} MX record(s) for inbound "
-                "e-mail routing."
-            ),
-            raw_payload=json.dumps({"mx": mx_records}, ensure_ascii=False),
-            mitre="T1595 Active Scanning",
-            confidence=0.95,
-            remediation="Review MX priorities and confirm mail servers are hardened and monitored.",
-            data_origin="LIVE",
-            metadata={"probe": "dns", "record": "MX", "count": len(mx_records)},
-        ))
+        findings.append(
+            build_finding(
+                prefix="dns-hygiene",
+                key="mx-present",
+                domain=domain,
+                source=source,
+                source_channel=channel,
+                severity=SeverityLevel.INFO.value,
+                title=f"{len(mx_records)} MX record(s) published",
+                summary=(
+                    f"The domain publishes {len(mx_records)} MX record(s) for inbound "
+                    "e-mail routing."
+                ),
+                raw_payload=json.dumps({"mx": mx_records}, ensure_ascii=False),
+                mitre="T1595 Active Scanning",
+                confidence=0.95,
+                remediation="Review MX priorities and confirm mail servers are hardened and monitored.",
+                data_origin="LIVE",
+                metadata={"probe": "dns", "record": "MX", "count": len(mx_records)},
+            )
+        )
 
     if not spf_value:
-        findings.append(build_finding(
-            prefix="dns-hygiene",
-            key="no-spf",
-            domain=domain,
-            source=source,
-            source_channel=channel,
-            severity=SeverityLevel.MEDIUM.value,
-            title="No SPF record published",
-            summary=(
-                f"The domain {domain} publishes no SPF (v=spf1) TXT record, so "
-                "receiving systems cannot authenticate authorised senders."
-            ),
-            raw_payload=json.dumps({"spf": spf_values}, ensure_ascii=False),
-            mitre="T1595 Active Scanning",
-            confidence=0.9,
-            remediation="Publish an SPF TXT record listing authorised e-mail sources and end with ~all or -all.",
-            data_origin="LIVE",
-            metadata={"probe": "dns", "record": "SPF"},
-        ))
+        findings.append(
+            build_finding(
+                prefix="dns-hygiene",
+                key="no-spf",
+                domain=domain,
+                source=source,
+                source_channel=channel,
+                severity=SeverityLevel.MEDIUM.value,
+                title="No SPF record published",
+                summary=(
+                    f"The domain {domain} publishes no SPF (v=spf1) TXT record, so "
+                    "receiving systems cannot authenticate authorised senders."
+                ),
+                raw_payload=json.dumps({"spf": spf_values}, ensure_ascii=False),
+                mitre="T1595 Active Scanning",
+                confidence=0.9,
+                remediation="Publish an SPF TXT record listing authorised e-mail sources and end with ~all or -all.",
+                data_origin="LIVE",
+                metadata={"probe": "dns", "record": "SPF"},
+            )
+        )
     else:
-        findings.append(build_finding(
-            prefix="dns-hygiene",
-            key="spf-present",
-            domain=domain,
-            source=source,
-            source_channel=channel,
-            severity=SeverityLevel.INFO.value,
-            title="SPF record published",
-            summary="The domain publishes an SPF TXT record for outbound e-mail authentication.",
-            raw_payload=json.dumps({"spf": spf_value}, ensure_ascii=False),
-            mitre="T1595 Active Scanning",
-            confidence=0.9,
-            remediation="Keep the SPF record within the 10 DNS lookup limit and review authorised senders periodically.",
-            data_origin="LIVE",
-            metadata={"probe": "dns", "record": "SPF"},
-        ))
+        findings.append(
+            build_finding(
+                prefix="dns-hygiene",
+                key="spf-present",
+                domain=domain,
+                source=source,
+                source_channel=channel,
+                severity=SeverityLevel.INFO.value,
+                title="SPF record published",
+                summary="The domain publishes an SPF TXT record for outbound e-mail authentication.",
+                raw_payload=json.dumps({"spf": spf_value}, ensure_ascii=False),
+                mitre="T1595 Active Scanning",
+                confidence=0.9,
+                remediation="Keep the SPF record within the 10 DNS lookup limit and review authorised senders periodically.",
+                data_origin="LIVE",
+                metadata={"probe": "dns", "record": "SPF"},
+            )
+        )
 
     if not dmarc_value:
-        findings.append(build_finding(
-            prefix="dns-hygiene",
-            key="no-dmarc",
-            domain=domain,
-            source=source,
-            source_channel=channel,
-            severity=SeverityLevel.MEDIUM.value,
-            title="No DMARC record published",
-            summary=(
-                f"The domain {domain} publishes no DMARC (v=DMARC1) record at "
-                "_dmarc, so spoofed e-mail claiming to be from the domain is not "
-                "explicitly rejected or quarantined by receivers."
-            ),
-            raw_payload=json.dumps({"dmarc": dmarc_values}, ensure_ascii=False),
-            mitre="T1595 Active Scanning",
-            confidence=0.9,
-            remediation="Publish a DMARC TXT record at _dmarc with a p=quarantine or p=reject policy and a reporting address.",
-            data_origin="LIVE",
-            metadata={"probe": "dns", "record": "DMARC"},
-        ))
+        findings.append(
+            build_finding(
+                prefix="dns-hygiene",
+                key="no-dmarc",
+                domain=domain,
+                source=source,
+                source_channel=channel,
+                severity=SeverityLevel.MEDIUM.value,
+                title="No DMARC record published",
+                summary=(
+                    f"The domain {domain} publishes no DMARC (v=DMARC1) record at "
+                    "_dmarc, so spoofed e-mail claiming to be from the domain is not "
+                    "explicitly rejected or quarantined by receivers."
+                ),
+                raw_payload=json.dumps({"dmarc": dmarc_values}, ensure_ascii=False),
+                mitre="T1595 Active Scanning",
+                confidence=0.9,
+                remediation="Publish a DMARC TXT record at _dmarc with a p=quarantine or p=reject policy and a reporting address.",
+                data_origin="LIVE",
+                metadata={"probe": "dns", "record": "DMARC"},
+            )
+        )
     else:
-        findings.append(build_finding(
-            prefix="dns-hygiene",
-            key="dmarc-present",
-            domain=domain,
-            source=source,
-            source_channel=channel,
-            severity=SeverityLevel.INFO.value,
-            title="DMARC record published",
-            summary="The domain publishes a DMARC record for outbound e-mail authentication and reporting.",
-            raw_payload=json.dumps({"dmarc": dmarc_value}, ensure_ascii=False),
-            mitre="T1595 Active Scanning",
-            confidence=0.9,
-            remediation="Move the DMARC policy toward p=reject and monitor aggregate/forensic reports.",
-            data_origin="LIVE",
-            metadata={"probe": "dns", "record": "DMARC"},
-        ))
+        findings.append(
+            build_finding(
+                prefix="dns-hygiene",
+                key="dmarc-present",
+                domain=domain,
+                source=source,
+                source_channel=channel,
+                severity=SeverityLevel.INFO.value,
+                title="DMARC record published",
+                summary="The domain publishes a DMARC record for outbound e-mail authentication and reporting.",
+                raw_payload=json.dumps({"dmarc": dmarc_value}, ensure_ascii=False),
+                mitre="T1595 Active Scanning",
+                confidence=0.9,
+                remediation="Move the DMARC policy toward p=reject and monitor aggregate/forensic reports.",
+                data_origin="LIVE",
+                metadata={"probe": "dns", "record": "DMARC"},
+            )
+        )
 
     if not caa_records:
-        findings.append(build_finding(
-            prefix="dns-hygiene",
-            key="no-caa",
-            domain=domain,
-            source=source,
-            source_channel=channel,
-            severity=SeverityLevel.LOW.value,
-            title="No CAA record published",
-            summary=(
-                f"The domain {domain} publishes no CAA (Certification Authority "
-                "Authorization) record, so any public CA could issue certificates "
-                "for it."
-            ),
-            raw_payload=json.dumps({"caa": caa_records}, ensure_ascii=False),
-            mitre="T1595 Active Scanning",
-            confidence=0.85,
-            remediation="Publish CAA records restricting certificate issuance to the CAs you use.",
-            data_origin="LIVE",
-            metadata={"probe": "dns", "record": "CAA"},
-        ))
+        findings.append(
+            build_finding(
+                prefix="dns-hygiene",
+                key="no-caa",
+                domain=domain,
+                source=source,
+                source_channel=channel,
+                severity=SeverityLevel.LOW.value,
+                title="No CAA record published",
+                summary=(
+                    f"The domain {domain} publishes no CAA (Certification Authority "
+                    "Authorization) record, so any public CA could issue certificates "
+                    "for it."
+                ),
+                raw_payload=json.dumps({"caa": caa_records}, ensure_ascii=False),
+                mitre="T1595 Active Scanning",
+                confidence=0.85,
+                remediation="Publish CAA records restricting certificate issuance to the CAs you use.",
+                data_origin="LIVE",
+                metadata={"probe": "dns", "record": "CAA"},
+            )
+        )
     else:
-        findings.append(build_finding(
-            prefix="dns-hygiene",
-            key="caa-present",
-            domain=domain,
-            source=source,
-            source_channel=channel,
-            severity=SeverityLevel.INFO.value,
-            title=f"{len(caa_records)} CAA record(s) published",
-            summary="The domain publishes CAA records restricting which certificate authorities may issue certificates.",
-            raw_payload=json.dumps({"caa": caa_records}, ensure_ascii=False),
-            mitre="T1595 Active Scanning",
-            confidence=0.85,
-            remediation="Review CAA records whenever changing certificate providers and monitor for unauthorised issuance.",
-            data_origin="LIVE",
-            metadata={"probe": "dns", "record": "CAA", "count": len(caa_records)},
-        ))
+        findings.append(
+            build_finding(
+                prefix="dns-hygiene",
+                key="caa-present",
+                domain=domain,
+                source=source,
+                source_channel=channel,
+                severity=SeverityLevel.INFO.value,
+                title=f"{len(caa_records)} CAA record(s) published",
+                summary="The domain publishes CAA records restricting which certificate authorities may issue certificates.",
+                raw_payload=json.dumps({"caa": caa_records}, ensure_ascii=False),
+                mitre="T1595 Active Scanning",
+                confidence=0.85,
+                remediation="Review CAA records whenever changing certificate providers and monitor for unauthorised issuance.",
+                data_origin="LIVE",
+                metadata={"probe": "dns", "record": "CAA", "count": len(caa_records)},
+            )
+        )
 
     any_ok = (
         not isinstance(mx_payload, BaseException)

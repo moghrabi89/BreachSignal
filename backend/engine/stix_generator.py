@@ -4,12 +4,13 @@ OASIS STIX 2.1 bundle generator.
 IDs are deterministic (UUIDv5) so repeated exports of the same evidence are
 idempotent, and every object carries a TLP marking and provenance.
 """
+
 from __future__ import annotations
 
 import re
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Set
+from datetime import UTC, datetime
+from typing import Any
 
 from backend.engine.nlp_extractor import ThreatEntityExtractor
 
@@ -26,17 +27,17 @@ class STIX21BundleGenerator:
     @classmethod
     def generate_bundle(
         cls,
-        threats: List[Dict[str, Any]],
+        threats: list[dict[str, Any]],
         organization_name: str,
         tlp: str = "CLEAR",
-    ) -> Dict[str, Any]:
-        now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    ) -> dict[str, Any]:
+        now = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         tlp = tlp.upper()
         identity_id = cls._id("identity", organization_name)
         marking_id = cls._id("marking-definition", "tlp", tlp)
-        attack_patterns: Dict[str, Dict[str, Any]] = {}
+        attack_patterns: dict[str, dict[str, Any]] = {}
 
-        objects: List[Dict[str, Any]] = [
+        objects: list[dict[str, Any]] = [
             {
                 "type": "identity",
                 "spec_version": "2.1",
@@ -62,11 +63,13 @@ class STIX21BundleGenerator:
             threat_id = str(threat.get("id", "unknown"))
             domain = str(threat.get("target_domain", "unknown.invalid"))
             entities = ThreatEntityExtractor.extract_entities(
-                " ".join([
-                    str(threat.get("title", "")),
-                    str(threat.get("summary", "")),
-                    str(threat.get("raw_payload_snippet", "")),
-                ])
+                " ".join(
+                    [
+                        str(threat.get("title", "")),
+                        str(threat.get("summary", "")),
+                        str(threat.get("raw_payload_snippet", "")),
+                    ]
+                )
             )
             patterns = [f"[domain-name:value = '{_escape(domain)}']"]
             for email in entities.get("emails", [])[:5]:
@@ -125,18 +128,20 @@ class STIX21BundleGenerator:
                             }
                         ],
                     }
-                objects.append({
-                    "type": "relationship",
-                    "spec_version": "2.1",
-                    "id": cls._id("relationship", indicator_id, attack_id),
-                    "created": now,
-                    "modified": now,
-                    "created_by_ref": identity_id,
-                    "object_marking_refs": [marking_id],
-                    "relationship_type": "indicates",
-                    "source_ref": indicator_id,
-                    "target_ref": attack_id,
-                })
+                objects.append(
+                    {
+                        "type": "relationship",
+                        "spec_version": "2.1",
+                        "id": cls._id("relationship", indicator_id, attack_id),
+                        "created": now,
+                        "modified": now,
+                        "created_by_ref": identity_id,
+                        "object_marking_refs": [marking_id],
+                        "relationship_type": "indicates",
+                        "source_ref": indicator_id,
+                        "target_ref": attack_id,
+                    }
+                )
 
         objects.extend(attack_patterns.values())
         return {
@@ -151,9 +156,9 @@ def _escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
-def _dedupe(objects: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    seen: Set[str] = set()
-    result: List[Dict[str, Any]] = []
+def _dedupe(objects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    result: list[dict[str, Any]] = []
     for obj in objects:
         obj_id = obj.get("id")
         if obj_id and obj_id in seen:
@@ -164,7 +169,7 @@ def _dedupe(objects: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return result
 
 
-def validate_bundle(bundle: Dict[str, Any]) -> Optional[str]:
+def validate_bundle(bundle: dict[str, Any]) -> str | None:
     """Minimal structural validation used by tests and the export endpoint."""
     if bundle.get("type") != "bundle":
         return "root object must be a bundle"

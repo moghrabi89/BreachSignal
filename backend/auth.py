@@ -5,13 +5,15 @@ The platform supports multiple API keys, three roles (admin, analyst, viewer)
 and database-per-tenant isolation. Keys are stored as SHA-256 hashes in the
 control database; plaintext keys are returned only once when created.
 """
+
 from __future__ import annotations
 
 import re
 import secrets
+from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any
 
 from fastapi import HTTPException, Request, Security
 from fastapi.security import APIKeyHeader
@@ -37,16 +39,16 @@ class Principal:
     tenant_id: str
 
 
-_current_principal: ContextVar[Optional[Principal]] = ContextVar(
+_current_principal: ContextVar[Principal | None] = ContextVar(
     "breachsignal_principal", default=None
 )
 
 
-def set_current_principal(principal: Optional[Principal]) -> None:
+def set_current_principal(principal: Principal | None) -> None:
     _current_principal.set(principal)
 
 
-def get_current_principal() -> Optional[Principal]:
+def get_current_principal() -> Principal | None:
     return _current_principal.get()
 
 
@@ -68,7 +70,7 @@ def audit_actor() -> str:
     return f"{principal.label} [{principal.key_id}]"
 
 
-def actor_key_id() -> Optional[str]:
+def actor_key_id() -> str | None:
     principal = get_current_principal()
     return principal.key_id if principal else None
 
@@ -76,9 +78,7 @@ def actor_key_id() -> Optional[str]:
 def validate_tenant_id(value: str) -> str:
     candidate = (value or "").strip().lower()
     if not TENANT_RE.fullmatch(candidate):
-        raise ValueError(
-            "tenant_id must be 2-32 lowercase letters, digits or hyphens"
-        )
+        raise ValueError("tenant_id must be 2-32 lowercase letters, digits or hyphens")
     return candidate
 
 
@@ -89,7 +89,10 @@ def generate_api_key(role: str) -> str:
     return f"bs-{role}-{secrets.token_urlsafe(32)}"
 
 
-def make_auth_dependency(settings, lookup_key):
+def make_auth_dependency(
+    settings: Any,
+    lookup_key: Callable[[str], Principal | None],
+):
     """
     Build a FastAPI dependency.
 
@@ -99,13 +102,13 @@ def make_auth_dependency(settings, lookup_key):
 
     async def require_api_key(
         request: Request,
-        x_api_key: Optional[str] = Security(API_KEY_HEADER),
+        x_api_key: str | None = Security(API_KEY_HEADER),
     ):
         if not settings.auth_enabled:
             principal = Principal("anonymous", "anonymous", ROLE_ADMIN, DEFAULT_TENANT)
         else:
             token = x_api_key or _bearer_token(request)
-            principal = lookup_key(token) if token else None
+            principal = lookup_key(token) if token else None  # type: ignore[assignment]
             if not principal:
                 raise HTTPException(
                     status_code=401,
@@ -119,7 +122,7 @@ def make_auth_dependency(settings, lookup_key):
     return require_api_key
 
 
-def _bearer_token(request: Request) -> Optional[str]:
+def _bearer_token(request: Request) -> str | None:
     header = request.headers.get("authorization", "")
     if header.lower().startswith("bearer "):
         return header[7:].strip()

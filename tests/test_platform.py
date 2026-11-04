@@ -6,6 +6,7 @@ FastAPI/uvicorn/pydantic stack. No test contacts the public Internet: scans
 disable the live DNS/TLS/HTTP and Certificate Transparency collectors, and
 every domain is an IANA-reserved documentation name.
 """
+
 from __future__ import annotations
 
 import json
@@ -14,11 +15,11 @@ import time
 import unittest
 from unittest import mock
 
-from backend.config import ConfigError, PROJECT_ROOT, load_settings
+from backend.collectors.stealer_ingest import parse_stealer_text
+from backend.config import PROJECT_ROOT, ConfigError, load_settings
 from backend.engine.nlp_extractor import ThreatEntityExtractor
 from backend.engine.risk_scorer import ThreatRiskScorer
 from backend.engine.stix_generator import STIX21BundleGenerator, validate_bundle
-from backend.collectors.stealer_ingest import parse_stealer_text
 from backend.security import SafeRequestError, safe_request, sign_payload
 from tests.support import TEST_API_KEY, TestServer
 
@@ -46,9 +47,7 @@ class HealthAndAuthTests(unittest.TestCase):
 
     def test_api_key_is_never_accepted_in_query_string(self) -> None:
         with TestServer() as server:
-            response = server.request(
-                f"/api/stats?api_key={TEST_API_KEY}", key=None
-            )
+            response = server.request(f"/api/stats?api_key={TEST_API_KEY}", key=None)
             self.assertEqual(response.status, 401)
 
     def test_bearer_token_is_accepted(self) -> None:
@@ -106,9 +105,7 @@ class RbacAndTenantIsolationTests(unittest.TestCase):
                 body={"domain": "example.com", "deep_scan_surface": False},
             )
             self.assertEqual(write.status, 403)
-            self.assertEqual(
-                server.request("/api/admin/keys", key=viewer_key).status, 403
-            )
+            self.assertEqual(server.request("/api/admin/keys", key=viewer_key).status, 403)
 
     def test_analyst_can_write_but_cannot_manage_keys(self) -> None:
         with TestServer() as server:
@@ -126,9 +123,7 @@ class RbacAndTenantIsolationTests(unittest.TestCase):
                 },
             )
             self.assertEqual(response.status, 200, response.text)
-            self.assertEqual(
-                server.request("/api/admin/keys", key=analyst_key).status, 403
-            )
+            self.assertEqual(server.request("/api/admin/keys", key=analyst_key).status, 403)
 
     def test_tenant_data_is_isolated_by_database(self) -> None:
         with TestServer(seed_demo_data=False) as server:
@@ -155,12 +150,8 @@ class RbacAndTenantIsolationTests(unittest.TestCase):
 
             tenant_stats = server.request("/api/stats", key=tenant_key).json()
             default_stats = server.request("/api/stats").json()
-            self.assertEqual(
-                tenant_stats["platform_summary"]["active_assets_count"], 1
-            )
-            self.assertEqual(
-                default_stats["platform_summary"]["active_assets_count"], 0
-            )
+            self.assertEqual(tenant_stats["platform_summary"]["active_assets_count"], 1)
+            self.assertEqual(default_stats["platform_summary"]["active_assets_count"], 0)
 
     def test_revoked_key_is_rejected(self) -> None:
         with TestServer() as server:
@@ -241,8 +232,7 @@ class RemediationWebhookTests(unittest.TestCase):
             audit = server.request("/api/audit?limit=50").json()
             self.assertTrue(
                 any(
-                    item["event_type"] == "REMEDIATION_WEBHOOK_DELIVERED"
-                    for item in audit["items"]
+                    item["event_type"] == "REMEDIATION_WEBHOOK_DELIVERED" for item in audit["items"]
                 )
             )
 
@@ -372,15 +362,11 @@ class SecurityHeaderAndCorsTests(unittest.TestCase):
 
     def test_cors_allows_only_configured_origin(self) -> None:
         with TestServer() as server:
-            allowed = server.request(
-                "/api/stats", headers={"Origin": "http://allowed.test"}
-            )
+            allowed = server.request("/api/stats", headers={"Origin": "http://allowed.test"})
             self.assertEqual(
                 allowed.headers.get("access-control-allow-origin"), "http://allowed.test"
             )
-            blocked = server.request(
-                "/api/stats", headers={"Origin": "https://evil.example"}
-            )
+            blocked = server.request("/api/stats", headers={"Origin": "https://evil.example"})
             self.assertNotIn("access-control-allow-origin", blocked.headers)
 
     def test_cors_preflight_does_not_reflect_untrusted_origin(self) -> None:
@@ -453,9 +439,7 @@ class DemoPolicyAndScanTests(unittest.TestCase):
             self.assertTrue(result["data_quality"]["simulated"])
             self.assertEqual(result["data_quality"]["live_findings"], 0)
             self.assertEqual(result["data_quality"]["simulated_findings"], 16)
-            self.assertTrue(
-                all(item["data_origin"] == "SIMULATED" for item in result["threats"])
-            )
+            self.assertTrue(all(item["data_origin"] == "SIMULATED" for item in result["threats"]))
             self.assertTrue(all(item["title"].startswith("[DEMO]") for item in result["threats"]))
             self.assertTrue(
                 all(layer["data_origin"] in {"SIMULATED", "NONE"} for layer in result["layers"])
@@ -521,9 +505,7 @@ class DemoPolicyAndScanTests(unittest.TestCase):
             self.assertEqual(asset["criticality"], "CRITICAL")
 
             explicit = {**quiet_scan, "criticality": "LOW"}
-            self.assertEqual(
-                server.request("/api/scan", method="POST", body=explicit).status, 200
-            )
+            self.assertEqual(server.request("/api/scan", method="POST", body=explicit).status, 200)
             assets = server.request("/api/assets").json()
             asset = next(item for item in assets if item["domain"] == "example.com")
             self.assertEqual(asset["criticality"], "LOW")
@@ -634,9 +616,7 @@ class AssetAndStealerTests(unittest.TestCase):
 
             deleted = server.request("/api/assets/example.com", method="DELETE")
             self.assertEqual(deleted.status, 200)
-            self.assertEqual(
-                server.request("/api/assets/example.com", method="DELETE").status, 404
-            )
+            self.assertEqual(server.request("/api/assets/example.com", method="DELETE").status, 404)
 
     def test_asset_rejects_ip_and_reserved_hostnames(self) -> None:
         with TestServer() as server:
@@ -756,9 +736,7 @@ class StixAndTaxiiTests(unittest.TestCase):
             self.assertIn("versions", root.json())
             collections = server.request("/taxii2/api1/collections/").json()
             self.assertEqual(collections["collections"][0]["id"], "breachsignal-threats")
-            detail = server.request(
-                "/taxii2/api1/collections/breachsignal-threats/"
-            )
+            detail = server.request("/taxii2/api1/collections/breachsignal-threats/")
             self.assertEqual(detail.status, 200)
             self.assertTrue(detail.json()["can_read"])
 
@@ -778,13 +756,11 @@ class StixAndTaxiiTests(unittest.TestCase):
 
             indicator_id = page["objects"][0]["id"]
             single = server.request(
-                "/taxii2/api1/collections/breachsignal-threats/objects/"
-                f"{indicator_id}/"
+                f"/taxii2/api1/collections/breachsignal-threats/objects/{indicator_id}/"
             )
             self.assertEqual(single.status, 200)
             versions = server.request(
-                "/taxii2/api1/collections/breachsignal-threats/objects/"
-                f"{indicator_id}/versions/"
+                f"/taxii2/api1/collections/breachsignal-threats/objects/{indicator_id}/versions/"
             )
             self.assertEqual(versions.status, 200)
             self.assertTrue(versions.json()["versions"])
@@ -795,9 +771,7 @@ class StixAndTaxiiTests(unittest.TestCase):
             self.assertTrue(manifest["objects"])
             self.assertIn("date_added", manifest["objects"][0])
             self.assertEqual(
-                server.request(
-                    "/taxii2/api1/collections/unknown/objects/"
-                ).status,
+                server.request("/taxii2/api1/collections/unknown/objects/").status,
                 404,
             )
 

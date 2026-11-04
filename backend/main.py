@@ -8,6 +8,7 @@ Security invariants:
 * outbound requests are SSRF-guarded;
 * responses carry a strict CSP and anti-framing headers.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -16,16 +17,23 @@ import logging
 import secrets
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, AsyncIterator, Dict, List, Optional
+from typing import Any
 from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -91,23 +99,19 @@ class DatabaseEventBus:
     def __init__(self, database) -> None:
         self._database = database
 
-    async def publish(self, event: Dict[str, Any]) -> int:
+    async def publish(self, event: dict[str, Any]) -> int:
         tenant = current_tenant()
-        return await asyncio.to_thread(
-            self._database.publish_event, event, tenant
-        )
+        return await asyncio.to_thread(self._database.publish_event, event, tenant)
 
     async def latest_id(self, tenant: str) -> int:
         return await asyncio.to_thread(self._database.latest_event_id, tenant)
 
-    async def fetch(self, tenant: str, after_id: int) -> List[Dict[str, Any]]:
-        return await asyncio.to_thread(
-            self._database.fetch_events, tenant, after_id, 100
-        )
+    async def fetch(self, tenant: str, after_id: int) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._database.fetch_events, tenant, after_id, 100)
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _is_demo_target(domain: str, settings: Settings) -> bool:
@@ -139,7 +143,7 @@ def _enforce_target_policy(domain: str, settings: Settings) -> None:
     )
 
 
-def _delivery_ok(result: Dict[str, Any]) -> bool:
+def _delivery_ok(result: dict[str, Any]) -> bool:
     """Treat only HTTP 2xx as a successful external action."""
     if "delivered" in result:
         return bool(result["delivered"])
@@ -151,10 +155,10 @@ def _delivery_ok(result: Dict[str, Any]) -> bool:
 
 
 def _signed_webhook_headers(
-    secret: Optional[str], payload: Dict[str, Any]
-) -> tuple[bytes, Dict[str, str]]:
+    secret: str | None, payload: dict[str, Any]
+) -> tuple[bytes, dict[str, str]]:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    headers: Dict[str, str] = {}
+    headers: dict[str, str] = {}
     if secret:
         timestamp = str(int(time.time()))
         nonce = secrets.token_hex(16)
@@ -168,13 +172,9 @@ def _signed_webhook_headers(
     return body, headers
 
 
-def _lookup_txt_values(name: str, settings: Settings) -> List[str]:
+def _lookup_txt_values(name: str, settings: Settings) -> list[str]:
     """Resolve TXT records over DNS-over-HTTPS using the SSRF-safe client."""
-    url = (
-        "https://cloudflare-dns.com/dns-query?name="
-        + quote(name, safe="")
-        + "&type=TXT"
-    )
+    url = "https://cloudflare-dns.com/dns-query?name=" + quote(name, safe="") + "&type=TXT"
     response = safe_request(
         url,
         headers={"Accept": "application/dns-json"},
@@ -184,7 +184,7 @@ def _lookup_txt_values(name: str, settings: Settings) -> List[str]:
     if response["status"] != 200:
         raise RuntimeError(f"DNS-over-HTTPS returned HTTP {response['status']}")
     data = json.loads(response["text"])
-    values: List[str] = []
+    values: list[str] = []
     for answer in data.get("Answer", []) or []:
         if int(answer.get("type", 0)) != 16:
             continue
@@ -221,7 +221,7 @@ def _enforce_target_authorization(domain: str, db, settings: Settings) -> None:
     )
 
 
-def create_app(settings: Optional[Settings] = None) -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     configure_logging(settings.log_level)
 
@@ -263,7 +263,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     limiter = RateLimiter(settings.rate_limit_per_minute)
 
-    def lookup_principal(token: str) -> Optional[Principal]:
+    def lookup_principal(token: str) -> Principal | None:
         row = control_db.authenticate_api_key(token)
         if not row:
             return None
@@ -309,11 +309,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     # Bounded concurrency: scans never consume the whole threadpool.
     scan_semaphore = asyncio.Semaphore(settings.max_concurrent_scans)
-    scan_jobs: Dict[str, Dict[str, Any]] = {}
+    scan_jobs: dict[str, dict[str, Any]] = {}
 
-    async def _run_scan_limited(payload: ScanRequest, actor: str) -> Dict[str, Any]:
+    async def _run_scan_limited(payload: ScanRequest, actor: str) -> dict[str, Any]:
         async with scan_semaphore:
-            return await run_scan(db, settings, payload, actor=actor)
+            return await run_scan(db, settings, payload, actor=actor)  # type: ignore[arg-type]
 
     async def _execute_scan_job(job_id: str, payload: ScanRequest, actor: str) -> None:
         job = scan_jobs.get(job_id)
@@ -326,14 +326,16 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             job["status"] = "COMPLETED"
             job["result"] = result
             job["finished_at"] = _now()
-            await app.state.bus.publish({
-                "type": "scan_completed",
-                "domain": payload.domain,
-                "scan_id": job_id,
-                "aggregate_risk_score": result.get("aggregate_risk_score"),
-                "findings": result.get("findings_breakdown", {}).get("total", 0),
-                "request_id": None,
-            })
+            await app.state.bus.publish(
+                {
+                    "type": "scan_completed",
+                    "domain": payload.domain,
+                    "scan_id": job_id,
+                    "aggregate_risk_score": result.get("aggregate_risk_score"),
+                    "findings": result.get("findings_breakdown", {}).get("total", 0),
+                    "request_id": None,
+                }
+            )
         except Exception as exc:  # pragma: no cover - exercised by failure tests
             job["status"] = "FAILED"
             job["error"] = str(exc)
@@ -381,7 +383,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     async def unhandled_error(request: Request, exc: Exception):
         logger.exception(
             "unhandled_exception",
-            extra={"request_id": getattr(request.state, "request_id", None), "path": request.url.path},
+            extra={
+                "request_id": getattr(request.state, "request_id", None),
+                "path": request.url.path,
+            },
         )
         return JSONResponse(
             status_code=500,
@@ -439,7 +444,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return payload
 
     @api.get("/me")
-    async def me(principal: Principal = Depends(auth)):
+    async def me(principal: Principal = Depends(auth)):  # noqa: B008
         return {
             "key_id": principal.key_id,
             "label": principal.label,
@@ -454,11 +459,11 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @api.get("/threats", response_model=Paginated)
     async def list_threats(
-        domain: Optional[str] = Query(default=None, max_length=253),
-        severity: Optional[str] = Query(default=None, max_length=20),
-        source: Optional[str] = Query(default=None, max_length=80),
-        origin: Optional[str] = Query(default=None, pattern="^(LIVE|MANUAL|SIMULATED|ALL)$"),
-        status: Optional[str] = Query(default=None, max_length=64),
+        domain: str | None = Query(default=None, max_length=253),
+        severity: str | None = Query(default=None, max_length=20),
+        source: str | None = Query(default=None, max_length=80),
+        origin: str | None = Query(default=None, pattern="^(LIVE|MANUAL|SIMULATED|ALL)$"),
+        status: str | None = Query(default=None, max_length=64),
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ):
@@ -493,12 +498,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         )
         if not threat:
             raise HTTPException(status_code=404, detail="Threat not found")
-        await app.state.bus.publish({
-            "type": "threat_overridden",
-            "threat_id": threat_id,
-            "risk_score": payload.new_score,
-            "request_id": getattr(request.state, "request_id", None),
-        })
+        await app.state.bus.publish(
+            {
+                "type": "threat_overridden",
+                "threat_id": threat_id,
+                "risk_score": payload.new_score,
+                "request_id": getattr(request.state, "request_id", None),
+            }
+        )
         return threat
 
     @api.post(
@@ -614,8 +621,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             db.remediate_threat(
                 threat_id,
                 action_details=(
-                    f"Remediation status recorded after SOAR webhook delivery to "
-                    f"{target_host}."
+                    f"Remediation status recorded after SOAR webhook delivery to {target_host}."
                 ),
                 analyst_id=audit_actor(),
             )
@@ -629,12 +635,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 ),
                 analyst_id=audit_actor(),
             )
-            await app.state.bus.publish({
-                "type": "threat_remediated",
-                "threat_id": threat_id,
-                "external_action_executed": True,
-                "request_id": getattr(request.state, "request_id", None),
-            })
+            await app.state.bus.publish(
+                {
+                    "type": "threat_remediated",
+                    "threat_id": threat_id,
+                    "external_action_executed": True,
+                    "request_id": getattr(request.state, "request_id", None),
+                }
+            )
             return {
                 "status": "EXECUTED",
                 "mode": "DEMO" if settings.demo_mode else "PRODUCTION",
@@ -659,11 +667,13 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         if not changed:
             raise HTTPException(status_code=404, detail="Threat not found")
         threat = db.get_threat(threat_id)
-        await app.state.bus.publish({
-            "type": "threat_remediated",
-            "threat_id": threat_id,
-            "request_id": getattr(request.state, "request_id", None),
-        })
+        await app.state.bus.publish(
+            {
+                "type": "threat_remediated",
+                "threat_id": threat_id,
+                "request_id": getattr(request.state, "request_id", None),
+            }
+        )
         return {
             "status": "RECORDED",
             "mode": "DEMO" if settings.demo_mode else "PRODUCTION",
@@ -690,8 +700,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @api.get("/stealers", response_model=Paginated)
     async def list_stealers(
-        domain: Optional[str] = Query(default=None, max_length=253),
-        origin: Optional[str] = Query(default=None, pattern="^(LIVE|MANUAL|SIMULATED|ALL)$"),
+        domain: str | None = Query(default=None, max_length=253),
+        origin: str | None = Query(default=None, pattern="^(LIVE|MANUAL|SIMULATED|ALL)$"),
         active_only: bool = Query(default=False),
         limit: int = Query(default=100, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
@@ -711,11 +721,13 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         changed = db.revoke_stealer(stealer_id, analyst_id=audit_actor())
         if not changed:
             raise HTTPException(status_code=404, detail="Stealer record not found")
-        await app.state.bus.publish({
-            "type": "stealer_revoked",
-            "stealer_id": stealer_id,
-            "request_id": getattr(request.state, "request_id", None),
-        })
+        await app.state.bus.publish(
+            {
+                "type": "stealer_revoked",
+                "stealer_id": stealer_id,
+                "request_id": getattr(request.state, "request_id", None),
+            }
+        )
         return {
             "status": "REVOKED_IN_DATASTORE",
             "external_action_executed": False,
@@ -728,7 +740,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     )
     async def ingest_stealers(payload: StealerIngestRequest, request: Request):
         records, skipped = parse_stealer_text(payload.text, payload.source)
-        allowed_records: List[Dict[str, Any]] = []
+        allowed_records: list[dict[str, Any]] = []
         disallowed = 0
         for record in records:
             if (
@@ -751,11 +763,13 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             ),
             analyst_id=audit_actor(),
         )
-        await app.state.bus.publish({
-            "type": "stealers_ingested",
-            "accepted": len(allowed_records),
-            "request_id": getattr(request.state, "request_id", None),
-        })
+        await app.state.bus.publish(
+            {
+                "type": "stealers_ingested",
+                "accepted": len(allowed_records),
+                "request_id": getattr(request.state, "request_id", None),
+            }
+        )
         return {
             "status": "INGESTED" if allowed_records else "NO_VALID_RECORDS",
             "accepted": len(allowed_records),
@@ -766,12 +780,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     @api.get("/iab", response_model=Paginated)
     async def list_iab(
-        domain: Optional[str] = Query(default=None, max_length=253),
-        origin: Optional[str] = Query(default=None, pattern="^(LIVE|MANUAL|SIMULATED|ALL)$"),
+        domain: str | None = Query(default=None, max_length=253),
+        origin: str | None = Query(default=None, pattern="^(LIVE|MANUAL|SIMULATED|ALL)$"),
         limit: int = Query(default=100, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ):
-        items, total = db.list_iab_listings(domain=domain, origin=origin, limit=limit, offset=offset)
+        items, total = db.list_iab_listings(
+            domain=domain, origin=origin, limit=limit, offset=offset
+        )
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
     @api.post(
@@ -779,7 +795,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
     )
     async def import_iab(payload: IABImportRequest, request: Request):
-        listings: List[Dict[str, Any]] = []
+        listings: list[dict[str, Any]] = []
         for item in payload.items:
             try:
                 domain_hint = normalize_domain(item.target_domain_hint)
@@ -788,30 +804,32 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     status_code=422,
                     detail=f"Invalid target_domain_hint '{item.target_domain_hint}': {exc}",
                 ) from exc
-            listings.append({
-                "id": stable_id(
-                    "iab",
-                    payload.source,
-                    item.broker_handle,
-                    domain_hint,
-                    item.access_type,
-                ),
-                "discovered_at": _now(),
-                "broker_handle": item.broker_handle,
-                "target_industry": item.target_industry,
-                "target_country": item.target_country,
-                "target_domain_hint": domain_hint,
-                "revenue_range": item.revenue_range,
-                "access_type": item.access_type,
-                "privilege_level": item.privilege_level,
-                "asking_price_usd": item.asking_price_usd,
-                "asking_price_crypto": item.asking_price_crypto,
-                "forum_origin": f"{payload.source}: {item.forum_origin}"[:200],
-                "escrow_verified": item.escrow_verified,
-                "mitre_kill_chain_stage": item.mitre_kill_chain_stage,
-                "recommended_mitigation": item.recommended_mitigation,
-                "data_origin": "MANUAL",
-            })
+            listings.append(
+                {
+                    "id": stable_id(
+                        "iab",
+                        payload.source,
+                        item.broker_handle,
+                        domain_hint,
+                        item.access_type,
+                    ),
+                    "discovered_at": _now(),
+                    "broker_handle": item.broker_handle,
+                    "target_industry": item.target_industry,
+                    "target_country": item.target_country,
+                    "target_domain_hint": domain_hint,
+                    "revenue_range": item.revenue_range,
+                    "access_type": item.access_type,
+                    "privilege_level": item.privilege_level,
+                    "asking_price_usd": item.asking_price_usd,
+                    "asking_price_crypto": item.asking_price_crypto,
+                    "forum_origin": f"{payload.source}: {item.forum_origin}"[:200],
+                    "escrow_verified": item.escrow_verified,
+                    "mitre_kill_chain_stage": item.mitre_kill_chain_stage,
+                    "recommended_mitigation": item.recommended_mitigation,
+                    "data_origin": "MANUAL",
+                }
+            )
         db.insert_iab_listings(listings)
         db.add_audit_log(
             event_type="IAB_MANUAL_IMPORT",
@@ -822,11 +840,13 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             ),
             analyst_id=audit_actor(),
         )
-        await app.state.bus.publish({
-            "type": "iab_imported",
-            "accepted": len(listings),
-            "request_id": getattr(request.state, "request_id", None),
-        })
+        await app.state.bus.publish(
+            {
+                "type": "iab_imported",
+                "accepted": len(listings),
+                "request_id": getattr(request.state, "request_id", None),
+            }
+        )
         return {
             "status": "IMPORTED",
             "accepted": len(listings),
@@ -861,7 +881,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         }
 
     @api.get("/assets")
-    async def list_assets(limit: int = Query(default=200, ge=1, le=500), offset: int = Query(default=0, ge=0)):
+    async def list_assets(
+        limit: int = Query(default=200, ge=1, le=500), offset: int = Query(default=0, ge=0)
+    ):
         return db.list_assets(limit=limit, offset=offset)
 
     @api.post(
@@ -870,17 +892,19 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     )
     async def create_asset(payload: AssetCreate, request: Request):
         verification_token = secrets.token_hex(24)
-        asset = db.upsert_asset({
-            "id": str(uuid.uuid4()),
-            "domain": payload.domain,
-            "organization_name": payload.organization_name,
-            "industry": payload.industry,
-            "criticality": payload.criticality.value,
-            "created_at": _now(),
-            "monitored_keywords": payload.monitored_keywords,
-            "data_origin": "LIVE",
-            "verification_token": verification_token,
-        })
+        asset = db.upsert_asset(
+            {
+                "id": str(uuid.uuid4()),
+                "domain": payload.domain,
+                "organization_name": payload.organization_name,
+                "industry": payload.industry,
+                "criticality": payload.criticality.value,
+                "created_at": _now(),
+                "monitored_keywords": payload.monitored_keywords,
+                "data_origin": "LIVE",
+                "verification_token": verification_token,
+            }
+        )
         token = db.ensure_verification_token(payload.domain, verification_token)
         db.add_audit_log(
             event_type="ASSET_CREATED",
@@ -888,11 +912,13 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             action_details=f"Asset created for {payload.organization_name}.",
             analyst_id=audit_actor(),
         )
-        await app.state.bus.publish({
-            "type": "asset_created",
-            "domain": payload.domain,
-            "request_id": getattr(request.state, "request_id", None),
-        })
+        await app.state.bus.publish(
+            {
+                "type": "asset_created",
+                "domain": payload.domain,
+                "request_id": getattr(request.state, "request_id", None),
+            }
+        )
         asset["verification_token"] = token
         asset["verification_record"] = f"{settings.verification_txt_prefix}.{payload.domain}"
         return asset
@@ -949,9 +975,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     "expected token yet."
                 ),
             )
-        updated = db.set_asset_verification(
-            normalized, "VERIFIED", "dns-txt", _now()
-        )
+        updated = db.set_asset_verification(normalized, "VERIFIED", "dns-txt", _now())
         db.add_audit_log(
             event_type="ASSET_VERIFIED",
             target_id=normalized,
@@ -987,16 +1011,18 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         _enforce_target_policy(payload.domain, settings)
         _enforce_target_authorization(payload.domain, db, settings)
         result = await _run_scan_limited(payload, audit_actor())
-        await app.state.bus.publish({
-            "type": "scan_completed",
-            "domain": payload.domain,
-            "scan_id": result["scan_id"],
-            "aggregate_risk_score": result["aggregate_risk_score"],
-            "findings": result["findings_breakdown"]["total"],
-            "live_findings": result["data_quality"]["live_findings"],
-            "simulated_findings": result["data_quality"]["simulated_findings"],
-            "request_id": getattr(request.state, "request_id", None),
-        })
+        await app.state.bus.publish(
+            {
+                "type": "scan_completed",
+                "domain": payload.domain,
+                "scan_id": result["scan_id"],
+                "aggregate_risk_score": result["aggregate_risk_score"],
+                "findings": result["findings_breakdown"]["total"],
+                "live_findings": result["data_quality"]["live_findings"],
+                "simulated_findings": result["data_quality"]["simulated_findings"],
+                "request_id": getattr(request.state, "request_id", None),
+            }
+        )
         metrics.record_scan("MIXED" if result["data_quality"]["simulated"] else "LIVE")
         return result
 
@@ -1052,7 +1078,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         response_model=Paginated,
         dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
     )
-    async def list_dlq(limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0)):
+    async def list_dlq(
+        limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0)
+    ):
         items, total = db.list_dlq(limit=limit, offset=offset, redact=True)
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
@@ -1124,7 +1152,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         "/audit",
         dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
     )
-    async def list_audit(limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0)):
+    async def list_audit(
+        limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0)
+    ):
         items, total = db.list_audit(limit=limit, offset=offset)
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
@@ -1176,9 +1206,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                             last_event_id, int(event.pop("_event_id", last_event_id))
                         )
                         yield (
-                            "event: alert\ndata: "
-                            + json.dumps(event, ensure_ascii=False)
-                            + "\n\n"
+                            "event: alert\ndata: " + json.dumps(event, ensure_ascii=False) + "\n\n"
                         )
                     continue
                 idle_ticks += 1
@@ -1302,9 +1330,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         token = generate_api_key(payload.role)
         ttl_days = payload.expires_in_days or settings.api_key_default_ttl_days
         expires_at = (
-            (datetime.now(timezone.utc) + timedelta(days=ttl_days)).isoformat()
-            if ttl_days
-            else None
+            (datetime.now(UTC) + timedelta(days=ttl_days)).isoformat() if ttl_days else None
         )
         record = control_db.create_api_key(
             token, payload.label, payload.role, tenant_id, expires_at=expires_at
@@ -1514,13 +1540,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 nonce=nonce,
             ):
                 raise HTTPException(status_code=401, detail="Invalid webhook signature")
-            if not db.register_webhook_nonce(
-                nonce, _now(), settings.webhook_replay_window_seconds
-            ):
+            if not db.register_webhook_nonce(nonce, _now(), settings.webhook_replay_window_seconds):
                 raise HTTPException(status_code=401, detail="Webhook replay detected")
-            set_current_principal(
-                Principal("webhook", "webhook", ROLE_ANALYST, DEFAULT_TENANT)
-            )
+            set_current_principal(Principal("webhook", "webhook", ROLE_ANALYST, DEFAULT_TENANT))
         elif settings.auth_enabled:
             token = request.headers.get("x-api-key")
             if not token:
@@ -1535,9 +1557,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 )
             set_current_principal(principal)
         else:
-            set_current_principal(
-                Principal("anonymous", "anonymous", ROLE_ADMIN, DEFAULT_TENANT)
-            )
+            set_current_principal(Principal("anonymous", "anonymous", ROLE_ADMIN, DEFAULT_TENANT))
         try:
             payload = json.loads(body or b"{}")
         except json.JSONDecodeError as exc:
@@ -1563,7 +1583,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         dependencies=[Depends(auth), Depends(rate_limit)],
     )
 
-    def _taxii_json(payload: Dict[str, Any], status_code: int = 200) -> JSONResponse:
+    def _taxii_json(payload: dict[str, Any], status_code: int = 200) -> JSONResponse:
         return JSONResponse(
             content=payload,
             status_code=status_code,
@@ -1580,14 +1600,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             status_code,
         )
 
-    def _taxii_collection_or_error(collection_id: str) -> Optional[JSONResponse]:
+    def _taxii_collection_or_error(collection_id: str) -> JSONResponse | None:
         if collection_id != TAXII_COLLECTION:
             return _taxii_error(
                 404, "Collection not found", f"Unknown collection '{collection_id}'."
             )
         return None
 
-    def _taxii_objects(threats: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _taxii_objects(threats: list[dict[str, Any]]) -> list[dict[str, Any]]:
         bundle = STIX21BundleGenerator.generate_bundle(threats, "BreachSignal")
         return [
             obj
@@ -1595,9 +1615,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             if obj.get("type") not in {"identity", "marking-definition"}
         ]
 
-    def _taxii_page(
-        objects: List[Dict[str, Any]], request: Request
-    ) -> Dict[str, Any]:
+    def _taxii_page(objects: list[dict[str, Any]], request: Request) -> dict[str, Any]:
         try:
             limit = int(request.query_params.get("limit", "100"))
         except ValueError:
@@ -1618,9 +1636,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "truncated": False,
         }
 
-    def _taxii_filter(
-        objects: List[Dict[str, Any]], request: Request
-    ) -> List[Dict[str, Any]]:
+    def _taxii_filter(objects: list[dict[str, Any]], request: Request) -> list[dict[str, Any]]:
         match_id = request.query_params.get("match[id]")
         match_type = request.query_params.get("match[type]")
         match_version = request.query_params.get("match[version]")
@@ -1634,15 +1650,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             filtered = [
                 obj
                 for obj in filtered
-                if obj.get("modified") == match_version
-                or obj.get("created") == match_version
+                if obj.get("modified") == match_version or obj.get("created") == match_version
             ]
         if added_after:
-            filtered = [
-                obj
-                for obj in filtered
-                if str(obj.get("created", "")) >= added_after
-            ]
+            filtered = [obj for obj in filtered if str(obj.get("created", "")) >= added_after]
         return filtered
 
     @taxii.get("/")
@@ -1700,8 +1711,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 "id": TAXII_COLLECTION,
                 "title": "BreachSignal Threat Findings",
                 "description": (
-                    "Findings persisted by the scan pipeline. Demo rows are "
-                    "labelled SIMULATED."
+                    "Findings persisted by the scan pipeline. Demo rows are labelled SIMULATED."
                 ),
                 "can_read": True,
                 "can_write": False,
@@ -1714,7 +1724,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     async def taxii_objects(
         collection_id: str,
         request: Request,
-        domain: Optional[str] = Query(default=None, max_length=253),
+        domain: str | None = Query(default=None, max_length=253),
     ):
         error = _taxii_collection_or_error(collection_id)
         if error:
@@ -1806,9 +1816,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return PlainTextResponse(metrics.render_prometheus(db_metrics))
 
     metrics_deps = (
-        [Depends(rate_limit)]
-        if settings.metrics_public
-        else [Depends(auth), Depends(rate_limit)]
+        [Depends(rate_limit)] if settings.metrics_public else [Depends(auth), Depends(rate_limit)]
     )
     app.add_api_route("/metrics", metrics_endpoint, methods=["GET"], dependencies=metrics_deps)
 

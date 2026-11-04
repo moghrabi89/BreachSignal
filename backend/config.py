@@ -4,13 +4,14 @@ BreachSignal configuration.
 All operational parameters are read from environment variables (optionally
 from a local ``.env`` file). No secret is ever hard-coded in source code.
 """
+
 from __future__ import annotations
 
 import os
 import secrets
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, Optional
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FRONTEND_DIR = PROJECT_ROOT / "frontend"
@@ -35,7 +36,7 @@ def _load_dotenv(path: Path) -> None:
             os.environ[key] = value
 
 
-def _env(name: str, default: Optional[str] = None) -> Optional[str]:
+def _env(name: str, default: str | None = None) -> str | None:
     value = os.environ.get(name)
     if value is None or value == "":
         return default
@@ -117,7 +118,7 @@ class Settings:
 
     # Authentication
     require_api_key: bool = True
-    api_key: Optional[str] = None
+    api_key: str | None = None
     generated_api_key: bool = False
     api_key_default_ttl_days: int = 0
 
@@ -143,19 +144,19 @@ class Settings:
     webhook_allowed_hosts: tuple[str, ...] = ()
     allow_unlisted_webhooks: bool = False
     allow_insecure_webhooks: bool = False
-    webhook_signing_secret: Optional[str] = None
+    webhook_signing_secret: str | None = None
     webhook_replay_window_seconds: int = 300
 
     # Optional external audit anchoring (not a WORM store by itself)
-    audit_anchor_url: Optional[str] = None
-    audit_anchor_secret: Optional[str] = None
+    audit_anchor_url: str | None = None
+    audit_anchor_secret: str | None = None
     audit_anchor_timeout_seconds: float = 10.0
     audit_retention_days: int = 0
 
     # Optional live integrations (disabled unless configured)
-    github_token: Optional[str] = None
-    hibp_api_key: Optional[str] = None
-    urlscan_api_key: Optional[str] = None
+    github_token: str | None = None
+    hibp_api_key: str | None = None
+    urlscan_api_key: str | None = None
 
     frontend_dir: Path = field(default=DEFAULT_FRONTEND_DIR)
 
@@ -171,7 +172,7 @@ class Settings:
     def is_production(self) -> bool:
         return self.environment.lower() == "production"
 
-    def public_dict(self) -> Dict[str, object]:
+    def public_dict(self) -> dict[str, object]:
         """Non-sensitive configuration that is safe for the browser."""
         return {
             "app_name": self.app_name,
@@ -193,7 +194,7 @@ class Settings:
         }
 
 
-def load_settings(overrides: Optional[Dict[str, object]] = None) -> Settings:
+def load_settings(overrides: dict[str, object] | None = None) -> Settings:
     """
     Build a validated Settings object.
 
@@ -216,9 +217,7 @@ def load_settings(overrides: Optional[Dict[str, object]] = None) -> Settings:
     generated = False
     if require_api_key and not api_key:
         if environment == "production":
-            raise ConfigError(
-                "BREACHSIGNAL_API_KEY is required when ENVIRONMENT=production"
-            )
+            raise ConfigError("BREACHSIGNAL_API_KEY is required when ENVIRONMENT=production")
         api_key = "bs-dev-" + secrets.token_urlsafe(24)
         generated = True
     if environment == "production" and api_key and len(api_key) < 24:
@@ -253,7 +252,8 @@ def load_settings(overrides: Optional[Dict[str, object]] = None) -> Settings:
         seed_demo_data=_as_bool("SEED_DEMO_DATA", False),
         allow_real_targets_in_demo=_as_bool("ALLOW_REAL_TARGETS_IN_DEMO", False),
         demo_target_allowlist=tuple(
-            item.lower() for item in _as_list(
+            item.lower()
+            for item in _as_list(
                 "DEMO_TARGET_ALLOWLIST",
                 ("example.com", "example.net", "example.org", ".example", ".test", ".invalid"),
             )
@@ -278,9 +278,7 @@ def load_settings(overrides: Optional[Dict[str, object]] = None) -> Settings:
         audit_log_path=audit_path,
         scan_timeout_seconds=_as_float("SCAN_TIMEOUT_SECONDS", 20.0, 1.0),
         outbound_timeout_seconds=_as_float("OUTBOUND_TIMEOUT_SECONDS", 6.0, 1.0),
-        webhook_allowed_hosts=tuple(
-            host.lower() for host in _as_list("WEBHOOK_ALLOWED_HOSTS")
-        ),
+        webhook_allowed_hosts=tuple(host.lower() for host in _as_list("WEBHOOK_ALLOWED_HOSTS")),
         allow_unlisted_webhooks=_as_bool("ALLOW_UNLISTED_WEBHOOKS", False),
         allow_insecure_webhooks=_as_bool("ALLOW_INSECURE_WEBHOOKS", False),
         webhook_signing_secret=_env("WEBHOOK_SIGNING_SECRET"),
@@ -299,9 +297,7 @@ def load_settings(overrides: Optional[Dict[str, object]] = None) -> Settings:
         settings = Settings(**{**settings.__dict__, **overrides})
 
     if settings.audit_anchor_url and not settings.audit_anchor_secret:
-        raise ConfigError(
-            "AUDIT_ANCHOR_SECRET is required when AUDIT_ANCHOR_URL is configured"
-        )
+        raise ConfigError("AUDIT_ANCHOR_SECRET is required when AUDIT_ANCHOR_URL is configured")
 
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     settings.audit_log_path.parent.mkdir(parents=True, exist_ok=True)

@@ -7,6 +7,7 @@ WAL or busy handling, which produced ``database is locked`` errors under
 concurrent scans. This module centralises transactions, enables WAL and
 retries transient lock contention.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -16,10 +17,11 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
@@ -190,10 +192,10 @@ CREATE INDEX IF NOT EXISTS idx_webhook_replay_seen ON webhook_replay(seen_at);
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
-def _parse_json(value: Optional[str], default: Any) -> Any:
+def _parse_json(value: str | None, default: Any) -> Any:
     if not value:
         return default
     try:
@@ -217,10 +219,10 @@ _SENSITIVE_DLQ_KEYS = {
 }
 
 
-def _redact_dlq_value(value: Any) -> Tuple[Any, int]:
+def _redact_dlq_value(value: Any) -> tuple[Any, int]:
     """Recursively redact credentials and replayable signatures from DLQ data."""
     if isinstance(value, dict):
-        redacted: Dict[str, Any] = {}
+        redacted: dict[str, Any] = {}
         count = 0
         for key, item in value.items():
             if str(key).strip().lower() in _SENSITIVE_DLQ_KEYS:
@@ -245,7 +247,9 @@ class Database:
     def __init__(self, path: Path | str, audit_log_path: Path | str | None = None):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.audit_log_path = Path(audit_log_path) if audit_log_path else self.path.parent / "audit.jsonl"
+        self.audit_log_path = (
+            Path(audit_log_path) if audit_log_path else self.path.parent / "audit.jsonl"
+        )
         self.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
         self._audit_lock = threading.Lock()
         self._rate_limit_calls = 0
@@ -269,7 +273,7 @@ class Database:
 
     @contextmanager
     def _write(self) -> Iterator[sqlite3.Connection]:
-        last_error: Optional[Exception] = None
+        last_error: Exception | None = None
         for attempt in range(4):
             conn = self._connect()
             try:
@@ -284,7 +288,7 @@ class Database:
                     pass
                 last_error = exc
                 if "locked" in str(exc).lower() and attempt < 3:
-                    time.sleep(0.05 * (2 ** attempt))
+                    time.sleep(0.05 * (2**attempt))
                     continue
                 raise
             except Exception:
@@ -295,7 +299,8 @@ class Database:
                 raise
             finally:
                 conn.close()
-        raise last_error  # pragma: no cover
+        if last_error is not None:
+            raise last_error
 
     @contextmanager
     def _read(self) -> Iterator[sqlite3.Connection]:
@@ -390,9 +395,7 @@ class Database:
         key_hash = self.hash_api_key(token)
         now = _utc_now()
         with self._write() as conn:
-            row = conn.execute(
-                "SELECT id FROM api_keys WHERE key_hash = ?", (key_hash,)
-            ).fetchone()
+            row = conn.execute("SELECT id FROM api_keys WHERE key_hash = ?", (key_hash,)).fetchone()
             if row:
                 return
             # Only the previous environment bootstrap key is retired when the
@@ -414,10 +417,10 @@ class Database:
         label: str,
         role: str,
         tenant_id: str,
-        expires_at: Optional[str] = None,
+        expires_at: str | None = None,
         source: str = "api",
-        rotated_from: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        rotated_from: str | None = None,
+    ) -> dict[str, Any]:
         key_id = f"key-{uuid.uuid4().hex[:12]}"
         now = _utc_now()
         with self._write() as conn:
@@ -451,10 +454,10 @@ class Database:
             "rotated_from": rotated_from,
         }
 
-    def authenticate_api_key(self, token: str) -> Optional[Dict[str, Any]]:
+    def authenticate_api_key(self, token: str) -> dict[str, Any] | None:
         if not token:
             return None
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         with self._read() as conn:
             row = conn.execute(
                 "SELECT id, label, role, tenant_id, expires_at FROM api_keys "
@@ -471,7 +474,7 @@ class Database:
                 logger.warning("API key %s has an invalid expiry; rejecting it", row["id"])
                 return None
             if expiry.tzinfo is None:
-                expiry = expiry.replace(tzinfo=timezone.utc)
+                expiry = expiry.replace(tzinfo=UTC)
             if expiry <= now:
                 return None
         # Touch last_used_at at most once per minute to avoid a write on every
@@ -481,11 +484,11 @@ class Database:
             conn.execute(
                 "UPDATE api_keys SET last_used_at = ? WHERE id = ? AND "
                 "(last_used_at IS NULL OR last_used_at < ?)",
-                (now.isoformat(), row["id"], datetime.fromtimestamp(cutoff, timezone.utc).isoformat()),
+                (now.isoformat(), row["id"], datetime.fromtimestamp(cutoff, UTC).isoformat()),
             )
         return dict(row)
 
-    def list_api_keys(self) -> List[Dict[str, Any]]:
+    def list_api_keys(self) -> list[dict[str, Any]]:
         with self._read() as conn:
             rows = conn.execute(
                 "SELECT id, label, role, tenant_id, active, source, created_at, "
@@ -507,7 +510,7 @@ class Database:
             )
             return cursor.rowcount > 0
 
-    def get_api_key(self, key_id: str) -> Optional[Dict[str, Any]]:
+    def get_api_key(self, key_id: str) -> dict[str, Any] | None:
         with self._read() as conn:
             row = conn.execute(
                 "SELECT id, label, role, tenant_id, active, source, created_at, "
@@ -520,7 +523,7 @@ class Database:
         item["active"] = bool(item["active"])
         return item
 
-    def rotate_api_key(self, key_id: str, new_token: str) -> Optional[Dict[str, Any]]:
+    def rotate_api_key(self, key_id: str, new_token: str) -> dict[str, Any] | None:
         with self._read() as conn:
             row = conn.execute(
                 "SELECT * FROM api_keys WHERE id = ? AND active = 1", (key_id,)
@@ -541,9 +544,7 @@ class Database:
 
     def register_webhook_nonce(self, nonce: str, seen_at: str, window_seconds: int) -> bool:
         """Record a webhook nonce and return False when it was already used."""
-        cutoff = (
-            datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
-        ).isoformat()
+        cutoff = (datetime.now(UTC) - timedelta(seconds=window_seconds)).isoformat()
         with self._write() as conn:
             conn.execute("DELETE FROM webhook_replay WHERE seen_at < ?", (cutoff,))
             try:
@@ -557,14 +558,12 @@ class Database:
 
     def consume_rate_limit(
         self, key: str, limit: int, window_seconds: float = 60.0
-    ) -> Tuple[bool, int]:
+    ) -> tuple[bool, int]:
         """Sliding-window limiter shared by every process using this database."""
         now = time.time()
         cutoff = now - window_seconds
         with self._write() as conn:
-            conn.execute(
-                "DELETE FROM rate_limit_hits WHERE key = ? AND ts < ?", (key, cutoff)
-            )
+            conn.execute("DELETE FROM rate_limit_hits WHERE key = ? AND ts < ?", (key, cutoff))
             row = conn.execute(
                 "SELECT COUNT(*) AS c, MIN(ts) AS oldest FROM rate_limit_hits WHERE key = ?",
                 (key,),
@@ -574,22 +573,20 @@ class Database:
                 oldest = float(row["oldest"] or now)
                 retry_after = max(1, int(window_seconds - (now - oldest)) + 1)
                 return False, retry_after
-            conn.execute(
-                "INSERT INTO rate_limit_hits (key, ts) VALUES (?, ?)", (key, now)
-            )
+            conn.execute("INSERT INTO rate_limit_hits (key, ts) VALUES (?, ?)", (key, now))
             self._rate_limit_calls += 1
             if self._rate_limit_calls % 500 == 0:
                 conn.execute("DELETE FROM rate_limit_hits WHERE ts < ?", (cutoff,))
             return True, 0
 
-    def publish_event(self, payload: Dict[str, Any], tenant_id: str = "default") -> int:
+    def publish_event(self, payload: dict[str, Any], tenant_id: str = "default") -> int:
         encoded = json.dumps(payload, ensure_ascii=False)
         with self._write() as conn:
             cursor = conn.execute(
                 "INSERT INTO events (tenant_id, created_at, payload_json) VALUES (?, ?, ?)",
                 (tenant_id, _utc_now(), encoded),
             )
-            event_id = int(cursor.lastrowid)
+            event_id = int(cursor.lastrowid or 0)
             conn.execute(
                 "DELETE FROM events WHERE tenant_id = ? AND id NOT IN "
                 "(SELECT id FROM events WHERE tenant_id = ? ORDER BY id DESC LIMIT 2000)",
@@ -607,7 +604,7 @@ class Database:
 
     def fetch_events(
         self, tenant_id: str = "default", after_id: int = 0, limit: int = 100
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         limit = max(1, min(int(limit), 500))
         with self._read() as conn:
             rows = conn.execute(
@@ -625,7 +622,7 @@ class Database:
     # ------------------------------------------------------------------
     # Assets
     # ------------------------------------------------------------------
-    def upsert_asset(self, asset: Dict[str, Any]) -> Dict[str, Any]:
+    def upsert_asset(self, asset: dict[str, Any]) -> dict[str, Any]:
         with self._write() as conn:
             conn.execute(
                 """
@@ -679,11 +676,11 @@ class Database:
 
     def persist_scan_atomic(
         self,
-        asset: Dict[str, Any],
-        findings: List[Dict[str, Any]],
-        stealers: List[Dict[str, Any]],
-        iab_listings: List[Dict[str, Any]],
-    ) -> Dict[str, Any]:
+        asset: dict[str, Any],
+        findings: list[dict[str, Any]],
+        stealers: list[dict[str, Any]],
+        iab_listings: list[dict[str, Any]],
+    ) -> dict[str, Any]:
         """Persist an entire scan result in a single transaction.
 
         Asset upsert, threat/stealer/IAB inserts and stats recomputation all
@@ -892,14 +889,14 @@ class Database:
 
         return self._asset_row(asset_row) if asset_row else {}
 
-    def get_asset(self, domain: str) -> Optional[Dict[str, Any]]:
+    def get_asset(self, domain: str) -> dict[str, Any] | None:
         with self._read() as conn:
             row = conn.execute(
                 "SELECT * FROM assets WHERE LOWER(domain) = LOWER(?)", (domain,)
             ).fetchone()
         return self._asset_row(row) if row else None
 
-    def list_assets(self, limit: int = 200, offset: int = 0) -> List[Dict[str, Any]]:
+    def list_assets(self, limit: int = 200, offset: int = 0) -> list[dict[str, Any]]:
         with self._read() as conn:
             rows = conn.execute(
                 "SELECT * FROM assets ORDER BY average_risk_score DESC, domain LIMIT ? OFFSET ?",
@@ -921,14 +918,12 @@ class Database:
             conn.execute(
                 "DELETE FROM iab_listings WHERE LOWER(target_domain_hint) = ?", (normalized,)
             )
-            cursor = conn.execute(
-                "DELETE FROM assets WHERE LOWER(domain) = ?", (normalized,)
-            )
+            cursor = conn.execute("DELETE FROM assets WHERE LOWER(domain) = ?", (normalized,))
             return cursor.rowcount > 0
 
     def set_asset_verification(
-        self, domain: str, status: str, method: str, verified_at: Optional[str]
-    ) -> Optional[Dict[str, Any]]:
+        self, domain: str, status: str, method: str, verified_at: str | None
+    ) -> dict[str, Any] | None:
         with self._write() as conn:
             cursor = conn.execute(
                 "UPDATE assets SET verification_status = ?, verification_method = ?, "
@@ -942,7 +937,7 @@ class Database:
             ).fetchone()
         return self._asset_row(row) if row else None
 
-    def get_asset_verification(self, domain: str) -> Optional[Dict[str, Any]]:
+    def get_asset_verification(self, domain: str) -> dict[str, Any] | None:
         asset = self.get_asset(domain)
         if not asset:
             return None
@@ -954,7 +949,7 @@ class Database:
             "token": asset.get("verification_token"),
         }
 
-    def ensure_verification_token(self, domain: str, token: str) -> Optional[str]:
+    def ensure_verification_token(self, domain: str, token: str) -> str | None:
         with self._write() as conn:
             conn.execute(
                 "UPDATE assets SET verification_token = COALESCE(verification_token, ?) "
@@ -968,7 +963,7 @@ class Database:
         return str(row["verification_token"]) if row and row["verification_token"] else None
 
     @staticmethod
-    def _asset_row(row: sqlite3.Row) -> Dict[str, Any]:
+    def _asset_row(row: sqlite3.Row) -> dict[str, Any]:
         data = dict(row)
         data["monitored_keywords"] = _parse_json(data.get("monitored_keywords"), [])
         data["average_risk_score"] = round(float(data.get("average_risk_score") or 0), 1)
@@ -977,7 +972,7 @@ class Database:
     # ------------------------------------------------------------------
     # Threats
     # ------------------------------------------------------------------
-    def insert_threats(self, threats: List[Dict[str, Any]]) -> int:
+    def insert_threats(self, threats: list[dict[str, Any]]) -> int:
         if not threats:
             return 0
         with self._write() as conn:
@@ -1039,18 +1034,18 @@ class Database:
     def list_threats(
         self,
         *,
-        domain: Optional[str] = None,
-        severity: Optional[str] = None,
-        source: Optional[str] = None,
-        origin: Optional[str] = None,
-        status: Optional[str] = None,
+        domain: str | None = None,
+        severity: str | None = None,
+        source: str | None = None,
+        origin: str | None = None,
+        status: str | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> Tuple[List[Dict[str, Any]], int]:
+    ) -> tuple[list[dict[str, Any]], int]:
         limit = max(1, min(int(limit), 5000))
         offset = max(0, int(offset))
         where = ["1=1"]
-        params: List[Any] = []
+        params: list[Any] = []
         if domain:
             where.append("LOWER(target_domain) = ?")
             params.append(domain.lower())
@@ -1068,20 +1063,22 @@ class Database:
             params.append(status.upper())
         clause = " AND ".join(where)
         with self._read() as conn:
-            total = conn.execute(f"SELECT COUNT(*) AS c FROM threats WHERE {clause}", params).fetchone()["c"]
+            total = conn.execute(
+                f"SELECT COUNT(*) AS c FROM threats WHERE {clause}", params
+            ).fetchone()["c"]
             rows = conn.execute(
                 f"SELECT * FROM threats WHERE {clause} ORDER BY timestamp DESC, id LIMIT ? OFFSET ?",
                 [*params, limit, offset],
             ).fetchall()
         return [self._threat_row(row) for row in rows], int(total)
 
-    def get_threat(self, threat_id: str) -> Optional[Dict[str, Any]]:
+    def get_threat(self, threat_id: str) -> dict[str, Any] | None:
         with self._read() as conn:
             row = conn.execute("SELECT * FROM threats WHERE id = ?", (threat_id,)).fetchone()
         return self._threat_row(row) if row else None
 
     @staticmethod
-    def _threat_row(row: sqlite3.Row) -> Dict[str, Any]:
+    def _threat_row(row: sqlite3.Row) -> dict[str, Any]:
         data = dict(row)
         data["metadata"] = _parse_json(data.get("metadata_json"), {})
         data["analyst_override_by"] = data.get("analyst_id")
@@ -1092,11 +1089,9 @@ class Database:
 
     def apply_analyst_override(
         self, threat_id: str, new_score: float, analyst_id: str, reason: str
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         with self._write() as conn:
-            existing = conn.execute(
-                "SELECT * FROM threats WHERE id = ?", (threat_id,)
-            ).fetchone()
+            existing = conn.execute("SELECT * FROM threats WHERE id = ?", (threat_id,)).fetchone()
             if not existing:
                 return None
             conn.execute(
@@ -1112,8 +1107,7 @@ class Database:
             event_type="ANALYST_OVERRIDE",
             target_id=threat_id,
             action_details=(
-                f"Risk score changed from {existing['risk_score']} to {new_score}. "
-                f"Reason: {reason}"
+                f"Risk score changed from {existing['risk_score']} to {new_score}. Reason: {reason}"
             ),
             analyst_id=analyst_id,
         )
@@ -1122,7 +1116,7 @@ class Database:
     def remediate_threat(
         self,
         threat_id: str,
-        action_details: Optional[str] = None,
+        action_details: str | None = None,
         analyst_id: str = "system",
     ) -> bool:
         with self._write() as conn:
@@ -1137,8 +1131,7 @@ class Database:
                 event_type="SOAR_REMEDIATION_RECORDED",
                 target_id=threat_id,
                 action_details=(
-                    action_details
-                    or "Remediation recorded. No external system was called."
+                    action_details or "Remediation recorded. No external system was called."
                 ),
                 analyst_id=analyst_id,
             )
@@ -1147,7 +1140,7 @@ class Database:
     # ------------------------------------------------------------------
     # Stealer credentials
     # ------------------------------------------------------------------
-    def insert_stealers(self, records: List[Dict[str, Any]]) -> int:
+    def insert_stealers(self, records: list[dict[str, Any]]) -> int:
         if not records:
             return 0
         with self._write() as conn:
@@ -1201,16 +1194,16 @@ class Database:
     def list_stealers(
         self,
         *,
-        domain: Optional[str] = None,
-        origin: Optional[str] = None,
+        domain: str | None = None,
+        origin: str | None = None,
         active_only: bool = False,
         limit: int = 100,
         offset: int = 0,
-    ) -> Tuple[List[Dict[str, Any]], int]:
+    ) -> tuple[list[dict[str, Any]], int]:
         limit = max(1, min(int(limit), 200))
         offset = max(0, int(offset))
         where = ["1=1"]
-        params: List[Any] = []
+        params: list[Any] = []
         if domain:
             where.append("LOWER(target_domain) = ?")
             params.append(domain.lower())
@@ -1221,7 +1214,9 @@ class Database:
             where.append("has_active_session = 1")
         clause = " AND ".join(where)
         with self._read() as conn:
-            total = conn.execute(f"SELECT COUNT(*) AS c FROM stealers WHERE {clause}", params).fetchone()["c"]
+            total = conn.execute(
+                f"SELECT COUNT(*) AS c FROM stealers WHERE {clause}", params
+            ).fetchone()["c"]
             rows = conn.execute(
                 f"SELECT * FROM stealers WHERE {clause} ORDER BY timestamp DESC LIMIT ? OFFSET ?",
                 [*params, limit, offset],
@@ -1229,7 +1224,7 @@ class Database:
         return [self._stealer_row(row) for row in rows], int(total)
 
     @staticmethod
-    def _stealer_row(row: sqlite3.Row) -> Dict[str, Any]:
+    def _stealer_row(row: sqlite3.Row) -> dict[str, Any]:
         data = dict(row)
         data["has_active_session"] = bool(data.get("has_active_session"))
         return data
@@ -1257,7 +1252,7 @@ class Database:
     # ------------------------------------------------------------------
     # Initial Access Broker listings
     # ------------------------------------------------------------------
-    def insert_iab_listings(self, listings: List[Dict[str, Any]]) -> int:
+    def insert_iab_listings(self, listings: list[dict[str, Any]]) -> int:
         if not listings:
             return 0
         with self._write() as conn:
@@ -1311,15 +1306,15 @@ class Database:
     def list_iab_listings(
         self,
         *,
-        domain: Optional[str] = None,
-        origin: Optional[str] = None,
+        domain: str | None = None,
+        origin: str | None = None,
         limit: int = 100,
         offset: int = 0,
-    ) -> Tuple[List[Dict[str, Any]], int]:
+    ) -> tuple[list[dict[str, Any]], int]:
         limit = max(1, min(int(limit), 200))
         offset = max(0, int(offset))
         where = ["1=1"]
-        params: List[Any] = []
+        params: list[Any] = []
         if domain:
             where.append("LOWER(target_domain_hint) = ?")
             params.append(domain.lower())
@@ -1328,7 +1323,9 @@ class Database:
             params.append(origin.upper())
         clause = " AND ".join(where)
         with self._read() as conn:
-            total = conn.execute(f"SELECT COUNT(*) AS c FROM iab_listings WHERE {clause}", params).fetchone()["c"]
+            total = conn.execute(
+                f"SELECT COUNT(*) AS c FROM iab_listings WHERE {clause}", params
+            ).fetchone()["c"]
             rows = conn.execute(
                 f"SELECT * FROM iab_listings WHERE {clause} ORDER BY discovered_at DESC LIMIT ? OFFSET ?",
                 [*params, limit, offset],
@@ -1336,7 +1333,7 @@ class Database:
         return [self._iab_row(row) for row in rows], int(total)
 
     @staticmethod
-    def _iab_row(row: sqlite3.Row) -> Dict[str, Any]:
+    def _iab_row(row: sqlite3.Row) -> dict[str, Any]:
         data = dict(row)
         data["escrow_verified"] = bool(data.get("escrow_verified"))
         return data
@@ -1350,14 +1347,16 @@ class Database:
         target_id: str,
         action_details: str,
         analyst_id: str = "system",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         timestamp = _utc_now()
         with self._audit_lock:
             with self._write() as conn:
                 previous = conn.execute(
                     "SELECT entry_hash FROM audit_logs ORDER BY id DESC LIMIT 1"
                 ).fetchone()
-                prev_hash = previous["entry_hash"] if previous and previous["entry_hash"] else "GENESIS"
+                prev_hash = (
+                    previous["entry_hash"] if previous and previous["entry_hash"] else "GENESIS"
+                )
                 material = "|".join(
                     [timestamp, event_type, target_id, analyst_id, action_details, prev_hash]
                 )
@@ -1369,7 +1368,15 @@ class Database:
                         prev_hash, entry_hash
                     ) VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (timestamp, event_type, target_id, action_details, analyst_id, prev_hash, entry_hash),
+                    (
+                        timestamp,
+                        event_type,
+                        target_id,
+                        action_details,
+                        analyst_id,
+                        prev_hash,
+                        entry_hash,
+                    ),
                 )
                 entry_id = cursor.lastrowid
         record = {
@@ -1385,14 +1392,14 @@ class Database:
         self._append_audit_file(record)
         return record
 
-    def _append_audit_file(self, record: Dict[str, Any]) -> None:
+    def _append_audit_file(self, record: dict[str, Any]) -> None:
         try:
             with open(self.audit_log_path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
         except OSError as exc:  # pragma: no cover - log file is best effort
             logger.warning("Could not append audit log file: %s", exc)
 
-    def list_audit(self, limit: int = 100, offset: int = 0) -> Tuple[List[Dict[str, Any]], int]:
+    def list_audit(self, limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
         limit = max(1, min(int(limit), 500))
         offset = max(0, int(offset))
         with self._read() as conn:
@@ -1403,7 +1410,7 @@ class Database:
             ).fetchall()
         return [dict(row) for row in rows], int(total)
 
-    def verify_audit_chain(self) -> Dict[str, Any]:
+    def verify_audit_chain(self) -> dict[str, Any]:
         """Verify the hash chain with bounded memory (streaming cursor)."""
         previous = "GENESIS"
         legacy = 0
@@ -1425,14 +1432,16 @@ class Database:
                         legacy += 1
                         previous = "GENESIS"
                         continue
-                    material = "|".join([
-                        row["timestamp"],
-                        row["event_type"],
-                        row["target_id"],
-                        row["analyst_id"],
-                        row["action_details"],
-                        row["prev_hash"] or "",
-                    ])
+                    material = "|".join(
+                        [
+                            row["timestamp"],
+                            row["event_type"],
+                            row["target_id"],
+                            row["analyst_id"],
+                            row["action_details"],
+                            row["prev_hash"] or "",
+                        ]
+                    )
                     expected = hashlib.sha256(material.encode("utf-8")).hexdigest()
                     if row["prev_hash"] != previous or row["entry_hash"] != expected:
                         return {
@@ -1451,14 +1460,12 @@ class Database:
             "legacy_entries": legacy,
         }
 
-    def audit_chain_head(self) -> Dict[str, Any]:
+    def audit_chain_head(self) -> dict[str, Any]:
         with self._read() as conn:
             row = conn.execute(
                 "SELECT id, timestamp, entry_hash FROM audit_logs ORDER BY id DESC LIMIT 1"
             ).fetchone()
-            count = int(
-                conn.execute("SELECT COUNT(*) AS c FROM audit_logs").fetchone()["c"]
-            )
+            count = int(conn.execute("SELECT COUNT(*) AS c FROM audit_logs").fetchone()["c"])
         return {
             "head": row["entry_hash"] if row and row["entry_hash"] else "GENESIS",
             "entry_count": count,
@@ -1470,10 +1477,10 @@ class Database:
         self,
         audit_head: str,
         entry_count: int,
-        remote_status: Optional[int] = None,
+        remote_status: int | None = None,
         remote_ip: str = "",
-        receipt: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        receipt: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         anchor_id = f"anchor-{uuid.uuid4().hex[:16]}"
         anchored_at = _utc_now()
         receipt_json = json.dumps(receipt or {}, ensure_ascii=False)
@@ -1504,13 +1511,11 @@ class Database:
 
     def list_audit_anchors(
         self, limit: int = 50, offset: int = 0
-    ) -> Tuple[List[Dict[str, Any]], int]:
+    ) -> tuple[list[dict[str, Any]], int]:
         limit = max(1, min(int(limit), 200))
         offset = max(0, int(offset))
         with self._read() as conn:
-            total = int(
-                conn.execute("SELECT COUNT(*) AS c FROM audit_anchors").fetchone()["c"]
-            )
+            total = int(conn.execute("SELECT COUNT(*) AS c FROM audit_anchors").fetchone()["c"])
             rows = conn.execute(
                 "SELECT * FROM audit_anchors ORDER BY anchored_at DESC LIMIT ? OFFSET ?",
                 (limit, offset),
@@ -1525,8 +1530,8 @@ class Database:
     # ------------------------------------------------------------------
     # Dead letter queue
     # ------------------------------------------------------------------
-    def push_to_dlq(self, task_name: str, payload: Dict[str, Any], failure_reason: str) -> str:
-        task_id = f"dlq-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{time.time_ns() % 1_000_000}"
+    def push_to_dlq(self, task_name: str, payload: dict[str, Any], failure_reason: str) -> str:
+        task_id = f"dlq-{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}-{time.time_ns() % 1_000_000}"
         now = _utc_now()
         with self._write() as conn:
             conn.execute(
@@ -1536,13 +1541,20 @@ class Database:
                     created_at, updated_at, status
                 ) VALUES (?, ?, ?, ?, 0, ?, ?, 'DEAD_LETTER')
                 """,
-                (task_id, task_name, json.dumps(payload, ensure_ascii=False), failure_reason, now, now),
+                (
+                    task_id,
+                    task_name,
+                    json.dumps(payload, ensure_ascii=False),
+                    failure_reason,
+                    now,
+                    now,
+                ),
             )
         return task_id
 
     def list_dlq(
         self, limit: int = 100, offset: int = 0, redact: bool = True
-    ) -> Tuple[List[Dict[str, Any]], int]:
+    ) -> tuple[list[dict[str, Any]], int]:
         limit = max(1, min(int(limit), 200))
         offset = max(0, int(offset))
         with self._read() as conn:
@@ -1562,7 +1574,7 @@ class Database:
             results.append(data)
         return results, int(total)
 
-    def get_dlq(self, task_id: str, redact: bool = True) -> Optional[Dict[str, Any]]:
+    def get_dlq(self, task_id: str, redact: bool = True) -> dict[str, Any] | None:
         with self._read() as conn:
             row = conn.execute("SELECT * FROM dlq_tasks WHERE id = ?", (task_id,)).fetchone()
         if not row:
@@ -1575,7 +1587,7 @@ class Database:
         data["payload"] = payload
         return data
 
-    def update_dlq(self, task_id: str, status: str, failure_reason: Optional[str] = None) -> bool:
+    def update_dlq(self, task_id: str, status: str, failure_reason: str | None = None) -> bool:
         with self._write() as conn:
             cursor = conn.execute(
                 """
@@ -1590,9 +1602,10 @@ class Database:
     # ------------------------------------------------------------------
     # Dashboard metrics
     # ------------------------------------------------------------------
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         with self._read() as conn:
-            def scalar(sql: str, params: Tuple[Any, ...] = ()) -> Any:
+
+            def scalar(sql: str, params: tuple[Any, ...] = ()) -> Any:
                 row = conn.execute(sql, params).fetchone()
                 return row[0] if row else 0
 
@@ -1617,12 +1630,14 @@ class Database:
             active_sessions = scalar("SELECT COUNT(*) FROM stealers WHERE has_active_session = 1")
             iab = scalar("SELECT COUNT(*) FROM iab_listings")
             dlq = scalar("SELECT COUNT(*) FROM dlq_tasks WHERE status = 'DEAD_LETTER'")
-            avg_risk = scalar(
-                "SELECT ROUND(AVG(risk_score), 1) FROM threats WHERE data_origin = 'LIVE'"
-            ) or 0.0
-            max_risk = scalar(
-                "SELECT ROUND(MAX(risk_score), 1) FROM threats WHERE data_origin = 'LIVE'"
-            ) or 0.0
+            avg_risk = (
+                scalar("SELECT ROUND(AVG(risk_score), 1) FROM threats WHERE data_origin = 'LIVE'")
+                or 0.0
+            )
+            max_risk = (
+                scalar("SELECT ROUND(MAX(risk_score), 1) FROM threats WHERE data_origin = 'LIVE'")
+                or 0.0
+            )
             audit_entries = scalar("SELECT COUNT(*) FROM audit_logs")
 
         return {
@@ -1651,6 +1666,8 @@ class Database:
                 "manual_findings": int(manual_findings),
                 "simulated_findings": int(simulated),
                 "total_findings": int(total_threats),
-                "simulated_share": round((simulated / total_threats) * 100, 1) if total_threats else 0.0,
+                "simulated_share": round((simulated / total_threats) * 100, 1)
+                if total_threats
+                else 0.0,
             },
         }

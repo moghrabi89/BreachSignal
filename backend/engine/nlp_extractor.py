@@ -5,11 +5,12 @@ Extracts domains, e-mails, IPv4 addresses, CVEs and crypto wallets while
 filtering out file extensions and invalid addresses. Input is bounded to keep
 worst-case CPU predictable.
 """
+
 from __future__ import annotations
 
 import ipaddress
 import re
-from typing import Any, Dict, List
+from typing import Any
 
 MAX_TEXT_LENGTH = 100_000
 
@@ -25,11 +26,55 @@ class ThreatEntityExtractor:
     XMR_REGEX = re.compile(r"\b4[0-9AB][1-9A-HJ-NP-Za-km-z]{93}\b")
 
     EXCLUDED_FILE_EXTENSIONS = {
-        "js", "css", "py", "png", "jpg", "jpeg", "gif", "svg", "html", "json",
-        "xml", "ts", "jsx", "tsx", "md", "txt", "pdf", "zip", "tar", "gz",
-        "exe", "dll", "so", "bin", "sh", "bat", "env", "log", "lock", "yml",
-        "yaml", "toml", "sql", "php", "asp", "aspx", "jsp", "c", "cpp", "h",
-        "ico", "woff", "woff2", "map", "bundle", "min", "vue", "scss", "less",
+        "js",
+        "css",
+        "py",
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "svg",
+        "html",
+        "json",
+        "xml",
+        "ts",
+        "jsx",
+        "tsx",
+        "md",
+        "txt",
+        "pdf",
+        "zip",
+        "tar",
+        "gz",
+        "exe",
+        "dll",
+        "so",
+        "bin",
+        "sh",
+        "bat",
+        "env",
+        "log",
+        "lock",
+        "yml",
+        "yaml",
+        "toml",
+        "sql",
+        "php",
+        "asp",
+        "aspx",
+        "jsp",
+        "c",
+        "cpp",
+        "h",
+        "ico",
+        "woff",
+        "woff2",
+        "map",
+        "bundle",
+        "min",
+        "vue",
+        "scss",
+        "less",
     }
 
     DARKNET_SLANG = {
@@ -47,12 +92,36 @@ class ThreatEntityExtractor:
     }
 
     THREAT_ACTORS = {
-        "lockbit": {"name": "LockBit 3.0 (Black)", "origin": "Eastern Europe", "technique": "T1486 Data Encrypted for Impact"},
-        "blackcat": {"name": "ALPHV / BlackCat", "origin": "Transnational", "technique": "T1486 Data Encrypted for Impact"},
-        "clop": {"name": "TA505 / CLOP", "origin": "Russian-speaking", "technique": "T1190 Exploit Public-Facing Application"},
-        "redline": {"name": "RedLine Stealer Group", "origin": "Underground MaaS", "technique": "T1555 Credentials from Password Stores"},
-        "lumma": {"name": "LummaC2 Stealer Group", "origin": "Underground MaaS", "technique": "T1539 Steal Web Session Cookie"},
-        "raccoon": {"name": "Raccoon Stealer v2", "origin": "Underground MaaS", "technique": "T1552 Unsecured Credentials"},
+        "lockbit": {
+            "name": "LockBit 3.0 (Black)",
+            "origin": "Eastern Europe",
+            "technique": "T1486 Data Encrypted for Impact",
+        },
+        "blackcat": {
+            "name": "ALPHV / BlackCat",
+            "origin": "Transnational",
+            "technique": "T1486 Data Encrypted for Impact",
+        },
+        "clop": {
+            "name": "TA505 / CLOP",
+            "origin": "Russian-speaking",
+            "technique": "T1190 Exploit Public-Facing Application",
+        },
+        "redline": {
+            "name": "RedLine Stealer Group",
+            "origin": "Underground MaaS",
+            "technique": "T1555 Credentials from Password Stores",
+        },
+        "lumma": {
+            "name": "LummaC2 Stealer Group",
+            "origin": "Underground MaaS",
+            "technique": "T1539 Steal Web Session Cookie",
+        },
+        "raccoon": {
+            "name": "Raccoon Stealer v2",
+            "origin": "Underground MaaS",
+            "technique": "T1552 Unsecured Credentials",
+        },
     }
 
     @classmethod
@@ -61,7 +130,10 @@ class ThreatEntityExtractor:
         parts = value.split(".")
         if len(parts) < 2 or len(value) > 253:
             return False
-        if any(not part or len(part) > 63 or part.startswith("-") or part.endswith("-") for part in parts):
+        if any(
+            not part or len(part) > 63 or part.startswith("-") or part.endswith("-")
+            for part in parts
+        ):
             return False
         tld = parts[-1]
         if tld in cls.EXCLUDED_FILE_EXTENSIONS:
@@ -83,7 +155,7 @@ class ThreatEntityExtractor:
         return ip.version == 4
 
     @classmethod
-    def extract_entities(cls, text: str) -> Dict[str, Any]:
+    def extract_entities(cls, text: str) -> dict[str, Any]:
         text = (text or "")[:MAX_TEXT_LENGTH]
         emails = sorted(set(cls.EMAIL_REGEX.findall(text)))
         raw_domains = set(cls.DOMAIN_REGEX.findall(text))
@@ -98,7 +170,7 @@ class ThreatEntityExtractor:
         xmr_wallets = sorted(set(cls.XMR_REGEX.findall(text)))
 
         lower_text = text.lower()
-        actors: List[Dict[str, str]] = [
+        actors: list[dict[str, str]] = [
             info for key, info in cls.THREAT_ACTORS.items() if key in lower_text
         ]
         slang = {

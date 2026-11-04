@@ -1,17 +1,16 @@
 """Validated request/response models for the BreachSignal API."""
+
 from __future__ import annotations
 
 import ipaddress
 import re
 from datetime import datetime
-from enum import Enum
-from typing import Any, Dict, List, Literal, Optional
+from enum import StrEnum
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-_DOMAIN_RE = re.compile(
-    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
-)
+_DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 _RESERVED_SUFFIXES = (".local", ".internal", ".localhost", ".home.arpa", ".onion")
 
 
@@ -22,7 +21,7 @@ def normalize_domain(value: str) -> str:
     candidate = value.strip().lower()
     for prefix in ("https://", "http://"):
         if candidate.startswith(prefix):
-            candidate = candidate[len(prefix):]
+            candidate = candidate[len(prefix) :]
     candidate = candidate.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
     candidate = candidate.rstrip(".")
     if not candidate:
@@ -46,7 +45,7 @@ def normalize_domain(value: str) -> str:
     return ascii_domain
 
 
-class SeverityLevel(str, Enum):
+class SeverityLevel(StrEnum):
     CRITICAL = "CRITICAL"
     HIGH = "HIGH"
     MEDIUM = "MEDIUM"
@@ -54,7 +53,7 @@ class SeverityLevel(str, Enum):
     INFO = "INFO"
 
 
-class ThreatSource(str, Enum):
+class ThreatSource(StrEnum):
     SURFACE_OSINT = "Surface OSINT (DNS/TLS/HTTP)"
     CERTIFICATE_TRANSPARENCY = "Certificate Transparency"
     DARKNET_FORUM = "Darknet Forum (Tor/I2P)"
@@ -67,13 +66,13 @@ class ThreatSource(str, Enum):
     CARDING_DUMP = "Carding & Financial Dump"
 
 
-class DataOrigin(str, Enum):
+class DataOrigin(StrEnum):
     LIVE = "LIVE"
     MANUAL = "MANUAL"
     SIMULATED = "SIMULATED"
 
 
-class Criticality(str, Enum):
+class Criticality(StrEnum):
     CRITICAL = "CRITICAL"
     HIGH = "HIGH"
     MEDIUM = "MEDIUM"
@@ -100,7 +99,7 @@ class ThreatFinding(BaseModel):
     remediation_action: str = Field(max_length=1000)
     status: str = Field(default="ACTIVE", max_length=64)
     data_origin: DataOrigin = DataOrigin.LIVE
-    metadata: Dict[str, Any] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class StealerCredential(BaseModel):
@@ -154,12 +153,12 @@ class Asset(BaseModel):
     industry: str = Field(default="Commercial Enterprise", max_length=120)
     criticality: Criticality = Criticality.CRITICAL
     created_at: str
-    monitored_keywords: List[str] = Field(default_factory=list, max_length=50)
+    monitored_keywords: list[str] = Field(default_factory=list, max_length=50)
     total_threats_detected: int = Field(default=0, ge=0)
     average_risk_score: float = Field(default=0.0, ge=0.0, le=100.0)
     data_origin: DataOrigin = DataOrigin.LIVE
     verification_status: str = "UNVERIFIED"
-    verified_at: Optional[str] = None
+    verified_at: str | None = None
 
 
 class AssetCreate(BaseModel):
@@ -169,7 +168,7 @@ class AssetCreate(BaseModel):
     organization_name: str = Field(min_length=1, max_length=120)
     industry: str = Field(default="Commercial Enterprise", max_length=120)
     criticality: Criticality = Criticality.HIGH
-    monitored_keywords: List[str] = Field(default_factory=list, max_length=50)
+    monitored_keywords: list[str] = Field(default_factory=list, max_length=50)
 
     @field_validator("domain")
     @classmethod
@@ -178,7 +177,7 @@ class AssetCreate(BaseModel):
 
     @field_validator("monitored_keywords")
     @classmethod
-    def _keywords(cls, values: List[str]) -> List[str]:
+    def _keywords(cls, values: list[str]) -> list[str]:
         cleaned = []
         for value in values:
             item = value.strip().lower()[:64]
@@ -191,7 +190,7 @@ class ScanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     domain: str
-    organization_name: Optional[str] = Field(default=None, max_length=120)
+    organization_name: str | None = Field(default=None, max_length=120)
     criticality: Criticality = Criticality.HIGH
     deep_scan_surface: bool = True
     deep_scan_code: bool = True
@@ -209,7 +208,7 @@ class ScanRequest(BaseModel):
 
     @field_validator("organization_name")
     @classmethod
-    def _org(cls, value: Optional[str]) -> Optional[str]:
+    def _org(cls, value: str | None) -> str | None:
         if value is None:
             return None
         cleaned = " ".join(value.split())
@@ -228,7 +227,7 @@ class RemediationRequest(BaseModel):
 
     confirm: bool = False
     action: Literal["RECORD_ONLY", "WEBHOOK"] = "RECORD_ONLY"
-    target_url: Optional[str] = Field(default=None, max_length=2048)
+    target_url: str | None = Field(default=None, max_length=2048)
     dry_run: bool = True
 
 
@@ -284,12 +283,12 @@ class IABImportItem(BaseModel):
 class IABImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    items: List[IABImportItem] = Field(min_length=1, max_length=500)
+    items: list[IABImportItem] = Field(min_length=1, max_length=500)
     source: str = Field(default="Manual import", max_length=120)
 
 
 class Paginated(BaseModel):
-    items: List[Dict[str, Any]]
+    items: list[dict[str, Any]]
     total: int = Field(ge=0)
     limit: int = Field(ge=1)
     offset: int = Field(ge=0)

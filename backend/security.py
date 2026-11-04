@@ -11,6 +11,7 @@ Design rules
 * Follow redirects manually and re-validate every hop.
 * API keys are compared in constant time and are never accepted in a URL.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -26,7 +27,7 @@ import threading
 import time
 import uuid
 from collections import defaultdict, deque
-from typing import Any, Deque, Dict, Iterable, Optional, Tuple
+from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from fastapi import Request
@@ -64,14 +65,12 @@ def resolve_public_ips(host: str, port: int = 443) -> list[str]:
     except socket.gaierror as exc:
         raise SafeRequestError(f"DNS resolution failed: {exc}") from exc
 
-    addresses = sorted({info[4][0] for info in infos})
+    addresses = sorted({str(info[4][0]) for info in infos})
     if not addresses:
         raise SafeRequestError("Hostname did not resolve to any address")
     blocked = [ip for ip in addresses if not is_public_ip(ip)]
     if blocked:
-        raise SafeRequestError(
-            "Destination resolves to a non-public address and is blocked"
-        )
+        raise SafeRequestError("Destination resolves to a non-public address and is blocked")
     return addresses
 
 
@@ -98,20 +97,20 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 
     def connect(self) -> None:  # type: ignore[override]
         raw = socket.create_connection((self._ip, self.port), self.timeout)
-        self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+        self.sock = self._context.wrap_socket(raw, server_hostname=self.host)  # type: ignore[attr-defined]
 
 
 def safe_request(
     url: str,
     *,
     method: str = "GET",
-    body: Optional[bytes] = None,
-    headers: Optional[Dict[str, str]] = None,
+    body: bytes | None = None,
+    headers: dict[str, str] | None = None,
     timeout: float = 6.0,
     max_bytes: int = 131_072,
     max_redirects: int = MAX_REDIRECTS,
     require_https: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Perform an SSRF-safe HTTP(S) request.
 
@@ -136,7 +135,7 @@ def safe_request(
         "x-breachsignal-timestamp",
         "x-breachsignal-nonce",
     }
-    current_origin: Optional[Tuple[str, str, int]] = None
+    current_origin: tuple[str, str, int] | None = None
 
     for _hop in range(max_redirects + 1):
         parts = urlsplit(current)
@@ -213,7 +212,7 @@ def safe_request(
     raise SafeRequestError("Redirect limit exceeded")
 
 
-def safe_tls_probe(host: str, port: int = 443, timeout: float = 6.0) -> Dict[str, Any]:
+def safe_tls_probe(host: str, port: int = 443, timeout: float = 6.0) -> dict[str, Any]:
     """Inspect the TLS certificate while pinning the validated IP."""
     ips = resolve_public_ips(host, port)
     context = ssl.create_default_context()
@@ -226,13 +225,9 @@ def safe_tls_probe(host: str, port: int = 443, timeout: float = 6.0) -> Dict[str
     except (OSError, ssl.SSLError) as exc:
         raise SafeRequestError(f"TLS handshake failed: {exc}") from exc
 
-    subject = dict(item[0] for item in cert.get("subject", ()))
-    issuer = dict(item[0] for item in cert.get("issuer", ()))
-    sans = [
-        value
-        for kind, value in cert.get("subjectAltName", ())
-        if kind == "DNS"
-    ]
+    subject = dict(item[0] for item in cert.get("subject", ()))  # type: ignore[misc]
+    issuer = dict(item[0] for item in cert.get("issuer", ()))  # type: ignore[misc]
+    sans = [value for kind, value in cert.get("subjectAltName", ()) if kind == "DNS"]  # type: ignore[str-unpack]
     return {
         "status": "ACTIVE_TLS",
         "ip": ips[0],
@@ -249,11 +244,11 @@ def safe_tls_probe(host: str, port: int = 443, timeout: float = 6.0) -> Dict[str
 
 def safe_webhook_post(
     url: str,
-    payload: Dict[str, Any],
+    payload: dict[str, Any],
     settings: Settings,
-    extra_headers: Optional[Dict[str, str]] = None,
-    timeout: Optional[float] = None,
-) -> Dict[str, Any]:
+    extra_headers: dict[str, str] | None = None,
+    timeout: float | None = None,
+) -> dict[str, Any]:
     """Validate the destination and deliver a JSON webhook with no redirects.
 
     A delivery is successful only when the remote end returns HTTP 2xx. Any
@@ -264,13 +259,10 @@ def safe_webhook_post(
     host = (parts.hostname or "").lower()
     if settings.webhook_allowed_hosts:
         allowed = any(
-            host == item or host.endswith("." + item)
-            for item in settings.webhook_allowed_hosts
+            host == item or host.endswith("." + item) for item in settings.webhook_allowed_hosts
         )
         if not allowed:
-            raise SafeRequestError(
-                "Webhook destination is not in WEBHOOK_ALLOWED_HOSTS"
-            )
+            raise SafeRequestError("Webhook destination is not in WEBHOOK_ALLOWED_HOSTS")
     elif not settings.allow_unlisted_webhooks:
         raise SafeRequestError(
             "Webhook destinations must be explicitly listed in WEBHOOK_ALLOWED_HOSTS "
@@ -304,11 +296,11 @@ class RateLimiter:
         self.limit = limit
         self.window = window_seconds
         self.max_keys = max_keys
-        self._hits: Dict[str, Deque[float]] = defaultdict(deque)
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
         self._calls = 0
 
-    def check(self, key: str) -> Tuple[bool, int]:
+    def check(self, key: str) -> tuple[bool, int]:
         now = time.monotonic()
         with self._lock:
             bucket = self._hits[key]
@@ -325,7 +317,8 @@ class RateLimiter:
 
     def _cleanup(self, now: float) -> None:
         stale = [
-            key for key, bucket in self._hits.items()
+            key
+            for key, bucket in self._hits.items()
             if not bucket or now - bucket[-1] >= self.window
         ]
         for key in stale:
@@ -349,8 +342,8 @@ def client_ip(request: Request, settings: Settings) -> str:
 def sign_payload(
     secret: str,
     body: bytes,
-    timestamp: Optional[str] = None,
-    nonce: Optional[str] = None,
+    timestamp: str | None = None,
+    nonce: str | None = None,
 ) -> str:
     """Sign a payload.
 
@@ -359,16 +352,16 @@ def sign_payload(
     """
     material = body
     if timestamp is not None:
-        material = f"{timestamp}.{nonce or ''}.".encode("utf-8") + body
+        material = f"{timestamp}.{nonce or ''}.".encode() + body
     return "sha256=" + hmac.new(secret.encode("utf-8"), material, hashlib.sha256).hexdigest()
 
 
 def verify_signature(
     secret: str,
     body: bytes,
-    signature: Optional[str],
-    timestamp: Optional[str] = None,
-    nonce: Optional[str] = None,
+    signature: str | None,
+    timestamp: str | None = None,
+    nonce: str | None = None,
 ) -> bool:
     if not signature:
         return False
@@ -392,7 +385,9 @@ class BodySizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        headers = {
+            k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])
+        }
         try:
             declared = int(headers.get("content-length", "0"))
         except ValueError:
@@ -449,15 +444,17 @@ class BodySizeLimitMiddleware:
     @staticmethod
     async def _reject(send) -> None:
         payload = b'{"detail":"Request body too large"}'
-        await send({
-            "type": "http.response.start",
-            "status": 413,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"content-length", str(len(payload)).encode()),
-                (b"connection", b"close"),
-            ],
-        })
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(payload)).encode()),
+                    (b"connection", b"close"),
+                ],
+            }
+        )
         await send({"type": "http.response.body", "body": payload})
 
 

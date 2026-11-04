@@ -5,11 +5,12 @@ Real functionality: parses the common ``URL / USER / PASS`` block format and
 ``email:password`` lines, extracts the target domain and stores only a masked
 password marker. Plaintext passwords are never persisted or returned.
 """
+
 from __future__ import annotations
 
 import hashlib
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any
 from urllib.parse import urlsplit
 
 from backend.collectors.base import stable_id, utc_now
@@ -43,8 +44,8 @@ def _domain_from_email(email: str) -> str:
         return ""
 
 
-def _record(domain: str, username: str, url: str, raw: str, source: str) -> Dict[str, Any]:
-    fingerprint = hashlib.sha256(f"{domain}|{username}|{url}".encode("utf-8")).hexdigest()[:16]
+def _record(domain: str, username: str, url: str, raw: str, source: str) -> dict[str, Any]:
+    fingerprint = hashlib.sha256(f"{domain}|{username}|{url}".encode()).hexdigest()[:16]
     ip_match = _IP_RE.search(raw)
     return {
         "id": stable_id("ingest", domain, username, url),
@@ -70,13 +71,15 @@ def _record(domain: str, username: str, url: str, raw: str, source: str) -> Dict
     }
 
 
-def parse_stealer_text(text: str, source: str = "Manual upload") -> Tuple[List[Dict[str, Any]], int]:
+def parse_stealer_text(
+    text: str, source: str = "Manual upload"
+) -> tuple[list[dict[str, Any]], int]:
     """Return (records, skipped_count)."""
-    records: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
     skipped = 0
     seen: set[str] = set()
 
-    blocks = re.split(r"\n\s*\n", (text or "").strip())[:MAX_RECORDS * 2]
+    blocks = re.split(r"\n\s*\n", (text or "").strip())[: MAX_RECORDS * 2]
     for block in blocks:
         if len(records) >= MAX_RECORDS:
             break

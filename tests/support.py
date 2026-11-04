@@ -4,6 +4,7 @@ No pytest, httpx, requests or external network access is required. Every scan
 in the suite disables the live surface/CT collectors and uses reserved
 documentation domains only.
 """
+
 from __future__ import annotations
 
 import json
@@ -12,9 +13,10 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any
 
 import uvicorn
 
@@ -27,7 +29,7 @@ TEST_API_KEY = "test-key-0123456789abcdef"
 @dataclass
 class Response:
     status: int
-    headers: Dict[str, str]
+    headers: dict[str, str]
     body: bytes
 
     def json(self) -> Any:
@@ -42,7 +44,7 @@ class TestServer:
     def __init__(self, **overrides: Any) -> None:
         self.tempdir = tempfile.TemporaryDirectory(prefix="breachsignal-test-")
         root = Path(self.tempdir.name)
-        defaults: Dict[str, Any] = {
+        defaults: dict[str, Any] = {
             "db_path": root / "test.db",
             "audit_log_path": root / "audit.log",
             "frontend_dir": PROJECT_ROOT / "frontend",
@@ -77,7 +79,7 @@ class TestServer:
         )
         self._thread = threading.Thread(target=self._server.run, daemon=True)
 
-    def __enter__(self) -> "TestServer":
+    def __enter__(self) -> TestServer:
         self._thread.start()
         deadline = time.time() + 15
         while time.time() < deadline:
@@ -103,8 +105,8 @@ class TestServer:
         *,
         method: str = "GET",
         body: Any = None,
-        key: Optional[str] = TEST_API_KEY,
-        headers: Optional[Mapping[str, str]] = None,
+        key: str | None = TEST_API_KEY,
+        headers: Mapping[str, str] | None = None,
         raw: bool = False,
     ) -> Response:
         if body is None:
@@ -113,7 +115,7 @@ class TestServer:
             data = bytes(body)
         else:
             data = json.dumps(body).encode("utf-8")
-        request_headers: Dict[str, str] = {"Content-Type": "application/json"}
+        request_headers: dict[str, str] = {"Content-Type": "application/json"}
         if key:
             request_headers["X-API-Key"] = key
         if headers:

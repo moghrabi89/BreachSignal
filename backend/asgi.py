@@ -1,4 +1,5 @@
 """ASGI entrypoint used by uvicorn and Docker."""
+
 from __future__ import annotations
 
 from backend.config import load_settings

@@ -6,12 +6,12 @@ data (assets, threats, stealers, IAB, audit, DLQ) lives in a separate SQLite
 file per tenant, which gives strong isolation without cross-tenant WHERE
 clauses. This is single-node isolation, not a substitute for PostgreSQL HA.
 """
+
 from __future__ import annotations
 
 import re
 import threading
 from pathlib import Path
-from typing import Dict
 
 from backend.auth import DEFAULT_TENANT, current_tenant
 from backend.database import Database
@@ -24,7 +24,7 @@ class TenantRegistry:
         self.default_db = default_db
         self.data_root = Path(data_root)
         self._lock = threading.Lock()
-        self._databases: Dict[str, Database] = {DEFAULT_TENANT: default_db}
+        self._databases: dict[str, Database] = {DEFAULT_TENANT: default_db}
 
     def get(self, tenant_id: str) -> Database:
         tenant = (tenant_id or DEFAULT_TENANT).strip().lower()

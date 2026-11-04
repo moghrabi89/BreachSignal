@@ -5,17 +5,18 @@ The score is a bounded, explainable function of severity, source reliability,
 asset criticality, privilege level, session validity and evidence age.
 It is applied by the scan pipeline (never replaced by hard-coded values).
 """
+
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
-from typing import Any, Dict
+from datetime import UTC, datetime
+from typing import Any
 
 from backend.models import SeverityLevel, ThreatSource
 
 
 class ThreatRiskScorer:
-    SOURCE_WEIGHTS: Dict[str, float] = {
+    SOURCE_WEIGHTS: dict[str, float] = {
         ThreatSource.INITIAL_ACCESS_BROKER.value: 1.00,
         ThreatSource.STEALER_LOG.value: 0.95,
         ThreatSource.CARDING_DUMP.value: 0.90,
@@ -28,7 +29,7 @@ class ThreatRiskScorer:
         ThreatSource.CERTIFICATE_TRANSPARENCY.value: 0.45,
     }
 
-    SEVERITY_BASE: Dict[str, float] = {
+    SEVERITY_BASE: dict[str, float] = {
         SeverityLevel.CRITICAL.value: 95.0,
         SeverityLevel.HIGH.value: 80.0,
         SeverityLevel.MEDIUM.value: 55.0,
@@ -86,7 +87,7 @@ class ThreatRiskScorer:
         source: str,
         confidence: float,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         score = cls.calculate_score(severity, source, confidence, **kwargs)
         return {
             "score": score,
@@ -111,7 +112,7 @@ class ThreatRiskScorer:
         try:
             parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
             if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
-            return max(0.0, (datetime.now(timezone.utc) - parsed).total_seconds() / 3600)
+                parsed = parsed.replace(tzinfo=UTC)
+            return max(0.0, (datetime.now(UTC) - parsed).total_seconds() / 3600)
         except (TypeError, ValueError):
             return 1.0

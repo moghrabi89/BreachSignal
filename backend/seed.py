@@ -5,21 +5,22 @@ Only IANA-reserved documentation domains are used (``.example`` / ``.test``).
 Every record is marked ``SIMULATED``. Seeding is skipped when the datastore
 already contains assets.
 """
+
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List
+from typing import Any
 
 from backend.collectors import demo
 from backend.collectors.base import utc_now
 from backend.config import Settings
 from backend.database import Database
 from backend.engine.risk_scorer import ThreatRiskScorer
-from backend.models import SeverityLevel, ThreatSource
+from backend.models import ThreatSource
 
 logger = logging.getLogger("BreachSignal.Seed")
 
-DEMO_ASSETS = [
+DEMO_ASSETS: list[dict[str, str | list[str]]] = [
     {
         "domain": "northwind-bank.example",
         "organization_name": "Northwind Bank (Demo)",
@@ -44,7 +45,7 @@ DEMO_ASSETS = [
 ]
 
 
-def _score(finding: Dict[str, Any], criticality: str) -> Dict[str, Any]:
+def _score(finding: dict[str, Any], criticality: str) -> dict[str, Any]:
     finding["risk_score"] = ThreatRiskScorer.calculate_score(
         severity=str(finding["severity"]),
         source=str(finding["source"]),
@@ -67,17 +68,19 @@ def seed_demo_data(db: Database, settings: Settings) -> bool:
 
     now = utc_now()
     for item in DEMO_ASSETS:
-        domain = item["domain"]
-        db.upsert_asset({
-            "id": f"asset-{domain}",
-            "domain": domain,
-            "organization_name": item["organization_name"],
-            "industry": item["industry"],
-            "criticality": item["criticality"],
-            "created_at": now,
-            "monitored_keywords": item["keywords"],
-            "data_origin": "SIMULATED",
-        })
+        domain: str = item["domain"]  # type: ignore[assignment]
+        db.upsert_asset(
+            {
+                "id": f"asset-{domain}",
+                "domain": domain,
+                "organization_name": item["organization_name"],
+                "industry": item["industry"],
+                "criticality": item["criticality"],
+                "created_at": now,
+                "monitored_keywords": item["keywords"],
+                "data_origin": "SIMULATED",
+            }
+        )
 
         outcomes = [
             demo.code_findings(domain),
@@ -86,10 +89,10 @@ def seed_demo_data(db: Database, settings: Settings) -> bool:
             demo.tor_findings(domain),
             demo.iab_outcome(domain),
         ]
-        threats: List[Dict[str, Any]] = []
+        threats: list[dict[str, Any]] = []
         for outcome in outcomes:
             for finding in outcome.findings:
-                threats.append(_score(finding, item["criticality"]))
+                threats.append(_score(finding, item["criticality"]))  # type: ignore[arg-type]
 
         stealers = demo.stealer_records(domain)
         for record in stealers:
@@ -97,7 +100,7 @@ def seed_demo_data(db: Database, settings: Settings) -> bool:
                 severity=record["severity"],
                 source=ThreatSource.STEALER_LOG.value,
                 confidence=record["confidence"],
-                asset_criticality=item["criticality"],
+                asset_criticality=item["criticality"],  # type: ignore[arg-type]
                 has_active_session=record["has_active_session"],
                 privilege_level="User",
                 hours_since_discovery=2.0,
@@ -108,7 +111,7 @@ def seed_demo_data(db: Database, settings: Settings) -> bool:
                 severity=listing["severity"],
                 source=ThreatSource.INITIAL_ACCESS_BROKER.value,
                 confidence=listing["confidence"],
-                asset_criticality=item["criticality"],
+                asset_criticality=item["criticality"],  # type: ignore[arg-type]
                 privilege_level=listing["privilege_level"],
                 hours_since_discovery=2.0,
             )

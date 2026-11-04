@@ -5,13 +5,14 @@ Collectors produce evidence, the risk engine assigns every score, the NLP
 extractor enriches findings, and the database persists the result atomically.
 No score is pre-baked in this module.
 """
+
 from __future__ import annotations
 
 import logging
 import time
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 from backend.collectors.registry import run_collectors
 from backend.collectors.surface_osint import NAME as SURFACE_OSINT_NAME
@@ -32,7 +33,7 @@ logger = logging.getLogger("BreachSignal.ScanService")
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _hours_since(timestamp: Any) -> float:
@@ -41,8 +42,8 @@ def _hours_since(timestamp: Any) -> float:
         value = str(timestamp or "").replace("Z", "+00:00")
         parsed = datetime.fromisoformat(value)
         if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return max(0.0, (datetime.now(timezone.utc) - parsed).total_seconds() / 3600.0)
+            parsed = parsed.replace(tzinfo=UTC)
+        return max(0.0, (datetime.now(UTC) - parsed).total_seconds() / 3600.0)
     except (TypeError, ValueError):
         return 1.0
 
@@ -52,12 +53,14 @@ def _is_executive(username: str) -> bool:
     return any(token in lowered for token in ("ceo", "cfo", "cto", "ciso", "admin", "director"))
 
 
-def _enrich(finding: Dict[str, Any], request: ScanRequest) -> Dict[str, Any]:
-    text = " ".join([
-        str(finding.get("title", "")),
-        str(finding.get("summary", "")),
-        str(finding.get("raw_payload_snippet", "")),
-    ])
+def _enrich(finding: dict[str, Any], request: ScanRequest) -> dict[str, Any]:
+    text = " ".join(
+        [
+            str(finding.get("title", "")),
+            str(finding.get("summary", "")),
+            str(finding.get("raw_payload_snippet", "")),
+        ]
+    )
     entities = ThreatEntityExtractor.extract_entities(text)
     metadata = dict(finding.get("metadata") or {})
     metadata["entities"] = entities
@@ -87,7 +90,7 @@ def _enrich(finding: Dict[str, Any], request: ScanRequest) -> Dict[str, Any]:
     return finding
 
 
-def _validate(finding: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _validate(finding: dict[str, Any]) -> dict[str, Any] | None:
     try:
         return ThreatFinding.model_validate(finding).model_dump(mode="json")
     except Exception as exc:
@@ -95,7 +98,7 @@ def _validate(finding: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
 
 
-def _score_stealers(records: List[Dict[str, Any]], request: ScanRequest) -> List[Dict[str, Any]]:
+def _score_stealers(records: list[dict[str, Any]], request: ScanRequest) -> list[dict[str, Any]]:
     for record in records:
         record["risk_score"] = ThreatRiskScorer.calculate_score(
             severity=str(record.get("severity", SeverityLevel.HIGH.value)),
@@ -110,7 +113,7 @@ def _score_stealers(records: List[Dict[str, Any]], request: ScanRequest) -> List
     return records
 
 
-def _score_iab(records: List[Dict[str, Any]], request: ScanRequest) -> List[Dict[str, Any]]:
+def _score_iab(records: list[dict[str, Any]], request: ScanRequest) -> list[dict[str, Any]]:
     for record in records:
         record["risk_score"] = ThreatRiskScorer.calculate_score(
             severity=str(record.get("severity", SeverityLevel.HIGH.value)),
@@ -130,7 +133,7 @@ async def run_scan(
     settings: Settings,
     request: ScanRequest,
     actor: str = "scan-engine",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     started = time.perf_counter()
     domain = request.domain
     existing_asset = db.get_asset(domain)
@@ -153,10 +156,10 @@ async def run_scan(
 
     outcomes = await run_collectors(domain, settings, scan_request)
 
-    findings: List[Dict[str, Any]] = []
-    stealers: List[Dict[str, Any]] = []
-    iab: List[Dict[str, Any]] = []
-    surface_details: Dict[str, Any] = {}
+    findings: list[dict[str, Any]] = []
+    stealers: list[dict[str, Any]] = []
+    iab: list[dict[str, Any]] = []
+    surface_details: dict[str, Any] = {}
 
     for outcome in outcomes:
         for finding in outcome.findings:
@@ -182,11 +185,17 @@ async def run_scan(
         1 for item in findings if item["data_origin"] == DataOrigin.SIMULATED.value
     )
     live_count += sum(1 for item in stealers if item.get("data_origin") == DataOrigin.LIVE.value)
-    manual_count += sum(1 for item in stealers if item.get("data_origin") == DataOrigin.MANUAL.value)
-    simulated_count += sum(1 for item in stealers if item.get("data_origin") == DataOrigin.SIMULATED.value)
+    manual_count += sum(
+        1 for item in stealers if item.get("data_origin") == DataOrigin.MANUAL.value
+    )
+    simulated_count += sum(
+        1 for item in stealers if item.get("data_origin") == DataOrigin.SIMULATED.value
+    )
     live_count += sum(1 for item in iab if item.get("data_origin") == DataOrigin.LIVE.value)
     manual_count += sum(1 for item in iab if item.get("data_origin") == DataOrigin.MANUAL.value)
-    simulated_count += sum(1 for item in iab if item.get("data_origin") == DataOrigin.SIMULATED.value)
+    simulated_count += sum(
+        1 for item in iab if item.get("data_origin") == DataOrigin.SIMULATED.value
+    )
 
     # Simulated rows must never influence the real risk posture. In explicit
     # demo mode they are included so the UI can be exercised offline.
@@ -203,7 +212,8 @@ async def run_scan(
         "industry": (existing_asset or {}).get("industry", "Commercial Enterprise"),
         "criticality": scan_request.criticality.value,
         "created_at": (existing_asset or {}).get("created_at") or _now(),
-        "monitored_keywords": (existing_asset or {}).get("monitored_keywords") or [domain.split(".")[0]],
+        "monitored_keywords": (existing_asset or {}).get("monitored_keywords")
+        or [domain.split(".")[0]],
         "data_origin": (
             DataOrigin.LIVE.value
             if live_count
@@ -214,11 +224,11 @@ async def run_scan(
     }
     db.persist_scan_atomic(asset, findings, stealers, iab)
 
-    severity_breakdown: Dict[str, int] = {}
+    severity_breakdown: dict[str, int] = {}
     for item in findings:
         severity_breakdown[item["severity"]] = severity_breakdown.get(item["severity"], 0) + 1
 
-    by_source: Dict[str, int] = {}
+    by_source: dict[str, int] = {}
     for item in findings:
         by_source[item["source"]] = by_source.get(item["source"], 0) + 1
 

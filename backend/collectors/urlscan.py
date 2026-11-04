@@ -6,12 +6,13 @@ observable HTTP findings (page URL, malicious score, countries, ASNs). Requires
 ``URLSCAN_API_KEY``; when unset the collector is reported as ``skipped`` rather
 than fabricating results.
 """
+
 from __future__ import annotations
 
 import asyncio
 import json
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from backend.collectors.base import CollectorOutcome, build_finding
 from backend.config import Settings
@@ -24,7 +25,7 @@ SUBMIT_URL = "https://urlscan.io/api/v1/scan/"
 RESULT_URL_TEMPLATE = "https://urlscan.io/api/v1/result/{uuid}/"
 
 
-def _submit(domain: str, api_key: str, timeout: float) -> Optional[str]:
+def _submit(domain: str, api_key: str, timeout: float) -> str | None:
     response = safe_request(
         SUBMIT_URL,
         method="POST",
@@ -32,9 +33,7 @@ def _submit(domain: str, api_key: str, timeout: float) -> Optional[str]:
             "API-Key": api_key,
             "Content-Type": "application/json",
         },
-        body=json.dumps(
-            {"url": f"https://{domain}/", "public": "on"}
-        ).encode("utf-8"),
+        body=json.dumps({"url": f"https://{domain}/", "public": "on"}).encode("utf-8"),
         timeout=timeout,
         max_bytes=262_144,
     )
@@ -44,7 +43,7 @@ def _submit(domain: str, api_key: str, timeout: float) -> Optional[str]:
     return data.get("uuid") or data.get("task", {}).get("uuid")
 
 
-def _fetch_result(uuid: str, timeout: float) -> Dict[str, Any]:
+def _fetch_result(uuid: str, timeout: float) -> dict[str, Any]:
     response = safe_request(
         RESULT_URL_TEMPLATE.format(uuid=uuid),
         timeout=timeout,
@@ -106,7 +105,6 @@ async def collect(domain: str, settings: Settings) -> CollectorOutcome:
             duration_ms=(time.perf_counter() - started) * 1000,
         )
 
-    task = result.get("task", {}) or {}
     page = result.get("page", {}) or {}
     lists = result.get("lists", {}) or {}
     verdicts = lists.get("verdicts", {}) or {}
@@ -115,7 +113,7 @@ async def collect(domain: str, settings: Settings) -> CollectorOutcome:
     score = overall.get("score", 0)
     malicious = overall.get("malicious", False)
 
-    details: Dict[str, Any] = {
+    details: dict[str, Any] = {
         "domain": domain,
         "scanned_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "scan_uuid": uuid,
@@ -131,48 +129,52 @@ async def collect(domain: str, settings: Settings) -> CollectorOutcome:
     source = ThreatSource.SURFACE_OSINT.value
     channel = "urlscan.io passive scan API"
 
-    findings: List[Dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
 
     if malicious:
-        findings.append(build_finding(
-            prefix="urlscan",
-            key="malicious-page",
-            domain=domain,
-            source=source,
-            source_channel=channel,
-            severity=SeverityLevel.HIGH.value,
-            title="urlscan.io flagged the page as malicious",
-            summary=(
-                f"urlscan.io scored the scanned page as malicious (score {score}). "
-                "Review the urlscan.io report for indicators before acting."
-            ),
-            raw_payload=json.dumps(details, ensure_ascii=False),
-            mitre="T1595 Active Scanning",
-            confidence=0.7,
-            remediation="Block access to the flagged URL at the edge and investigate the hosting infrastructure.",
-            data_origin="LIVE",
-            metadata={"probe": "urlscan", "score": score, "uuid": uuid},
-        ))
+        findings.append(
+            build_finding(
+                prefix="urlscan",
+                key="malicious-page",
+                domain=domain,
+                source=source,
+                source_channel=channel,
+                severity=SeverityLevel.HIGH.value,
+                title="urlscan.io flagged the page as malicious",
+                summary=(
+                    f"urlscan.io scored the scanned page as malicious (score {score}). "
+                    "Review the urlscan.io report for indicators before acting."
+                ),
+                raw_payload=json.dumps(details, ensure_ascii=False),
+                mitre="T1595 Active Scanning",
+                confidence=0.7,
+                remediation="Block access to the flagged URL at the edge and investigate the hosting infrastructure.",
+                data_origin="LIVE",
+                metadata={"probe": "urlscan", "score": score, "uuid": uuid},
+            )
+        )
     else:
-        findings.append(build_finding(
-            prefix="urlscan",
-            key="scan-completed",
-            domain=domain,
-            source=source,
-            source_channel=channel,
-            severity=SeverityLevel.INFO.value,
-            title="urlscan.io passive scan completed",
-            summary=(
-                f"A passive urlscan.io scan of {domain} completed with score {score} "
-                "and no malicious verdict."
-            ),
-            raw_payload=json.dumps(details, ensure_ascii=False),
-            mitre="T1595 Active Scanning",
-            confidence=0.8,
-            remediation="Re-scan periodically and monitor for new indicators in subsequent reports.",
-            data_origin="LIVE",
-            metadata={"probe": "urlscan", "score": score, "uuid": uuid},
-        ))
+        findings.append(
+            build_finding(
+                prefix="urlscan",
+                key="scan-completed",
+                domain=domain,
+                source=source,
+                source_channel=channel,
+                severity=SeverityLevel.INFO.value,
+                title="urlscan.io passive scan completed",
+                summary=(
+                    f"A passive urlscan.io scan of {domain} completed with score {score} "
+                    "and no malicious verdict."
+                ),
+                raw_payload=json.dumps(details, ensure_ascii=False),
+                mitre="T1595 Active Scanning",
+                confidence=0.8,
+                remediation="Re-scan periodically and monitor for new indicators in subsequent reports.",
+                data_origin="LIVE",
+                metadata={"probe": "urlscan", "score": score, "uuid": uuid},
+            )
+        )
 
     return CollectorOutcome(
         name=NAME,
