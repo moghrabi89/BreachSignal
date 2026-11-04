@@ -68,9 +68,6 @@ jobs:
           name: coverage-${{ matrix.python-version }}
           path: coverage.xml
 
-      - name: Dependency vulnerability audit (pip-audit)
-        run: pip-audit -r requirements.txt --skip-editable || true
-
       - name: Check for committed secrets
         run: |
           if git ls-files | grep -E '(^|/)\.env$'; then
