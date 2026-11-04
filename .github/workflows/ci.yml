@@ -74,7 +74,7 @@ jobs:
             echo "A populated .env file is tracked"
             exit 1
           fi
-          if git grep -nE 'bs-dev-[A-Za-z0-9_-]{20,}|bs-live-|SecureTorPass|super-secret' -- ':!tests' ':!docs' ':!README.md'; then
+          if git grep -nE 'bs-dev-[A-Za-z0-9_-]{20,}|bs-live-|SecureTorPass|super-secret' -- ':!tests' ':!docs' ':!README.md' ':!.github/workflows/ci.yml'; then
             echo "Potential hard-coded secret found"
             exit 1
           fi
