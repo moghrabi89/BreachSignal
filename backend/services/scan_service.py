@@ -1,0 +1,251 @@
+"""
+End-to-end scan pipeline.
+
+Collectors produce evidence, the risk engine assigns every score, the NLP
+extractor enriches findings, and the database persists the result atomically.
+No score is pre-baked in this module.
+"""
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from backend.collectors.registry import run_collectors
+from backend.config import Settings
+from backend.database import Database
+from backend.engine.nlp_extractor import ThreatEntityExtractor
+from backend.engine.risk_scorer import ThreatRiskScorer
+from backend.models import (
+    Criticality,
+    DataOrigin,
+    ScanRequest,
+    SeverityLevel,
+    ThreatFinding,
+    ThreatSource,
+)
+
+logger = logging.getLogger("BreachSignal.ScanService")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _is_executive(username: str) -> bool:
+    lowered = (username or "").lower()
+    return any(token in lowered for token in ("ceo", "cfo", "cto", "ciso", "admin", "director"))
+
+
+def _enrich(finding: Dict[str, Any], request: ScanRequest) -> Dict[str, Any]:
+    text = " ".join([
+        str(finding.get("title", "")),
+        str(finding.get("summary", "")),
+        str(finding.get("raw_payload_snippet", "")),
+    ])
+    entities = ThreatEntityExtractor.extract_entities(text)
+    metadata = dict(finding.get("metadata") or {})
+    metadata["entities"] = entities
+    finding["metadata"] = metadata
+    finding["risk_score"] = ThreatRiskScorer.calculate_score(
+        severity=str(finding["severity"]),
+        source=str(finding["source"]),
+        confidence=float(finding.get("confidence", 0.5)),
+        asset_criticality=request.criticality.value,
+        is_executive=_is_executive(str(finding.get("target_entity", ""))),
+        has_active_session=bool(metadata.get("has_active_session", False)),
+        privilege_level=str(metadata.get("privilege_level", "User")),
+        hours_since_discovery=1.0,
+    )
+    finding["original_risk_score"] = finding["risk_score"]
+    finding["metadata"]["risk_explain"] = ThreatRiskScorer.explain(
+        severity=str(finding["severity"]),
+        source=str(finding["source"]),
+        confidence=float(finding.get("confidence", 0.5)),
+        asset_criticality=request.criticality.value,
+        is_executive=_is_executive(str(finding.get("target_entity", ""))),
+        has_active_session=bool(metadata.get("has_active_session", False)),
+        privilege_level=str(metadata.get("privilege_level", "User")),
+        hours_since_discovery=1.0,
+    )
+    return finding
+
+
+def _validate(finding: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    try:
+        return ThreatFinding.model_validate(finding).model_dump(mode="json")
+    except Exception as exc:
+        logger.warning("collector_contract_violation", extra={"error": str(exc)})
+        return None
+
+
+def _score_stealers(records: List[Dict[str, Any]], request: ScanRequest) -> List[Dict[str, Any]]:
+    for record in records:
+        record["risk_score"] = ThreatRiskScorer.calculate_score(
+            severity=str(record.get("severity", SeverityLevel.HIGH.value)),
+            source=ThreatSource.STEALER_LOG.value,
+            confidence=float(record.get("confidence", 0.9)),
+            asset_criticality=request.criticality.value,
+            is_executive=_is_executive(record.get("username", "")),
+            has_active_session=bool(record.get("has_active_session")),
+            privilege_level="User",
+            hours_since_discovery=1.0,
+        )
+    return records
+
+
+def _score_iab(records: List[Dict[str, Any]], request: ScanRequest) -> List[Dict[str, Any]]:
+    for record in records:
+        record["risk_score"] = ThreatRiskScorer.calculate_score(
+            severity=str(record.get("severity", SeverityLevel.HIGH.value)),
+            source=ThreatSource.INITIAL_ACCESS_BROKER.value,
+            confidence=float(record.get("confidence", 0.9)),
+            asset_criticality=request.criticality.value,
+            is_executive=False,
+            has_active_session=False,
+            privilege_level=str(record.get("privilege_level", "User")),
+            hours_since_discovery=1.0,
+        )
+    return records
+
+
+async def run_scan(
+    db: Database, settings: Settings, request: ScanRequest
+) -> Dict[str, Any]:
+    started = time.perf_counter()
+    domain = request.domain
+    existing_asset = db.get_asset(domain)
+    organization_name = (
+        request.organization_name
+        or (existing_asset or {}).get("organization_name")
+        or domain.split(".")[0].replace("-", " ").title()
+    )
+
+    # A scan of an existing asset must not silently downgrade its criticality
+    # just because the caller omitted the optional field.
+    scan_request = request
+    if existing_asset and "criticality" not in request.model_fields_set:
+        try:
+            scan_request = request.model_copy(
+                update={"criticality": Criticality(existing_asset["criticality"])}
+            )
+        except (KeyError, ValueError):
+            pass
+
+    outcomes = await run_collectors(domain, settings, scan_request)
+
+    findings: List[Dict[str, Any]] = []
+    stealers: List[Dict[str, Any]] = []
+    iab: List[Dict[str, Any]] = []
+    surface_details: Dict[str, Any] = {}
+
+    for outcome in outcomes:
+        for finding in outcome.findings:
+            enriched = _enrich(finding, scan_request)
+            validated = _validate(enriched)
+            if validated:
+                findings.append(validated)
+        if outcome.layer == 1:
+            surface_details = outcome.details
+        if outcome.layer == 4:
+            stealers.extend(_score_stealers(outcome.details.get("stealers", []), scan_request))
+        if outcome.layer == 7:
+            iab.extend(_score_iab(outcome.details.get("iab_listings", []), scan_request))
+
+    scores = [float(item["risk_score"]) for item in findings]
+    scores.extend(float(item["risk_score"]) for item in stealers)
+    scores.extend(float(item["risk_score"]) for item in iab)
+    aggregate = ThreatRiskScorer.aggregate(scores)
+
+    live_count = sum(1 for item in findings if item["data_origin"] == DataOrigin.LIVE.value)
+    simulated_count = len(findings) - live_count
+    live_count += sum(1 for item in stealers if item.get("data_origin") == DataOrigin.LIVE.value)
+    simulated_count += sum(1 for item in stealers if item.get("data_origin") == DataOrigin.SIMULATED.value)
+    live_count += sum(1 for item in iab if item.get("data_origin") == DataOrigin.LIVE.value)
+    simulated_count += sum(1 for item in iab if item.get("data_origin") == DataOrigin.SIMULATED.value)
+
+    asset = {
+        "id": (existing_asset or {}).get("id") or str(uuid.uuid4()),
+        "domain": domain,
+        "organization_name": organization_name,
+        "industry": (existing_asset or {}).get("industry", "Commercial Enterprise"),
+        "criticality": scan_request.criticality.value,
+        "created_at": (existing_asset or {}).get("created_at") or _now(),
+        "monitored_keywords": (existing_asset or {}).get("monitored_keywords") or [domain.split(".")[0]],
+        "data_origin": DataOrigin.LIVE.value if live_count else DataOrigin.SIMULATED.value,
+    }
+    db.upsert_asset(asset)
+    db.insert_threats(findings)
+    db.insert_stealers(stealers)
+    db.insert_iab_listings(iab)
+    db.recompute_asset_stats(domain)
+
+    severity_breakdown: Dict[str, int] = {}
+    for item in findings:
+        severity_breakdown[item["severity"]] = severity_breakdown.get(item["severity"], 0) + 1
+
+    by_source: Dict[str, int] = {}
+    for item in findings:
+        by_source[item["source"]] = by_source.get(item["source"], 0) + 1
+
+    db.add_audit_log(
+        event_type="SCAN_COMPLETED",
+        target_id=domain,
+        action_details=(
+            f"Scan completed with {len(findings)} finding(s), {len(stealers)} stealer record(s), "
+            f"{len(iab)} IAB listing(s); aggregate score {aggregate}; "
+            f"live={live_count} simulated={simulated_count}"
+        ),
+        analyst_id="SCAN_ENGINE",
+    )
+
+    errors = [outcome.name for outcome in outcomes if outcome.status == "error"]
+    result = {
+        "status": "PARTIAL" if errors else "COMPLETED",
+        "scan_id": f"scan-{uuid.uuid4().hex[:12]}",
+        "target_domain": domain,
+        "organization_name": organization_name,
+        "scanned_at_utc": _now(),
+        "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+        "aggregate_risk_score": aggregate,
+        "surface_osint": surface_details,
+        "layers": [outcome.to_dict() for outcome in outcomes],
+        "findings_breakdown": {
+            "total": len(findings) + len(stealers) + len(iab),
+            "threat_findings": len(findings),
+            "stealer_credentials": len(stealers),
+            "initial_access_listings": len(iab),
+            "by_severity": severity_breakdown,
+            "by_source": by_source,
+        },
+        "data_quality": {
+            "demo_mode": settings.demo_mode,
+            "live_findings": live_count,
+            "simulated_findings": simulated_count,
+            "simulated": simulated_count > 0,
+            "note": (
+                "SIMULATED rows are generated demo data and must not be treated as evidence."
+                if simulated_count
+                else "No simulated evidence was returned."
+            ),
+        },
+        "threats": findings,
+        "stealer_credentials": stealers,
+        "initial_access": iab,
+        "errors": errors,
+    }
+    logger.info(
+        "scan_completed",
+        extra={
+            "domain": domain,
+            "findings": len(findings),
+            "stealers": len(stealers),
+            "iab": len(iab),
+            "aggregate": aggregate,
+            "live": live_count,
+            "simulated": simulated_count,
+        },
+    )
+    return result

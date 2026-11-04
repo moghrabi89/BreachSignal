@@ -1,0 +1,529 @@
+# API Reference — BreachSignal 0.0.1
+
+Base URL in local development: `http://127.0.0.1:8000`
+
+Interactive OpenAPI UI is available **only outside production** at
+`/api/docs`; the raw schema is at `/api/openapi.json`. In production both are
+disabled.
+
+## Authentication
+
+Every data-bearing or state-changing route requires one of:
+
+```http
+X-API-Key: <your-key>
+```
+
+or
+
+```http
+Authorization: Bearer <your-key>
+```
+
+The key is **never** accepted in a query string. Missing or invalid credentials
+return `401`. Demo target policy violations return `403`.
+
+The browser UI asks for the key and keeps it in `sessionStorage`; it is not
+written to `localStorage` or to the page source.
+
+### Roles, keys and tenants
+
+Every key has one role and one tenant:
+
+| Role | Read | Write/scan/remediate | Manage keys, tenants and audit anchors |
+|---|---:|---:|---:|
+| `viewer` | Yes | No | No |
+| `analyst` | Yes | Yes | No |
+| `admin` | Yes | Yes | Yes |
+
+The bootstrap key in `BREACHSIGNAL_API_KEY` is an `admin` key for tenant
+`default`. Additional keys are created with `POST /api/admin/keys`; the plaintext
+key is returned **once** and only its SHA-256 hash is stored. Revoke a key with
+`DELETE /api/admin/keys/{key_id}`.
+
+Tenant data is stored in a separate SQLite database per tenant. A key can only
+read and write its own tenant; it cannot select another tenant in a request.
+This is strong single-node isolation, not a PostgreSQL multi-tenant cluster.
+
+### `GET /api/me`
+
+Returns the caller identity and capabilities:
+
+```json
+{
+  "key_id": "key-...",
+  "label": "soc-analyst",
+  "role": "analyst",
+  "tenant_id": "default",
+  "capabilities": {"read": true, "write": true, "admin": false}
+}
+```
+
+## Common response headers
+
+| Header | Meaning |
+|---|---|
+| `X-Request-ID` | Correlation ID; also returned in error bodies |
+| `Content-Security-Policy` | Strict CSP |
+| `X-Frame-Options: DENY` | Anti-framing |
+| `X-Content-Type-Options: nosniff` | MIME sniffing protection |
+| `Referrer-Policy` | Referrer minimisation |
+| `Permissions-Policy` | Disables camera, microphone, geolocation, payment |
+| `Strict-Transport-Security` | Production only |
+
+## Errors
+
+```json
+{
+  "detail": "Invalid request",
+  "errors": [{"loc": ["body", "domain"], "msg": "..."}],
+  "request_id": "..."
+}
+```
+
+| Status | Meaning |
+|---|---|
+| `400` | Malformed operation (for example missing `confirm=true`) |
+| `401` | Missing/invalid API key or webhook signature |
+| `403` | Demo target policy, insufficient role, or forbidden origin |
+| `404` | Object not found |
+| `413` | Request body exceeds `MAX_BODY_BYTES` |
+| `422` | Validation error |
+| `429` | Rate limit exceeded; inspect `Retry-After` |
+| `500` | Unhandled server error; use the request ID in logs |
+| `502` | Configured outbound delivery or audit anchor failed; inspect `dlq_id` |
+
+## Public routes
+
+### `GET /api/health`
+
+```json
+{"status": "ok", "service": "BreachSignal CTI Platform", "version": "0.0.1"}
+```
+
+`GET /health` is an equivalent public alias for load balancers and preview
+proxies.
+
+### `GET /api/health/ready`
+
+Returns `200` with `{"status":"ready","database":true}` when SQLite is usable,
+otherwise `503`.
+
+### `GET /api/config`
+
+Non-sensitive runtime configuration, including `demo_mode`, `auth_required`,
+`max_body_bytes`, the demo target allowlist, and
+`allow_real_targets_in_demo`. It never returns the API key or signing secret.
+
+## Statistics and findings
+
+### `GET /api/stats`
+
+Returns platform summary, data-quality counts, shock metrics, and real
+datastore-derived totals. Requires a key.
+
+### `GET /api/threats`
+
+Query parameters:
+
+| Name | Type | Notes |
+|---|---|---|
+| `domain` | string | Optional domain filter |
+| `severity` | string | `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` |
+| `source` | string | Source label |
+| `origin` | `LIVE` / `SIMULATED` / `ALL` | Data provenance |
+| `status` | string | Finding status |
+| `limit` | int | 1..200, default 50 |
+| `offset` | int | >= 0 |
+
+Response:
+
+```json
+{
+  "items": [
+    {
+      "id": "threat-...",
+      "target_domain": "example.com",
+      "severity": "HIGH",
+      "risk_score": 72.4,
+      "original_risk_score": 72.4,
+      "analyst_override": null,
+      "data_origin": "SIMULATED",
+      "title": "[DEMO] ..."
+    }
+  ],
+  "total": 15,
+  "limit": 50,
+  "offset": 0
+}
+```
+
+### `GET /api/threats/{threat_id}`
+
+Returns one finding or `404`.
+
+### `POST /api/threats/{threat_id}/override`
+
+```json
+{
+  "new_score": 42.5,
+  "analyst_id": "SOC_LEAD_ANALYST",
+  "reason": "Validated during triage against asset owner confirmation"
+}
+```
+
+- `new_score`: 1..100
+- `reason`: 5..500 characters
+- `analyst_id`: 3..64 characters, letters/digits/`_.@-`
+
+The response preserves `original_risk_score`, sets `analyst_override`, and writes
+an audit entry.
+
+### `POST /api/threats/{threat_id}/remediate`
+
+Record-only default:
+
+```json
+{"confirm": true}
+```
+
+This marks the finding remediated in the datastore and returns
+`external_action_executed: false`. It does **not** call an EDR, IAM or SOAR
+system.
+
+Optional generic SOAR webhook:
+
+```json
+{
+  "confirm": true,
+  "action": "WEBHOOK",
+  "target_url": "https://soar.example.test/hooks/breachsignal",
+  "dry_run": true
+}
+```
+
+- `action`: `RECORD_ONLY` (default) or `WEBHOOK`.
+- `target_url`: required for `WEBHOOK`; must pass HTTPS, SSRF and
+  `WEBHOOK_ALLOWED_HOSTS` checks. If the allowlist is non-empty, the SOAR host
+  must be listed.
+- `dry_run`: defaults to `true`; when true no network request is made and the
+  response is `DRY_RUN`.
+- `confirm`: must be `true`.
+
+With `dry_run=false` the event is signed with
+`X-BreachSignal-Signature` when `WEBHOOK_SIGNING_SECRET` is set, delivered
+without redirects, and the finding is marked remediated only after a successful
+delivery. A failed delivery returns `502` with a `dlq_id` and does not change the
+finding status.
+
+The payload contains `event`, `tenant_id`, `threat_id`, `target_domain`,
+`severity`, `risk_score`, `request_id` and `requested_at`. There is no built-in
+EDR isolate-host or IAM password-reset action; implement those in the receiving
+SOAR/IdP playbook.
+
+## Scan
+
+### `POST /api/scan`
+
+```json
+{
+  "domain": "example.com",
+  "organization_name": "Example Org",
+  "criticality": "HIGH",
+  "deep_scan_surface": false,
+  "deep_scan_code": true,
+  "deep_scan_paste": true,
+  "deep_scan_stealers": true,
+  "deep_scan_teleint": true,
+  "deep_scan_darknet": true,
+  "deep_scan_iab": true,
+  "include_simulated": true
+}
+```
+
+- `domain` must be a public FQDN; IPs and `.local`/`.onion` are rejected.
+- In demo mode, only `example.com`, `example.net`, `example.org`, `.example`,
+  `.test`, and `.invalid` are accepted unless an operator explicitly enables
+  real targets.
+- `deep_scan_surface=false` disables live DNS/TLS/HTTP.
+- `include_simulated=false` disables every demo layer.
+
+Response shape (abridged):
+
+```json
+{
+  "scan_id": "scan-...",
+  "target_domain": "example.com",
+  "aggregate_risk_score": 86.1,
+  "findings_breakdown": {"total": 16, "critical": 2, "high": 5},
+  "data_quality": {
+    "simulated": true,
+    "live_findings": 0,
+    "simulated_findings": 16,
+    "note": "SIMULATED rows are generated demo data..."
+  },
+  "layers": [
+    {"layer": 1, "name": "Live Surface OSINT", "status": "skipped", "data_origin": "NONE"},
+    {"layer": 3, "name": "Code & Paste Recon (simulated)", "status": "simulated", "data_origin": "SIMULATED"}
+  ],
+  "threats": [],
+  "stealers": [],
+  "iab_listings": []
+}
+```
+
+## Stealer logs
+
+### `GET /api/stealers`
+
+Query: `domain`, `origin`, `active_only`, `limit` (1..200), `offset`.
+Passwords are always masked as `********`; plaintext is never stored or
+returned.
+
+### `POST /api/stealers/ingest`
+
+```json
+{
+  "text": "URL: https://example.com/login\nUSER: alice@example.com\nPASS: example-password\n",
+  "source": "Manual SOC upload"
+}
+```
+
+The parser accepts `URL`/`USER`/`PASS` blocks and `email:password` lines. It
+deduplicates, masks passwords, skips invalid records, and applies the demo
+target policy. Response:
+
+```json
+{
+  "status": "INGESTED",
+  "accepted": 1,
+  "skipped": 0,
+  "disallowed_by_demo_policy": 0,
+  "records": [{"target_domain": "example.com", "password_masked": "********"}]
+}
+```
+
+### `POST /api/stealers/{stealer_id}/revoke`
+
+```json
+{"confirm": true}
+```
+
+Marks the session revoked in the datastore. No identity provider is called.
+
+## Initial access brokers
+
+### `GET /api/iab`
+
+Query: `domain`, `origin`, `limit`, `offset`.
+
+### `POST /api/iab/{listing_id}/contain`
+
+```json
+{"confirm": true}
+```
+
+Records an analyst containment review and an audit entry. It does not block any
+external infrastructure.
+
+## Assets
+
+### `GET /api/assets`
+
+Query: `limit` (1..500), `offset`. Returns an array of assets.
+
+### `POST /api/assets`
+
+```json
+{
+  "domain": "example.com",
+  "organization_name": "Example Org",
+  "industry": "Technology",
+  "criticality": "HIGH",
+  "monitored_keywords": ["example"]
+}
+```
+
+Domain normalisation strips scheme, path, query, fragment, and a trailing dot.
+Duplicate domains update the existing asset while preserving analyst overrides.
+
+### `DELETE /api/assets/{domain}`
+
+Deletes the asset and its monitoring relationship; returns `404` if absent.
+
+## STIX / TAXII
+
+### `GET /api/export/stix/{domain}`
+
+Returns a STIX 2.1 bundle with `Content-Disposition: attachment`. The bundle
+contains deterministic UUIDv5 identifiers, a TLP marking, indicators, attack
+patterns, and provenance. `404` if no findings exist for the domain.
+
+### TAXII 2.1 (read-only)
+
+| Route | Purpose |
+|---|---|
+| `GET /taxii2/` | Discovery; advertises `/taxii2/api1/` |
+| `GET /taxii2/api1/` | API root and supported media type |
+| `GET /taxii2/api1/collections/` | Collection list |
+| `GET /taxii2/api1/collections/breachsignal-threats/` | Collection metadata |
+| `GET /taxii2/api1/collections/breachsignal-threats/objects/` | STIX objects |
+| `GET /taxii2/api1/collections/breachsignal-threats/objects/{id}/` | One object |
+| `GET /taxii2/api1/collections/breachsignal-threats/objects/{id}/versions/` | Object versions |
+| `GET /taxii2/api1/collections/breachsignal-threats/manifest/` | Object manifest |
+
+Legacy aliases under `/taxii2/collections/...` remain available.
+
+Supported query parameters on object/manifest routes:
+
+- `domain` — filter by target domain;
+- `match[id]`, `match[type]`, `match[version]` — STIX match filters;
+- `added_after` — timestamp filter;
+- `limit` (1..1000) and `next` — pagination; the response includes `more` and
+  `next`.
+
+All TAXII routes require the API key. This is a read-only TAXII 2.1-shaped
+implementation, not a claim of full conformance or write support.
+
+## Administration
+
+All routes below require the `admin` role.
+
+### `GET /api/admin/keys`
+
+Lists key metadata. Hashes and plaintext keys are never returned.
+
+### `POST /api/admin/keys`
+
+```json
+{
+  "label": "soc-analyst",
+  "role": "analyst",
+  "tenant_id": "default"
+}
+```
+
+Creates the tenant database if needed, returns the plaintext `api_key` exactly
+once, and writes an audit entry. `tenant_id` must be 2–32 lowercase letters,
+digits or hyphens.
+
+### `DELETE /api/admin/keys/{key_id}`
+
+Revokes the key immediately and writes an audit entry.
+
+### `GET /api/admin/tenants`
+
+Returns the tenants known to this process. A tenant database is created on
+first key creation or first access.
+
+### `GET /api/admin/audit/anchors`
+
+Returns stored external anchor receipts with pagination.
+
+### `POST /api/admin/audit/anchor`
+
+Sends the current tenant's audit-chain head to `AUDIT_ANCHOR_URL`, signed with
+`AUDIT_ANCHOR_SECRET` as `X-BreachSignal-Signature`. The anchor host must also be
+present in `WEBHOOK_ALLOWED_HOSTS` when that allowlist is non-empty. A successful
+receipt is stored in `audit_anchors`; missing configuration returns `400`, and a
+delivery failure returns `502` with a `dlq_id`.
+
+This is **external notarisation**, not WORM storage. The remote service must
+provide immutability and retention guarantees.
+
+## Audit and operations
+
+### `GET /api/audit`
+
+Query: `limit` (1..500), `offset`.
+
+### `GET /api/audit/verify`
+
+```json
+{"valid": true, "entries": 42, "broken_at": null}
+```
+
+If a row is edited or removed, `valid` is `false` and `broken_at` identifies the
+first broken record.
+
+### `GET /api/dlq`
+
+Query: `limit`, `offset`. Lists failed webhook, remediation and audit-anchor
+deliveries.
+
+### `POST /api/dlq/{task_id}/retry`
+
+Retries a stored webhook delivery through the same SSRF/HMAC controls. Returns
+`RETRIED`, `FAILED`, or `404`.
+
+### `GET /metrics`
+
+Prometheus text format. Protected by default; set `METRICS_PUBLIC=true` only if
+the endpoint is isolated behind network controls. Metrics include:
+
+- `breachsignal_requests_total`
+- `breachsignal_request_duration_seconds_sum`
+- `breachsignal_request_duration_seconds_count`
+- `breachsignal_rate_limited_total`
+- `breachsignal_scans_total`
+- datastore gauges such as `breachsignal_threats_total`
+
+## Server-Sent Events
+
+### `GET /api/stream/alerts`
+
+`text/event-stream` with:
+
+- `event: connected` immediately;
+- `event: alert` for scan/override/remediation/ingest/asset events;
+- `: keepalive` every 15 seconds.
+
+The browser uses a fetch-based stream so it can send the API key header. Events
+are persisted in the tenant SQLite database, so multiple processes on the same
+node share them across restarts. This is not a multi-node broker; use
+Redis/NATS/Kafka for that topology.
+
+## Webhooks
+
+### `POST /api/webhook/test`
+
+```json
+{"url": "https://siem.example.com/hooks/breachsignal", "integration_type": "SIEM"}
+```
+
+Delivery is SSRF-guarded, HTTPS-required by default, optionally host-allowlisted,
+and no-redirect. Failure returns `delivered: false` and a `dlq_id`.
+
+### `POST /api/webhook/receiver`
+
+Accepts JSON from an authenticated sender. If `WEBHOOK_SIGNING_SECRET` is set,
+the request must carry:
+
+```http
+X-BreachSignal-Signature: sha256=<hex hmac of raw body>
+```
+
+Otherwise a valid API key is required. The receiver writes an audit entry and
+returns `{"status":"ACCEPTED","received_bytes":N}`.
+
+## Demo target policy
+
+When `DEMO_MODE=true` and `ALLOW_REAL_TARGETS_IN_DEMO=false`, the following are
+allowed:
+
+- exact `example.com`, `example.net`, `example.org`;
+- any name under `.example`, `.test`, `.invalid`.
+
+Anything else is rejected with `403` **before** any outbound request. This is a
+safety control, not a legal authorisation. Real engagements require written
+authorisation and an explicit configuration change.
+
+## Rate limits and body limits
+
+- Default `60` requests/minute per client IP.
+- The counter is shared through SQLite across processes on one node, with a
+  per-process fallback if SQLite is temporarily unavailable.
+- `429` includes `Retry-After`.
+- Default maximum JSON body: `1,048,576` bytes; larger bodies return `413`.
+- If `TRUST_PROXY_HEADERS=true`, the client IP is read from the first
+  `X-Forwarded-For` value. Enable only behind a proxy that sanitises the header.

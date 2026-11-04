@@ -1,0 +1,1174 @@
+"""
+SQLite persistence layer with WAL, migrations, retries and a tamper-evident
+audit hash chain.
+
+The previous implementation opened a fresh connection for every call without
+WAL or busy handling, which produced ``database is locked`` errors under
+concurrent scans. This module centralises transactions, enables WAL and
+retries transient lock contention.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import sqlite3
+import threading
+import time
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Optional, Tuple
+
+logger = logging.getLogger("BreachSignal.Database")
+
+SCHEMA_VERSION = 5
+
+_DDL = """
+CREATE TABLE IF NOT EXISTS assets (
+    id TEXT PRIMARY KEY,
+    domain TEXT UNIQUE NOT NULL,
+    organization_name TEXT NOT NULL,
+    industry TEXT NOT NULL,
+    criticality TEXT DEFAULT 'HIGH',
+    created_at TEXT NOT NULL,
+    monitored_keywords TEXT NOT NULL DEFAULT '[]',
+    total_threats_detected INTEGER DEFAULT 0,
+    average_risk_score REAL DEFAULT 0.0,
+    data_origin TEXT DEFAULT 'LIVE'
+);
+
+CREATE TABLE IF NOT EXISTS threats (
+    id TEXT PRIMARY KEY,
+    timestamp TEXT NOT NULL,
+    target_domain TEXT NOT NULL,
+    target_entity TEXT NOT NULL,
+    source TEXT NOT NULL,
+    source_channel TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    risk_score REAL NOT NULL,
+    original_risk_score REAL NOT NULL DEFAULT 0.0,
+    analyst_override REAL,
+    analyst_override_reason TEXT,
+    analyst_id TEXT,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    raw_payload_snippet TEXT NOT NULL DEFAULT '',
+    mitre_attack_technique TEXT NOT NULL DEFAULT '',
+    confidence REAL NOT NULL DEFAULT 0.5,
+    remediation_action TEXT NOT NULL DEFAULT '',
+    status TEXT DEFAULT 'ACTIVE',
+    metadata_json TEXT DEFAULT '{}',
+    data_origin TEXT DEFAULT 'SIMULATED'
+);
+
+CREATE TABLE IF NOT EXISTS stealers (
+    id TEXT PRIMARY KEY,
+    timestamp TEXT NOT NULL,
+    target_domain TEXT NOT NULL,
+    username TEXT NOT NULL,
+    password_masked TEXT NOT NULL DEFAULT '********',
+    compromised_service_url TEXT NOT NULL DEFAULT '',
+    stealer_malware_family TEXT NOT NULL DEFAULT 'Unknown',
+    infected_machine_os TEXT NOT NULL DEFAULT 'Unknown',
+    infected_machine_ip TEXT NOT NULL DEFAULT '',
+    infected_machine_country TEXT NOT NULL DEFAULT 'Unknown',
+    antivirus_installed TEXT NOT NULL DEFAULT 'Unknown',
+    cookies_count INTEGER DEFAULT 0,
+    autofill_count INTEGER DEFAULT 0,
+    has_active_session INTEGER DEFAULT 0,
+    remediation_status TEXT DEFAULT 'PENDING',
+    data_origin TEXT DEFAULT 'SIMULATED'
+);
+
+CREATE TABLE IF NOT EXISTS iab_listings (
+    id TEXT PRIMARY KEY,
+    discovered_at TEXT NOT NULL,
+    broker_handle TEXT NOT NULL,
+    target_industry TEXT NOT NULL,
+    target_country TEXT NOT NULL,
+    target_domain_hint TEXT NOT NULL,
+    revenue_range TEXT NOT NULL DEFAULT '',
+    access_type TEXT NOT NULL,
+    privilege_level TEXT NOT NULL,
+    asking_price_usd INTEGER NOT NULL DEFAULT 0,
+    asking_price_crypto TEXT NOT NULL DEFAULT '',
+    forum_origin TEXT NOT NULL,
+    escrow_verified INTEGER DEFAULT 0,
+    mitre_kill_chain_stage TEXT NOT NULL DEFAULT 'Initial Access (TA0001)',
+    recommended_mitigation TEXT NOT NULL DEFAULT '',
+    data_origin TEXT DEFAULT 'SIMULATED'
+);
+
+CREATE TABLE IF NOT EXISTS dlq_tasks (
+    id TEXT PRIMARY KEY,
+    task_name TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    failure_reason TEXT NOT NULL,
+    retry_count INTEGER DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT,
+    status TEXT DEFAULT 'DEAD_LETTER'
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    action_details TEXT NOT NULL,
+    analyst_id TEXT DEFAULT 'SOC_AUTOMATION',
+    prev_hash TEXT,
+    entry_hash TEXT
+);
+
+CREATE TABLE IF NOT EXISTS audit_anchors (
+    id TEXT PRIMARY KEY,
+    anchored_at TEXT NOT NULL,
+    audit_head TEXT NOT NULL,
+    entry_count INTEGER NOT NULL,
+    remote_status INTEGER,
+    remote_ip TEXT NOT NULL DEFAULT '',
+    receipt_json TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS api_keys (
+    id TEXT PRIMARY KEY,
+    key_hash TEXT UNIQUE NOT NULL,
+    label TEXT NOT NULL,
+    role TEXT NOT NULL,
+    tenant_id TEXT NOT NULL DEFAULT 'default',
+    active INTEGER NOT NULL DEFAULT 1,
+    source TEXT NOT NULL DEFAULT 'api',
+    created_at TEXT NOT NULL,
+    last_used_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS rate_limit_hits (
+    key TEXT NOT NULL,
+    ts REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id TEXT NOT NULL DEFAULT 'default',
+    created_at TEXT NOT NULL,
+    payload_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_threats_domain ON threats(target_domain);
+CREATE INDEX IF NOT EXISTS idx_threats_severity ON threats(severity);
+CREATE INDEX IF NOT EXISTS idx_threats_timestamp ON threats(timestamp);
+CREATE INDEX IF NOT EXISTS idx_threats_origin ON threats(data_origin);
+CREATE INDEX IF NOT EXISTS idx_stealers_domain ON stealers(target_domain);
+CREATE INDEX IF NOT EXISTS idx_stealers_session ON stealers(has_active_session);
+CREATE INDEX IF NOT EXISTS idx_iab_domain ON iab_listings(target_domain_hint);
+CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_logs(timestamp);
+CREATE INDEX IF NOT EXISTS idx_audit_anchors_time ON audit_anchors(anchored_at);
+CREATE INDEX IF NOT EXISTS idx_dlq_status ON dlq_tasks(status);
+CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
+CREATE INDEX IF NOT EXISTS idx_api_keys_tenant ON api_keys(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_rate_limit_key_ts ON rate_limit_hits(key, ts);
+CREATE INDEX IF NOT EXISTS idx_rate_limit_ts ON rate_limit_hits(ts);
+CREATE INDEX IF NOT EXISTS idx_events_tenant_id ON events(tenant_id, id);
+"""
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _parse_json(value: Optional[str], default: Any) -> Any:
+    if not value:
+        return default
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return default
+
+
+class Database:
+    def __init__(self, path: Path | str, audit_log_path: Path | str | None = None):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.audit_log_path = Path(audit_log_path) if audit_log_path else self.path.parent / "audit.jsonl"
+        self.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
+        self._audit_lock = threading.Lock()
+        self._rate_limit_calls = 0
+
+    # ------------------------------------------------------------------
+    # Connection / transaction helpers
+    # ------------------------------------------------------------------
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(
+            self.path,
+            timeout=10.0,
+            isolation_level=None,  # explicit transaction control
+            check_same_thread=False,
+        )
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
+        return conn
+
+    @contextmanager
+    def _write(self) -> Iterator[sqlite3.Connection]:
+        last_error: Optional[Exception] = None
+        for attempt in range(4):
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                yield conn
+                conn.execute("COMMIT")
+                return
+            except sqlite3.OperationalError as exc:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                last_error = exc
+                if "locked" in str(exc).lower() and attempt < 3:
+                    time.sleep(0.05 * (2 ** attempt))
+                    continue
+                raise
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            finally:
+                conn.close()
+        raise last_error  # pragma: no cover
+
+    @contextmanager
+    def _read(self) -> Iterator[sqlite3.Connection]:
+        conn = self._connect()
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    # ------------------------------------------------------------------
+    # Schema
+    # ------------------------------------------------------------------
+    def init(self) -> None:
+        conn = self._connect()
+        try:
+            conn.executescript(_DDL)
+            self._migrate(conn)
+            conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+        return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+    def _migrate(self, conn: sqlite3.Connection) -> None:
+        """Additive migrations for databases created by older releases."""
+        additions = {
+            "assets": {"data_origin": "TEXT DEFAULT 'LIVE'"},
+            "threats": {"data_origin": "TEXT DEFAULT 'SIMULATED'"},
+            "stealers": {"data_origin": "TEXT DEFAULT 'SIMULATED'"},
+            "iab_listings": {"data_origin": "TEXT DEFAULT 'SIMULATED'"},
+            "audit_logs": {"prev_hash": "TEXT", "entry_hash": "TEXT"},
+            "dlq_tasks": {"updated_at": "TEXT"},
+        }
+        for table, columns in additions.items():
+            existing = self._columns(conn, table)
+            for column, ddl in columns.items():
+                if column not in existing:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+                    logger.info("migrated column %s.%s", table, column)
+        conn.commit()
+
+    def healthcheck(self) -> bool:
+        try:
+            with self._read() as conn:
+                conn.execute("SELECT 1").fetchone()
+            return True
+        except sqlite3.Error:
+            return False
+
+    # ------------------------------------------------------------------
+    # API keys, shared rate limits and cross-process events
+    # ------------------------------------------------------------------
+    @staticmethod
+    def hash_api_key(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    def sync_bootstrap_key(self, token: str) -> None:
+        """Keep the environment key active and revoke older environment keys."""
+        key_hash = self.hash_api_key(token)
+        now = _utc_now()
+        with self._write() as conn:
+            conn.execute(
+                "UPDATE api_keys SET active = 0 WHERE source = 'env' AND key_hash <> ?",
+                (key_hash,),
+            )
+            row = conn.execute(
+                "SELECT id FROM api_keys WHERE key_hash = ?", (key_hash,)
+            ).fetchone()
+            if row:
+                conn.execute(
+                    "UPDATE api_keys SET active = 1, role = 'admin', tenant_id = 'default' "
+                    "WHERE id = ?",
+                    (row["id"],),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO api_keys "
+                    "(id, key_hash, label, role, tenant_id, active, source, created_at) "
+                    "VALUES (?, ?, ?, 'admin', 'default', 1, 'env', ?)",
+                    (f"key-{uuid.uuid4().hex[:12]}", key_hash, "environment", now),
+                )
+
+    def create_api_key(
+        self, token: str, label: str, role: str, tenant_id: str
+    ) -> Dict[str, Any]:
+        key_id = f"key-{uuid.uuid4().hex[:12]}"
+        now = _utc_now()
+        with self._write() as conn:
+            conn.execute(
+                "INSERT INTO api_keys "
+                "(id, key_hash, label, role, tenant_id, active, source, created_at) "
+                "VALUES (?, ?, ?, ?, ?, 1, 'api', ?)",
+                (
+                    key_id,
+                    self.hash_api_key(token),
+                    label,
+                    role,
+                    tenant_id,
+                    now,
+                ),
+            )
+        return {
+            "id": key_id,
+            "label": label,
+            "role": role,
+            "tenant_id": tenant_id,
+            "active": True,
+            "source": "api",
+            "created_at": now,
+        }
+
+    def authenticate_api_key(self, token: str) -> Optional[Dict[str, Any]]:
+        if not token:
+            return None
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT id, label, role, tenant_id FROM api_keys "
+                "WHERE key_hash = ? AND active = 1",
+                (self.hash_api_key(token),),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_api_keys(self) -> List[Dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT id, label, role, tenant_id, active, source, created_at, last_used_at "
+                "FROM api_keys ORDER BY created_at DESC"
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["active"] = bool(item["active"])
+            result.append(item)
+        return result
+
+    def revoke_api_key(self, key_id: str) -> bool:
+        with self._write() as conn:
+            cursor = conn.execute(
+                "UPDATE api_keys SET active = 0 WHERE id = ? AND active = 1",
+                (key_id,),
+            )
+            return cursor.rowcount > 0
+
+    def consume_rate_limit(
+        self, key: str, limit: int, window_seconds: float = 60.0
+    ) -> Tuple[bool, int]:
+        """Sliding-window limiter shared by every process using this database."""
+        now = time.time()
+        cutoff = now - window_seconds
+        with self._write() as conn:
+            conn.execute(
+                "DELETE FROM rate_limit_hits WHERE key = ? AND ts < ?", (key, cutoff)
+            )
+            row = conn.execute(
+                "SELECT COUNT(*) AS c, MIN(ts) AS oldest FROM rate_limit_hits WHERE key = ?",
+                (key,),
+            ).fetchone()
+            count = int(row["c"] or 0)
+            if count >= limit:
+                oldest = float(row["oldest"] or now)
+                retry_after = max(1, int(window_seconds - (now - oldest)) + 1)
+                return False, retry_after
+            conn.execute(
+                "INSERT INTO rate_limit_hits (key, ts) VALUES (?, ?)", (key, now)
+            )
+            self._rate_limit_calls += 1
+            if self._rate_limit_calls % 500 == 0:
+                conn.execute("DELETE FROM rate_limit_hits WHERE ts < ?", (cutoff,))
+            return True, 0
+
+    def publish_event(self, payload: Dict[str, Any], tenant_id: str = "default") -> int:
+        encoded = json.dumps(payload, ensure_ascii=False)
+        with self._write() as conn:
+            cursor = conn.execute(
+                "INSERT INTO events (tenant_id, created_at, payload_json) VALUES (?, ?, ?)",
+                (tenant_id, _utc_now(), encoded),
+            )
+            event_id = int(cursor.lastrowid)
+            conn.execute(
+                "DELETE FROM events WHERE tenant_id = ? AND id NOT IN "
+                "(SELECT id FROM events WHERE tenant_id = ? ORDER BY id DESC LIMIT 2000)",
+                (tenant_id, tenant_id),
+            )
+            return event_id
+
+    def latest_event_id(self, tenant_id: str = "default") -> int:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(id), 0) AS event_id FROM events WHERE tenant_id = ?",
+                (tenant_id,),
+            ).fetchone()
+        return int(row["event_id"] or 0)
+
+    def fetch_events(
+        self, tenant_id: str = "default", after_id: int = 0, limit: int = 100
+    ) -> List[Dict[str, Any]]:
+        limit = max(1, min(int(limit), 500))
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT id, payload_json FROM events "
+                "WHERE tenant_id = ? AND id > ? ORDER BY id ASC LIMIT ?",
+                (tenant_id, int(after_id), limit),
+            ).fetchall()
+        events = []
+        for row in rows:
+            payload = _parse_json(row["payload_json"], {})
+            if isinstance(payload, dict):
+                events.append({"_event_id": int(row["id"]), **payload})
+        return events
+
+    # ------------------------------------------------------------------
+    # Assets
+    # ------------------------------------------------------------------
+    def upsert_asset(self, asset: Dict[str, Any]) -> Dict[str, Any]:
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO assets (
+                    id, domain, organization_name, industry, criticality, created_at,
+                    monitored_keywords, total_threats_detected, average_risk_score, data_origin
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(domain) DO UPDATE SET
+                    organization_name = excluded.organization_name,
+                    industry = excluded.industry,
+                    criticality = excluded.criticality,
+                    monitored_keywords = excluded.monitored_keywords,
+                    data_origin = excluded.data_origin
+                """,
+                (
+                    asset["id"],
+                    asset["domain"].lower(),
+                    asset["organization_name"],
+                    asset.get("industry", "Commercial Enterprise"),
+                    asset.get("criticality", "HIGH"),
+                    asset.get("created_at", _utc_now()),
+                    json.dumps(asset.get("monitored_keywords", [])),
+                    int(asset.get("total_threats_detected", 0)),
+                    float(asset.get("average_risk_score", 0.0)),
+                    asset.get("data_origin", "LIVE"),
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM assets WHERE domain = ?", (asset["domain"].lower(),)
+            ).fetchone()
+        return self._asset_row(row) if row else {}
+
+    def recompute_asset_stats(self, domain: str) -> None:
+        with self._write() as conn:
+            conn.execute(
+                """
+                UPDATE assets SET
+                    total_threats_detected = (
+                        SELECT COUNT(*) FROM threats WHERE LOWER(target_domain) = LOWER(?)
+                    ),
+                    average_risk_score = COALESCE((
+                        SELECT ROUND(AVG(risk_score), 1) FROM threats
+                        WHERE LOWER(target_domain) = LOWER(?)
+                    ), 0.0)
+                WHERE LOWER(domain) = LOWER(?)
+                """,
+                (domain, domain, domain),
+            )
+
+    def get_asset(self, domain: str) -> Optional[Dict[str, Any]]:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM assets WHERE LOWER(domain) = LOWER(?)", (domain,)
+            ).fetchone()
+        return self._asset_row(row) if row else None
+
+    def list_assets(self, limit: int = 200, offset: int = 0) -> List[Dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT * FROM assets ORDER BY average_risk_score DESC, domain LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+        return [self._asset_row(row) for row in rows]
+
+    def delete_asset(self, domain: str) -> bool:
+        with self._write() as conn:
+            cursor = conn.execute(
+                "DELETE FROM assets WHERE LOWER(domain) = LOWER(?)", (domain,)
+            )
+            return cursor.rowcount > 0
+
+    @staticmethod
+    def _asset_row(row: sqlite3.Row) -> Dict[str, Any]:
+        data = dict(row)
+        data["monitored_keywords"] = _parse_json(data.get("monitored_keywords"), [])
+        data["average_risk_score"] = round(float(data.get("average_risk_score") or 0), 1)
+        return data
+
+    # ------------------------------------------------------------------
+    # Threats
+    # ------------------------------------------------------------------
+    def insert_threats(self, threats: List[Dict[str, Any]]) -> int:
+        if not threats:
+            return 0
+        with self._write() as conn:
+            for threat in threats:
+                original = float(threat.get("original_risk_score", threat.get("risk_score", 0.0)))
+                conn.execute(
+                    """
+                    INSERT INTO threats (
+                        id, timestamp, target_domain, target_entity, source, source_channel,
+                        severity, risk_score, original_risk_score, title, summary,
+                        raw_payload_snippet, mitre_attack_technique, confidence,
+                        remediation_action, status, metadata_json, data_origin
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        timestamp = excluded.timestamp,
+                        target_domain = excluded.target_domain,
+                        target_entity = excluded.target_entity,
+                        source = excluded.source,
+                        source_channel = excluded.source_channel,
+                        severity = excluded.severity,
+                        original_risk_score = CASE
+                            WHEN threats.analyst_override IS NULL THEN excluded.original_risk_score
+                            ELSE threats.original_risk_score END,
+                        risk_score = CASE
+                            WHEN threats.analyst_override IS NULL THEN excluded.risk_score
+                            ELSE threats.risk_score END,
+                        title = excluded.title,
+                        summary = excluded.summary,
+                        raw_payload_snippet = excluded.raw_payload_snippet,
+                        mitre_attack_technique = excluded.mitre_attack_technique,
+                        confidence = excluded.confidence,
+                        remediation_action = excluded.remediation_action,
+                        metadata_json = excluded.metadata_json,
+                        data_origin = excluded.data_origin
+                    """,
+                    (
+                        threat["id"],
+                        threat.get("timestamp", _utc_now()),
+                        threat["target_domain"],
+                        threat.get("target_entity", threat["target_domain"].split(".")[0].upper()),
+                        str(threat["source"]),
+                        threat.get("source_channel", "Unknown"),
+                        str(threat["severity"]),
+                        float(threat.get("risk_score", 0.0)),
+                        original,
+                        threat["title"],
+                        threat["summary"],
+                        threat.get("raw_payload_snippet", ""),
+                        threat.get("mitre_attack_technique", ""),
+                        float(threat.get("confidence", 0.5)),
+                        threat.get("remediation_action", ""),
+                        threat.get("status", "ACTIVE"),
+                        json.dumps(threat.get("metadata", {}), ensure_ascii=False),
+                        str(threat.get("data_origin", "SIMULATED")),
+                    ),
+                )
+        return len(threats)
+
+    def list_threats(
+        self,
+        *,
+        domain: Optional[str] = None,
+        severity: Optional[str] = None,
+        source: Optional[str] = None,
+        origin: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        where = ["1=1"]
+        params: List[Any] = []
+        if domain:
+            where.append("LOWER(target_domain) LIKE ?")
+            params.append(f"%{domain.lower()}%")
+        if severity and severity.upper() != "ALL":
+            where.append("UPPER(severity) = ?")
+            params.append(severity.upper())
+        if source and source.upper() != "ALL":
+            where.append("LOWER(source) LIKE ?")
+            params.append(f"%{source.lower()}%")
+        if origin and origin.upper() != "ALL":
+            where.append("UPPER(data_origin) = ?")
+            params.append(origin.upper())
+        if status and status.upper() != "ALL":
+            where.append("UPPER(status) = ?")
+            params.append(status.upper())
+        clause = " AND ".join(where)
+        with self._read() as conn:
+            total = conn.execute(f"SELECT COUNT(*) AS c FROM threats WHERE {clause}", params).fetchone()["c"]
+            rows = conn.execute(
+                f"SELECT * FROM threats WHERE {clause} ORDER BY timestamp DESC, id LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+        return [self._threat_row(row) for row in rows], int(total)
+
+    def get_threat(self, threat_id: str) -> Optional[Dict[str, Any]]:
+        with self._read() as conn:
+            row = conn.execute("SELECT * FROM threats WHERE id = ?", (threat_id,)).fetchone()
+        return self._threat_row(row) if row else None
+
+    @staticmethod
+    def _threat_row(row: sqlite3.Row) -> Dict[str, Any]:
+        data = dict(row)
+        data["metadata"] = _parse_json(data.get("metadata_json"), {})
+        data["analyst_override_by"] = data.get("analyst_id")
+        data["override_reason"] = data.get("analyst_override_reason")
+        data["risk_score"] = round(float(data.get("risk_score") or 0), 1)
+        data["original_risk_score"] = round(float(data.get("original_risk_score") or 0), 1)
+        return data
+
+    def apply_analyst_override(
+        self, threat_id: str, new_score: float, analyst_id: str, reason: str
+    ) -> Optional[Dict[str, Any]]:
+        with self._write() as conn:
+            existing = conn.execute(
+                "SELECT * FROM threats WHERE id = ?", (threat_id,)
+            ).fetchone()
+            if not existing:
+                return None
+            conn.execute(
+                """
+                UPDATE threats SET risk_score = ?, analyst_override = ?,
+                    analyst_override_reason = ?, analyst_id = ?
+                WHERE id = ?
+                """,
+                (new_score, new_score, reason, analyst_id, threat_id),
+            )
+            row = conn.execute("SELECT * FROM threats WHERE id = ?", (threat_id,)).fetchone()
+        self.add_audit_log(
+            event_type="ANALYST_OVERRIDE",
+            target_id=threat_id,
+            action_details=(
+                f"Risk score changed from {existing['risk_score']} to {new_score}. "
+                f"Reason: {reason}"
+            ),
+            analyst_id=analyst_id,
+        )
+        return self._threat_row(row) if row else None
+
+    def remediate_threat(
+        self, threat_id: str, action_details: Optional[str] = None
+    ) -> bool:
+        with self._write() as conn:
+            cursor = conn.execute(
+                "UPDATE threats SET status = 'REMEDIATED_AUTOMATICALLY' WHERE id = ?",
+                (threat_id,),
+            )
+            changed = cursor.rowcount > 0
+        if changed:
+            self.add_audit_log(
+                event_type="SOAR_REMEDIATION_RECORDED",
+                target_id=threat_id,
+                action_details=(
+                    action_details
+                    or "Remediation recorded. No external system was called."
+                ),
+                analyst_id="SOAR_ENGINE",
+            )
+        return changed
+
+    # ------------------------------------------------------------------
+    # Stealer credentials
+    # ------------------------------------------------------------------
+    def insert_stealers(self, records: List[Dict[str, Any]]) -> int:
+        if not records:
+            return 0
+        with self._write() as conn:
+            for record in records:
+                conn.execute(
+                    """
+                    INSERT INTO stealers (
+                        id, timestamp, target_domain, username, password_masked,
+                        compromised_service_url, stealer_malware_family, infected_machine_os,
+                        infected_machine_ip, infected_machine_country, antivirus_installed,
+                        cookies_count, autofill_count, has_active_session, remediation_status,
+                        data_origin
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        timestamp = excluded.timestamp,
+                        username = excluded.username,
+                        compromised_service_url = excluded.compromised_service_url,
+                        stealer_malware_family = excluded.stealer_malware_family,
+                        infected_machine_os = excluded.infected_machine_os,
+                        infected_machine_ip = excluded.infected_machine_ip,
+                        infected_machine_country = excluded.infected_machine_country,
+                        antivirus_installed = excluded.antivirus_installed,
+                        cookies_count = excluded.cookies_count,
+                        autofill_count = excluded.autofill_count,
+                        has_active_session = CASE
+                            WHEN stealers.remediation_status LIKE 'REVOKED%' THEN 0
+                            ELSE excluded.has_active_session END,
+                        data_origin = excluded.data_origin
+                    """,
+                    (
+                        record["id"],
+                        record.get("timestamp", _utc_now()),
+                        record["target_domain"],
+                        record["username"],
+                        record.get("password_masked", "********"),
+                        record.get("compromised_service_url", ""),
+                        record.get("stealer_malware_family", "Unknown"),
+                        record.get("infected_machine_os", "Unknown"),
+                        record.get("infected_machine_ip", ""),
+                        record.get("infected_machine_country", "Unknown"),
+                        record.get("antivirus_installed", "Unknown"),
+                        int(record.get("cookies_count", 0)),
+                        int(record.get("autofill_count", 0)),
+                        1 if record.get("has_active_session") else 0,
+                        record.get("remediation_status", "PENDING"),
+                        str(record.get("data_origin", "SIMULATED")),
+                    ),
+                )
+        return len(records)
+
+    def list_stealers(
+        self,
+        *,
+        domain: Optional[str] = None,
+        origin: Optional[str] = None,
+        active_only: bool = False,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        where = ["1=1"]
+        params: List[Any] = []
+        if domain:
+            where.append("LOWER(target_domain) LIKE ?")
+            params.append(f"%{domain.lower()}%")
+        if origin and origin.upper() != "ALL":
+            where.append("UPPER(data_origin) = ?")
+            params.append(origin.upper())
+        if active_only:
+            where.append("has_active_session = 1")
+        clause = " AND ".join(where)
+        with self._read() as conn:
+            total = conn.execute(f"SELECT COUNT(*) AS c FROM stealers WHERE {clause}", params).fetchone()["c"]
+            rows = conn.execute(
+                f"SELECT * FROM stealers WHERE {clause} ORDER BY timestamp DESC LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+        return [self._stealer_row(row) for row in rows], int(total)
+
+    @staticmethod
+    def _stealer_row(row: sqlite3.Row) -> Dict[str, Any]:
+        data = dict(row)
+        data["has_active_session"] = bool(data.get("has_active_session"))
+        return data
+
+    def revoke_stealer(self, stealer_id: str) -> bool:
+        with self._write() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE stealers SET has_active_session = 0,
+                    remediation_status = 'REVOKED_AND_QUARANTINED'
+                WHERE id = ?
+                """,
+                (stealer_id,),
+            )
+            changed = cursor.rowcount > 0
+        if changed:
+            self.add_audit_log(
+                event_type="STEALER_SESSION_REVOKED",
+                target_id=stealer_id,
+                action_details="Session marked revoked in the platform datastore.",
+                analyst_id="SOAR_CREDENTIAL_KILL",
+            )
+        return changed
+
+    # ------------------------------------------------------------------
+    # Initial Access Broker listings
+    # ------------------------------------------------------------------
+    def insert_iab_listings(self, listings: List[Dict[str, Any]]) -> int:
+        if not listings:
+            return 0
+        with self._write() as conn:
+            for listing in listings:
+                conn.execute(
+                    """
+                    INSERT INTO iab_listings (
+                        id, discovered_at, broker_handle, target_industry, target_country,
+                        target_domain_hint, revenue_range, access_type, privilege_level,
+                        asking_price_usd, asking_price_crypto, forum_origin, escrow_verified,
+                        mitre_kill_chain_stage, recommended_mitigation, data_origin
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        discovered_at = excluded.discovered_at,
+                        broker_handle = excluded.broker_handle,
+                        target_industry = excluded.target_industry,
+                        target_country = excluded.target_country,
+                        target_domain_hint = excluded.target_domain_hint,
+                        revenue_range = excluded.revenue_range,
+                        access_type = excluded.access_type,
+                        privilege_level = excluded.privilege_level,
+                        asking_price_usd = excluded.asking_price_usd,
+                        asking_price_crypto = excluded.asking_price_crypto,
+                        forum_origin = excluded.forum_origin,
+                        escrow_verified = excluded.escrow_verified,
+                        mitre_kill_chain_stage = excluded.mitre_kill_chain_stage,
+                        recommended_mitigation = excluded.recommended_mitigation,
+                        data_origin = excluded.data_origin
+                    """,
+                    (
+                        listing["id"],
+                        listing.get("discovered_at", _utc_now()),
+                        listing["broker_handle"],
+                        listing.get("target_industry", "Unknown"),
+                        listing.get("target_country", "Unknown"),
+                        listing["target_domain_hint"],
+                        listing.get("revenue_range", ""),
+                        listing["access_type"],
+                        listing["privilege_level"],
+                        int(listing.get("asking_price_usd", 0)),
+                        listing.get("asking_price_crypto", ""),
+                        listing["forum_origin"],
+                        1 if listing.get("escrow_verified") else 0,
+                        listing.get("mitre_kill_chain_stage", "Initial Access (TA0001)"),
+                        listing.get("recommended_mitigation", ""),
+                        str(listing.get("data_origin", "SIMULATED")),
+                    ),
+                )
+        return len(listings)
+
+    def list_iab_listings(
+        self,
+        *,
+        domain: Optional[str] = None,
+        origin: Optional[str] = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        where = ["1=1"]
+        params: List[Any] = []
+        if domain:
+            where.append("LOWER(target_domain_hint) LIKE ?")
+            params.append(f"%{domain.lower()}%")
+        if origin and origin.upper() != "ALL":
+            where.append("UPPER(data_origin) = ?")
+            params.append(origin.upper())
+        clause = " AND ".join(where)
+        with self._read() as conn:
+            total = conn.execute(f"SELECT COUNT(*) AS c FROM iab_listings WHERE {clause}", params).fetchone()["c"]
+            rows = conn.execute(
+                f"SELECT * FROM iab_listings WHERE {clause} ORDER BY discovered_at DESC LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+        return [self._iab_row(row) for row in rows], int(total)
+
+    @staticmethod
+    def _iab_row(row: sqlite3.Row) -> Dict[str, Any]:
+        data = dict(row)
+        data["escrow_verified"] = bool(data.get("escrow_verified"))
+        return data
+
+    # ------------------------------------------------------------------
+    # Audit log (hash chain)
+    # ------------------------------------------------------------------
+    def add_audit_log(
+        self,
+        event_type: str,
+        target_id: str,
+        action_details: str,
+        analyst_id: str = "SOC_ANALYST",
+    ) -> Dict[str, Any]:
+        timestamp = _utc_now()
+        with self._audit_lock:
+            with self._write() as conn:
+                previous = conn.execute(
+                    "SELECT entry_hash FROM audit_logs ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+                prev_hash = previous["entry_hash"] if previous and previous["entry_hash"] else "GENESIS"
+                material = "|".join(
+                    [timestamp, event_type, target_id, analyst_id, action_details, prev_hash]
+                )
+                entry_hash = hashlib.sha256(material.encode("utf-8")).hexdigest()
+                cursor = conn.execute(
+                    """
+                    INSERT INTO audit_logs (
+                        timestamp, event_type, target_id, action_details, analyst_id,
+                        prev_hash, entry_hash
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (timestamp, event_type, target_id, action_details, analyst_id, prev_hash, entry_hash),
+                )
+                entry_id = cursor.lastrowid
+        record = {
+            "id": entry_id,
+            "timestamp": timestamp,
+            "event_type": event_type,
+            "target_id": target_id,
+            "action_details": action_details,
+            "analyst_id": analyst_id,
+            "prev_hash": prev_hash,
+            "entry_hash": entry_hash,
+        }
+        self._append_audit_file(record)
+        return record
+
+    def _append_audit_file(self, record: Dict[str, Any]) -> None:
+        try:
+            with open(self.audit_log_path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except OSError as exc:  # pragma: no cover - log file is best effort
+            logger.warning("Could not append audit log file: %s", exc)
+
+    def list_audit(self, limit: int = 100, offset: int = 0) -> Tuple[List[Dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 500))
+        offset = max(0, int(offset))
+        with self._read() as conn:
+            total = conn.execute("SELECT COUNT(*) AS c FROM audit_logs").fetchone()["c"]
+            rows = conn.execute(
+                "SELECT * FROM audit_logs ORDER BY id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows], int(total)
+
+    def verify_audit_chain(self) -> Dict[str, Any]:
+        with self._read() as conn:
+            rows = conn.execute("SELECT * FROM audit_logs ORDER BY id ASC").fetchall()
+        previous = "GENESIS"
+        legacy = 0
+        for row in rows:
+            if not row["entry_hash"]:
+                legacy += 1
+                previous = "GENESIS"
+                continue
+            material = "|".join([
+                row["timestamp"],
+                row["event_type"],
+                row["target_id"],
+                row["analyst_id"],
+                row["action_details"],
+                row["prev_hash"] or "",
+            ])
+            expected = hashlib.sha256(material.encode("utf-8")).hexdigest()
+            if row["prev_hash"] != previous or row["entry_hash"] != expected:
+                return {
+                    "valid": False,
+                    "entries": len(rows),
+                    "broken_at": row["id"],
+                    "legacy_entries": legacy,
+                }
+            previous = row["entry_hash"]
+        return {"valid": True, "entries": len(rows), "broken_at": None, "legacy_entries": legacy}
+
+    def audit_chain_head(self) -> Dict[str, Any]:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT id, timestamp, entry_hash FROM audit_logs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            count = int(
+                conn.execute("SELECT COUNT(*) AS c FROM audit_logs").fetchone()["c"]
+            )
+        return {
+            "head": row["entry_hash"] if row and row["entry_hash"] else "GENESIS",
+            "entry_count": count,
+            "last_entry_id": int(row["id"]) if row else 0,
+            "last_timestamp": row["timestamp"] if row else None,
+        }
+
+    def record_audit_anchor(
+        self,
+        audit_head: str,
+        entry_count: int,
+        remote_status: Optional[int] = None,
+        remote_ip: str = "",
+        receipt: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        anchor_id = f"anchor-{uuid.uuid4().hex[:16]}"
+        anchored_at = _utc_now()
+        receipt_json = json.dumps(receipt or {}, ensure_ascii=False)
+        with self._write() as conn:
+            conn.execute(
+                "INSERT INTO audit_anchors "
+                "(id, anchored_at, audit_head, entry_count, remote_status, remote_ip, receipt_json) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    anchor_id,
+                    anchored_at,
+                    audit_head,
+                    int(entry_count),
+                    remote_status,
+                    remote_ip,
+                    receipt_json,
+                ),
+            )
+        return {
+            "id": anchor_id,
+            "anchored_at": anchored_at,
+            "audit_head": audit_head,
+            "entry_count": int(entry_count),
+            "remote_status": remote_status,
+            "remote_ip": remote_ip,
+            "receipt": receipt or {},
+        }
+
+    def list_audit_anchors(
+        self, limit: int = 50, offset: int = 0
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        with self._read() as conn:
+            total = int(
+                conn.execute("SELECT COUNT(*) AS c FROM audit_anchors").fetchone()["c"]
+            )
+            rows = conn.execute(
+                "SELECT * FROM audit_anchors ORDER BY anchored_at DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["receipt"] = _parse_json(item.pop("receipt_json", "{}"), {})
+            result.append(item)
+        return result, total
+
+    # ------------------------------------------------------------------
+    # Dead letter queue
+    # ------------------------------------------------------------------
+    def push_to_dlq(self, task_name: str, payload: Dict[str, Any], failure_reason: str) -> str:
+        task_id = f"dlq-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{time.time_ns() % 1_000_000}"
+        now = _utc_now()
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO dlq_tasks (
+                    id, task_name, payload_json, failure_reason, retry_count,
+                    created_at, updated_at, status
+                ) VALUES (?, ?, ?, ?, 0, ?, ?, 'DEAD_LETTER')
+                """,
+                (task_id, task_name, json.dumps(payload, ensure_ascii=False), failure_reason, now, now),
+            )
+        return task_id
+
+    def list_dlq(self, limit: int = 100, offset: int = 0) -> Tuple[List[Dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        with self._read() as conn:
+            total = conn.execute("SELECT COUNT(*) AS c FROM dlq_tasks").fetchone()["c"]
+            rows = conn.execute(
+                "SELECT * FROM dlq_tasks ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+        results = []
+        for row in rows:
+            data = dict(row)
+            data["payload"] = _parse_json(data.get("payload_json"), {})
+            results.append(data)
+        return results, int(total)
+
+    def get_dlq(self, task_id: str) -> Optional[Dict[str, Any]]:
+        with self._read() as conn:
+            row = conn.execute("SELECT * FROM dlq_tasks WHERE id = ?", (task_id,)).fetchone()
+        if not row:
+            return None
+        data = dict(row)
+        data["payload"] = _parse_json(data.get("payload_json"), {})
+        return data
+
+    def update_dlq(self, task_id: str, status: str, failure_reason: Optional[str] = None) -> bool:
+        with self._write() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE dlq_tasks SET status = ?, retry_count = retry_count + 1,
+                    updated_at = ?, failure_reason = COALESCE(?, failure_reason)
+                WHERE id = ?
+                """,
+                (status, _utc_now(), failure_reason, task_id),
+            )
+            return cursor.rowcount > 0
+
+    # ------------------------------------------------------------------
+    # Dashboard metrics
+    # ------------------------------------------------------------------
+    def stats(self) -> Dict[str, Any]:
+        with self._read() as conn:
+            def scalar(sql: str, params: Tuple[Any, ...] = ()) -> Any:
+                row = conn.execute(sql, params).fetchone()
+                return row[0] if row else 0
+
+            total_threats = scalar("SELECT COUNT(*) FROM threats")
+            live_findings = scalar("SELECT COUNT(*) FROM threats WHERE data_origin = 'LIVE'")
+            simulated = scalar("SELECT COUNT(*) FROM threats WHERE data_origin = 'SIMULATED'")
+            critical_open = scalar(
+                "SELECT COUNT(*) FROM threats WHERE severity = 'CRITICAL' AND status NOT LIKE 'REMEDIATED%'"
+            )
+            high_open = scalar(
+                "SELECT COUNT(*) FROM threats WHERE severity = 'HIGH' AND status NOT LIKE 'REMEDIATED%'"
+            )
+            neutralized = scalar("SELECT COUNT(*) FROM threats WHERE status LIKE 'REMEDIATED%'")
+            assets = scalar("SELECT COUNT(*) FROM assets")
+            stealers = scalar("SELECT COUNT(*) FROM stealers")
+            active_sessions = scalar("SELECT COUNT(*) FROM stealers WHERE has_active_session = 1")
+            iab = scalar("SELECT COUNT(*) FROM iab_listings")
+            dlq = scalar("SELECT COUNT(*) FROM dlq_tasks WHERE status = 'DEAD_LETTER'")
+            avg_risk = scalar("SELECT ROUND(AVG(risk_score), 1) FROM threats") or 0.0
+            max_risk = scalar("SELECT ROUND(MAX(risk_score), 1) FROM threats") or 0.0
+            audit_entries = scalar("SELECT COUNT(*) FROM audit_logs")
+
+        return {
+            "platform_summary": {
+                "active_assets_count": int(assets),
+                "unresolved_critical_alerts": int(critical_open),
+                "high_alerts": int(high_open),
+                "total_stealer_identities": int(stealers),
+                "active_iab_corporate_bids": int(iab),
+                "total_threats": int(total_threats),
+                "neutralized": int(neutralized),
+            },
+            "shock_metrics": {
+                "stealer_credentials_tracked": int(stealers),
+                "active_sessions": int(active_sessions),
+                "iab_listings": int(iab),
+                "monitored_assets": int(assets),
+                "average_risk_score": float(avg_risk),
+                "max_risk_score": float(max_risk),
+                "audit_entries": int(audit_entries),
+                "dlq_pending": int(dlq),
+            },
+            "data_quality": {
+                "live_findings": int(live_findings),
+                "simulated_findings": int(simulated),
+                "total_findings": int(total_threats),
+                "simulated_share": round((simulated / total_threats) * 100, 1) if total_threats else 0.0,
+            },
+        }

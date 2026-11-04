@@ -1,0 +1,158 @@
+# Changelog
+
+All notable changes to BreachSignal are documented here.
+
+## [0.0.1] — 2026-11-02
+
+### Security and authorization
+
+- Added multiple API keys stored as SHA-256 hashes, with plaintext returned only
+  at creation time.
+- Added `admin`, `analyst` and `viewer` roles with route-level enforcement.
+- Added database-per-tenant isolation through `backend/tenancy.py`; the tenant
+  is resolved from the authenticated key, never from request input.
+- Added `/api/me`, `/api/admin/keys`, `/api/admin/tenants` and key revocation.
+- Moved rate limiting to a SQLite-backed counter shared by processes on one
+  node, with a per-process fallback.
+- Added a bounded body drain before `413` responses to avoid TCP resets from
+  ordinary clients.
+
+### Audit and remediation
+
+- Added optional external audit anchoring with HMAC-SHA256 signing, receipt
+  storage in `audit_anchors`, and DLQ fallback.
+- Added a generic SOAR remediation webhook with `action`, `target_url` and
+  `dry_run`; delivery is SSRF/allowlist controlled, optionally signed, and the
+  finding is marked remediated only after success.
+- Kept record-only remediation as the default and retained explicit
+  `external_action_executed` reporting.
+- Added audit entries for remediation success/failure and key lifecycle events.
+
+### Events and TAXII
+
+- Replaced the in-process SSE bus with a tenant-scoped SQLite event log shared
+  across same-node processes and restarts.
+- Expanded TAXII under `/taxii2/api1/`: discovery, API root, collection
+  metadata, objects, single object, versions, manifest, pagination and match
+  filters. Legacy aliases remain.
+
+### Frontend and tests
+
+- Added an identity/role/tenant badge populated from `/api/me`.
+- Added a Playwright/Chromium smoke test for login, identity, SSE and asset
+  creation, plus a CI job.
+- Expanded the standard-library suite to 51 tests covering RBAC, tenant
+  isolation, audit anchors, remediation webhook and TAXII filters.
+- Added `e2e/node_modules` and test artefacts to `.gitignore`/`.dockerignore`.
+
+### Documentation
+
+- Updated README, SECURITY, ARCHITECTURE, API, OPERATIONS, REMEDIATION_MAP and
+  `.env.example` for RBAC, tenants, shared rate limits/SSE, audit anchoring,
+  remediation webhook, TAXII paths and browser tests.
+- Added `docs/SCALE_AND_TRUST.md` to document HA, WORM, real-feed and
+  vendor-remediation decisions as external infrastructure rather than
+  implemented features.
+
+### Known limitations
+
+- API-key RBAC only; no OIDC/SAML/MFA inside the application.
+- SQLite remains single-node; no automatic failover.
+- Audit anchoring is external notarisation, not WORM storage.
+- No Tor/Telegram/stealer-market/IAB crawling.
+- The generic webhook is not an EDR/IAM connector.
+- The Docker image is built in CI but has not been run locally in this
+  environment.
+- The Playwright suite covers Chromium only.
+
+## [3.0.0] — 2026-11-01
+
+### Security
+
+- Removed the hard-coded API key from the frontend and replaced it with a
+  `sessionStorage` key prompt.
+- Authentication now accepts only `X-API-Key` or `Authorization: Bearer`;
+  query-string keys are ignored.
+- Added constant-time API-key and webhook-signature comparison.
+- Added explicit CORS origins; wildcard origins are rejected with API-key auth.
+- Added strict CSP, anti-framing, `nosniff`, referrer, permissions, COOP/CORP,
+  and production HSTS headers.
+- Added SSRF protection with public-IP validation, IP pinning, TLS SNI
+  preservation, redirect revalidation, and scheme restrictions.
+- Added request body limits and per-IP rate limiting with `Retry-After`.
+- Added webhook HTTPS enforcement, host allowlist, no-redirect delivery, and
+  HMAC-SHA256 verification.
+- The webhook receiver now rejects non-object JSON payloads with `400` instead
+  of failing with a server error.
+- Hardened the Docker image: non-root UID/GID `10001`, read-only root
+  filesystem, `cap_drop: ALL`, `no-new-privileges`, localhost-only port binding.
+
+### Data integrity
+
+- Replaced ad-hoc SQLite access with WAL, `BEGIN IMMEDIATE`, busy timeout,
+  retries, and additive migrations.
+- Added stable asset IDs, unique domain constraints, and upserts that preserve
+  analyst overrides.
+- Added a JSONL SHA-256 audit hash chain and `/api/audit/verify`.
+- Added pagination to threats, stealers, IAB, assets, DLQ, and audit lists.
+- Added a dead-letter queue for failed webhook deliveries.
+- Added `/api/health/ready` for SQLite readiness and a `/health` alias for
+  load balancers and preview proxies.
+- Re-scanning an existing asset now preserves its criticality unless the caller
+  explicitly sends a new value.
+
+### Honesty and collectors
+
+- Reclassified demo collectors as `SIMULATED`; every title is prefixed
+  `[DEMO]`; simulated rows are disabled automatically in production.
+- Removed the Celery/Redis/Elasticsearch/Tor/Telegram stack from the default
+  deployment and configuration.
+- Removed unused legacy collectors and dependencies.
+- Added live Surface OSINT (DNS/TLS/HTTP), Certificate Transparency (crt.sh),
+  and optional GitHub code search.
+- Added manual stealer-log ingestion with password masking and deduplication.
+- Replaced real-company seed data with fictional `.example` / `.test` assets.
+- Added a demo target allowlist and HTTP 403 before outbound requests.
+- Removed pre-baked risk scores; all scores come from the risk engine.
+- Added deterministic STIX 2.1 UUIDv5 exports and a read-only TAXII subset.
+
+### Frontend
+
+- Rewrote `index.html`, `app.js`, and the new component styles.
+- Removed inline `onclick` handlers and unsafe `innerHTML` injection.
+- Added escaped rendering, event delegation, API-key modal, 401 handling, SSE
+  status, scan layer reporting, pagination, STIX/webhook/asset actions, and
+  honest demo/data-quality labels.
+- Added responsive sidebar, accessible labels, focus handling, and
+  `prefers-reduced-motion` support.
+- Removed real-company names and hard-coded keys.
+
+### Operations and documentation
+
+- Replaced the requirements with only `fastapi`, `uvicorn`, and `pydantic`.
+- Added `.env.example`, `.gitignore`, `.dockerignore`, `pyproject.toml`, CI, and
+  a hardened Docker Compose file.
+- Added README, SECURITY, ARCHITECTURE, API, OPERATIONS, REMEDIATION_MAP,
+  CHANGELOG, and MIT LICENSE.
+- Archived the legacy database and plain-text audit log under `legacy/`.
+
+### Tests
+
+- Added 41 standard-library `unittest` tests with an in-process uvicorn server.
+- Tests cover auth, headers, CORS, demo policy, scans, asset-criticality
+  preservation, overrides, audit tampering, STIX, TAXII, NLP, risk scoring,
+  stealer masking, rate limits, body limits, webhook HMAC/JSON validation/DLQ,
+  config guards, frontend hygiene, and seed policy.
+- No test contacts a real organisation; scans use reserved domains and disable
+  live network collectors.
+
+### Known limitations
+
+- Single API key, no RBAC or tenant isolation.
+- In-memory rate limiter and SSE bus per process.
+- SQLite single-node; no HA.
+- Local audit chain without external WORM anchoring.
+- No real Tor, Telegram, stealer-market, or IAB crawling.
+- Remediation endpoints record state only; no EDR/IAM/SOAR enforcement.
+- TAXII is a read-only subset, not full conformance.
+- No automated browser E2E test.

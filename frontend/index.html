@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BreachSignal | منصة استخبارات التهديدات السيبرانية</title>
+  <meta name="description" content="BreachSignal: منصة CTI تجريبية للرصد الاستباقي للتهديدات، مع فصل واضح بين البيانات الحية والبيانات المحاكاة.">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+
+  <div class="cyber-app-layout">
+
+    <aside class="cyber-sidebar" id="main-sidebar" aria-label="القائمة الجانبية">
+      <div class="sidebar-brand-box">
+        <div class="logo-badge" id="badge-logo">
+          <span class="radar-pulse-ring"></span>
+          <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div class="brand-titles">
+          <h1 class="brand-name">BREACH<span>SIGNAL</span></h1>
+          <p class="brand-tagline">استخبارات تهديدات قابلة للتدقيق</p>
+        </div>
+      </div>
+
+      <div class="sidebar-nav-container">
+        <div class="nav-group-header">عمليات الرصد والإنذار</div>
+        <nav class="sidebar-nav-list" aria-label="الرصد">
+          <button class="nav-item-btn active" id="tab-btn-radar" data-target="tab-radar" data-title="رادار التهديدات">
+            <span class="nav-icon" aria-hidden="true">📡</span>
+            <span class="nav-text">رادار التهديدات</span>
+            <span class="nav-badge pulse-dot" title="بث حي"></span>
+          </button>
+          <button class="nav-item-btn" id="tab-btn-scanner" data-target="tab-scanner" data-title="فاحص النطاقات">
+            <span class="nav-icon" aria-hidden="true">⚡</span>
+            <span class="nav-text">فاحص النطاقات (7 طبقات)</span>
+          </button>
+          <button class="nav-item-btn" id="tab-btn-alerts" data-target="tab-alerts" data-title="إدارة الإنذارات">
+            <span class="nav-icon" aria-hidden="true">🚨</span>
+            <span class="nav-text">إدارة الإنذارات</span>
+            <span class="nav-badge badge-crit" id="alert-counter-badge">0</span>
+          </button>
+        </nav>
+
+        <div class="nav-group-header">التحقيقات</div>
+        <nav class="sidebar-nav-list" aria-label="التحقيقات">
+          <button class="nav-item-btn" id="tab-btn-stealers" data-target="tab-stealers" data-title="خزنة Stealer Logs">
+            <span class="nav-icon" aria-hidden="true">🔑</span>
+            <span class="nav-text">خزنة Stealer Logs</span>
+          </button>
+          <button class="nav-item-btn" id="tab-btn-iab" data-target="tab-iab" data-title="سماسرة الوصول (IAB)">
+            <span class="nav-icon" aria-hidden="true">💼</span>
+            <span class="nav-text">سماسرة الدخول (IAB)</span>
+          </button>
+        </nav>
+
+        <div class="nav-group-header">الأصول والحوكمة</div>
+        <nav class="sidebar-nav-list" aria-label="الحوكمة">
+          <button class="nav-item-btn" id="tab-btn-assets" data-target="tab-assets" data-title="إدارة الأصول">
+            <span class="nav-icon" aria-hidden="true">🏢</span>
+            <span class="nav-text">إدارة الأصول</span>
+          </button>
+          <button class="nav-item-btn" id="tab-btn-integrations" data-target="tab-integrations" data-title="التكاملات">
+            <span class="nav-icon" aria-hidden="true">🔗</span>
+            <span class="nav-text">التكاملات وWebhooks</span>
+          </button>
+          <button class="nav-item-btn" id="tab-btn-reports" data-target="tab-reports" data-title="التقرير التنفيذي">
+            <span class="nav-icon" aria-hidden="true">📄</span>
+            <span class="nav-text">التقرير التنفيذي</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-status-card">
+          <div class="status-card-header">
+            <span class="status-dot pulsing-emerald"></span>
+            <span class="status-title-text" id="system-status-text">النظام يعمل</span>
+          </div>
+          <div class="status-card-details">
+            <div class="status-metric-row">
+              <span class="sm-label">وضع البيانات:</span>
+              <span class="sm-val text-cyan" id="data-mode-label">—</span>
+            </div>
+            <div class="status-metric-row">
+              <span class="sm-label">Tor / Telegram:</span>
+              <span class="sm-val text-emerald">محاكاة فقط</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="cyber-main-wrapper">
+      <header class="cyber-header" id="header-main">
+        <div class="header-breadcrumbs">
+          <button class="sidebar-toggle-btn" id="btn-sidebar-toggle" title="تبديل القائمة الجانبية" aria-label="تبديل القائمة الجانبية">☰</button>
+          <span class="crumb-root">غرفة العمليات</span>
+          <span class="crumb-separator">/</span>
+          <span class="crumb-current" id="header-active-tab-title">رادار التهديدات</span>
+        </div>
+
+        <div class="header-status-panel" id="header-status-panel">
+          <div class="status-indicator-box">
+            <span class="status-dot pulsing-emerald"></span>
+            <div class="status-meta">
+              <span class="status-label">مصدر البث</span>
+              <span class="status-val text-cyan" id="active-nodes-val">غير متصل</span>
+            </div>
+          </div>
+          <div class="status-indicator-box">
+            <span class="status-dot pulsing-blue"></span>
+            <div class="status-meta">
+              <span class="status-label">التوقيت الموحد</span>
+              <span class="status-val text-mono" id="cyber-utc-clock">00:00:00 UTC</span>
+            </div>
+          </div>
+          <div class="status-indicator-box" id="identity-box" hidden>
+            <span class="status-dot pulsing-blue"></span>
+            <div class="status-meta">
+              <span class="status-label">الهوية والدور</span>
+              <span class="status-val text-mono" id="identity-val">—</span>
+            </div>
+          </div>
+          <button class="btn-xs btn-outline" id="btn-open-key" data-action="open-key" aria-label="إدخال مفتاح API">🔐 مفتاح API</button>
+          <button class="sound-toggle-btn" id="btn-audio-toggle" title="تفعيل/تعطيل المؤثرات الصوتية" aria-label="تبديل الصوت">
+            <span id="audio-icon" aria-hidden="true">🔊</span>
+            <span id="audio-label">الصوت</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="demo-mode-banner" id="demo-mode-banner" hidden role="status">
+        <strong>وضع العرض التجريبي:</strong>
+        النتائج الموسومة <code>SIMULATED</code> مُولَّدة صناعياً وليست دليلاً على اختراق.
+        الفحص مقصور على نطاقات الاختبار المحجوزة مثل <code>example.com</code>.
+      </div>
+
+      <section class="shock-telemetry-banner" id="shock-banner" aria-label="مؤشرات قاعدة البيانات">
+        <div class="shock-card glow-crimson">
+          <div class="shock-icon-wrap" aria-hidden="true">🔑</div>
+          <div class="shock-content">
+            <div class="shock-number" id="shock-stat-creds">0</div>
+            <div class="shock-title">بيانات اعتماد مسجلة في الخزنة</div>
+            <div class="shock-desc">من قاعدة البيانات المحلية؛ كلمات المرور لا تُخزَّن أبداً.</div>
+          </div>
+        </div>
+        <div class="shock-card glow-amber">
+          <div class="shock-icon-wrap" aria-hidden="true">🟢</div>
+          <div class="shock-content">
+            <div class="shock-number" id="shock-stat-sessions">0</div>
+            <div class="shock-title">جلسات نشطة مسجلة</div>
+            <div class="shock-desc">حسب حقل <code>has_active_session</code> في قاعدة البيانات.</div>
+          </div>
+        </div>
+        <div class="shock-card glow-cyan">
+          <div class="shock-icon-wrap" aria-hidden="true">💼</div>
+          <div class="shock-content">
+            <div class="shock-number" id="shock-stat-iab">0</div>
+            <div class="shock-title">إعلانات IAB محفوظة</div>
+            <div class="shock-desc">إعلانات محاكاة أو مُدخلة يدوياً؛ ليست زحفاً حياً للتور.</div>
+          </div>
+        </div>
+        <div class="shock-card glow-emerald">
+          <div class="shock-icon-wrap" aria-hidden="true">🏢</div>
+          <div class="shock-content">
+            <div class="shock-number" id="shock-stat-assets">0</div>
+            <div class="shock-title">أصول تحت المراقبة</div>
+            <div class="shock-desc">نطاقات مسجلة في قاعدة البيانات، وليست أرقاماً تسويقية.</div>
+          </div>
+        </div>
+      </section>
+
+      <main class="cyber-viewport-container" id="main-viewport-container">
+
+        <section class="tab-pane active" id="tab-radar">
+          <div class="radar-grid-layout">
+            <div class="radar-canvas-panel cyber-panel glow-border">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <span class="panel-tag">LIVE_STREAM</span>
+                  <h2>رادار التهديدات</h2>
+                </div>
+                <div class="radar-controls">
+                  <span class="badge badge-pulse" id="radar-mode-badge">غير متصل</span>
+                  <button class="btn-xs btn-outline" id="btn-recalibrate-radar" data-action="recalibrate">إعادة معايرة</button>
+                </div>
+              </div>
+              <div class="canvas-radar-wrapper" id="radar-wrapper">
+                <canvas id="threat-radar-canvas" width="620" height="480" aria-label="رادار بصري للتهديدات"></canvas>
+                <div class="radar-crosshair" aria-hidden="true"></div>
+                <div class="radar-status-overlay">
+                  <div class="overlay-item"><span class="node-dot tor"></span> Tor / Onion (محاكاة)</div>
+                  <div class="overlay-item"><span class="node-dot teleint"></span> Telegram (محاكاة)</div>
+                  <div class="overlay-item"><span class="node-dot iab"></span> IAB (محاكاة)</div>
+                  <div class="overlay-item"><span class="node-dot stealer"></span> Stealer Logs</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="telemetry-feed-panel cyber-panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <span class="panel-tag">EVENT_STREAM</span>
+                  <h3>سجل الأحداث اللحظي</h3>
+                </div>
+                <span class="badge badge-cyan" id="feed-status-badge">غير متصل</span>
+              </div>
+              <div class="terminal-logs-window" id="terminal-feed-logs" aria-live="polite"></div>
+              <div class="terminal-footer">
+                <div class="stats-mini-bar">
+                  <span>آلية التحديث: <strong class="text-cyan">SSE</strong></span>
+                  <span>مصدر السجل: <strong class="text-emerald">أحداث الخادم فقط</strong></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab-pane" id="tab-scanner">
+          <div class="scanner-hero-panel cyber-panel glow-cyan-border">
+            <div class="scanner-input-container">
+              <div class="scanner-text-block">
+                <span class="tag-cyber">SCAN_ENGINE</span>
+                <h2>فاحص النطاقات عبر الطبقات السبع</h2>
+                <p>
+                  في الوضع التجريبي، يقتصر الفحص على نطاقات الاختبار المحجوزة مثل
+                  <code>example.com</code>. الطبقات 1 و2 حية (DNS/TLS/HTTP وCertificate Transparency)،
+                  والطبقات 3–7 محاكاة وموسومة بوضوح. لا يتم الاتصال بمواقع حقيقية أثناء الاختبار.
+                </p>
+              </div>
+              <form class="scanner-form" id="domain-scan-form">
+                <div class="input-with-button">
+                  <label class="sr-only" for="scan-domain-input">النطاق المستهدف</label>
+                  <input type="text" id="scan-domain-input" placeholder="example.com" required value="example.com" autocomplete="off" spellcheck="false">
+                  <button type="submit" class="btn-cyber-primary" id="btn-start-scan">
+                    <span class="btn-spinner" id="scan-spinner" hidden></span>
+                    <span class="btn-label" id="scan-btn-label">🚀 بدء الفحص</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="seven-layers-pipeline" id="layers-pipeline" aria-label="مراحل الفحص">
+              <div class="pipeline-step" id="layer-step-1">
+                <div class="step-icon">1</div>
+                <div class="step-info"><span class="step-name">Surface OSINT</span><span class="step-sub">DNS · TLS · HTTP headers</span></div>
+                <div class="step-status status-waiting">في الانتظار</div>
+              </div>
+              <div class="pipeline-step" id="layer-step-2">
+                <div class="step-icon">2</div>
+                <div class="step-info"><span class="step-name">Certificate Transparency</span><span class="step-sub">crt.sh (حي)</span></div>
+                <div class="step-status status-waiting">في الانتظار</div>
+              </div>
+              <div class="pipeline-step" id="layer-step-3">
+                <div class="step-icon">3</div>
+                <div class="step-info"><span class="step-name">Code &amp; Paste</span><span class="step-sub">GitHub (اختياري) · محاكاة</span></div>
+                <div class="step-status status-waiting">في الانتظار</div>
+              </div>
+              <div class="pipeline-step" id="layer-step-4">
+                <div class="step-icon">4</div>
+                <div class="step-info"><span class="step-name">Stealer Telemetry</span><span class="step-sub">محاكاة / إدخال يدوي</span></div>
+                <div class="step-status status-waiting">في الانتظار</div>
+              </div>
+              <div class="pipeline-step" id="layer-step-5">
+                <div class="step-icon">5</div>
+                <div class="step-info"><span class="step-name">TELEINT</span><span class="step-sub">محاكاة</span></div>
+                <div class="step-status status-waiting">في الانتظار</div>
+              </div>
+              <div class="pipeline-step" id="layer-step-6">
+                <div class="step-icon">6</div>
+                <div class="step-info"><span class="step-name">Darknet</span><span class="step-sub">محاكاة — لا اتصال Tor</span></div>
+                <div class="step-status status-waiting">في الانتظار</div>
+              </div>
+              <div class="pipeline-step" id="layer-step-7">
+                <div class="step-icon">7</div>
+                <div class="step-info"><span class="step-name">IAB Tracking</span><span class="step-sub">محاكاة</span></div>
+                <div class="step-status status-waiting">في الانتظار</div>
+              </div>
+            </div>
+          </div>
+          <div class="scan-results-container" id="scan-results-container"></div>
+        </section>
+
+        <section class="tab-pane" id="tab-alerts">
+          <div class="alerts-manager-layout">
+            <div class="alerts-filter-bar cyber-panel">
+              <div class="filter-group">
+                <label for="filter-severity">الخطورة:</label>
+                <select id="filter-severity" class="cyber-select">
+                  <option value="ALL">الكل</option>
+                  <option value="CRITICAL">CRITICAL</option>
+                  <option value="HIGH">HIGH</option>
+                  <option value="MEDIUM">MEDIUM</option>
+                  <option value="LOW">LOW</option>
+                  <option value="INFO">INFO</option>
+                </select>
+              </div>
+              <div class="filter-group">
+                <label for="filter-source">المصدر:</label>
+                <select id="filter-source" class="cyber-select">
+                  <option value="ALL">الكل</option>
+                  <option value="Initial Access Broker">IAB</option>
+                  <option value="Stealer Log">Stealer Logs</option>
+                  <option value="Darknet Forum">Darknet</option>
+                  <option value="Code Repository">Code Repository</option>
+                  <option value="Certificate Transparency">Certificate Transparency</option>
+                  <option value="Surface OSINT">Surface OSINT</option>
+                </select>
+              </div>
+              <div class="filter-group">
+                <label for="filter-origin">أصل البيانات:</label>
+                <select id="filter-origin" class="cyber-select">
+                  <option value="ALL">الكل</option>
+                  <option value="LIVE">LIVE</option>
+                  <option value="SIMULATED">SIMULATED</option>
+                </select>
+              </div>
+              <div class="filter-group flex-grow">
+                <label class="sr-only" for="search-alerts">بحث</label>
+                <input type="text" id="search-alerts" class="cyber-input" placeholder="بحث بالنطاق أو العنوان..." autocomplete="off">
+              </div>
+              <button class="btn-cyber-outline" id="btn-refresh-alerts">تحديث</button>
+            </div>
+            <div class="alerts-list-wrapper" id="alerts-list-wrapper" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <section class="tab-pane" id="tab-stealers">
+          <div class="stealer-vault-header cyber-panel">
+            <div class="vault-info">
+              <span class="tag-crimson">CREDENTIAL_VAULT</span>
+              <h2>خزنة Stealer Logs</h2>
+              <p>سجلات محاكاة أو مُدخلة يدوياً. كلمات المرور تُستبدل بـ <code>********</code> ولا تُحفظ أو تُعرض.</p>
+            </div>
+            <div class="vault-actions">
+              <button class="btn-cyber-primary glow-crimson" id="btn-force-all-revocation" data-action="revoke-all">⚡ وسم كل الجلسات كملغاة</button>
+            </div>
+          </div>
+          <div class="stealers-grid-container" id="stealers-grid-container"></div>
+        </section>
+
+        <section class="tab-pane" id="tab-iab">
+          <div class="iab-header cyber-panel">
+            <div class="iab-intro">
+              <span class="tag-amber">IAB_MONITOR</span>
+              <h2>سماسرة الوصول الأولي (IAB)</h2>
+              <p>إعلانات محاكاة أو مُدخلة يدوياً. لا يتم زحف منتديات التور افتراضياً، وأي إعلان حي يتطلب تكاملاً مُفعّلاً ومراجعة بشرية.</p>
+            </div>
+            <div class="iab-summary-badge">
+              <span>متوسط السعر المسجل: <strong class="text-amber" id="iab-average-price">—</strong></span>
+            </div>
+          </div>
+          <div class="iab-cards-layout" id="iab-cards-container"></div>
+        </section>
+
+        <section class="tab-pane" id="tab-assets">
+          <div class="assets-management-layout">
+            <div class="cyber-panel">
+              <div class="panel-header">
+                <h3>إضافة أصل للمراقبة</h3>
+                <span class="badge badge-cyan" id="asset-policy-badge">—</span>
+              </div>
+              <form class="asset-add-form" id="add-asset-form">
+                <div class="form-row">
+                  <div class="form-field">
+                    <label for="new-asset-domain">النطاق:</label>
+                    <input type="text" id="new-asset-domain" placeholder="example.com" required class="cyber-input" autocomplete="off" spellcheck="false">
+                  </div>
+                  <div class="form-field">
+                    <label for="new-asset-name">اسم المنشأة:</label>
+                    <input type="text" id="new-asset-name" placeholder="شركة المثال" required class="cyber-input" maxlength="120">
+                  </div>
+                  <div class="form-field">
+                    <label for="new-asset-industry">القطاع:</label>
+                    <select id="new-asset-industry" class="cyber-select">
+                      <option value="Financial Services">القطاع المالي</option>
+                      <option value="Telecommunications">الاتصالات</option>
+                      <option value="Energy & Utilities">الطاقة</option>
+                      <option value="Healthcare">الرعاية الصحية</option>
+                      <option value="Government">القطاع الحكومي</option>
+                      <option value="Commercial Enterprise">قطاع تجاري</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="new-asset-crit">الأهمية:</label>
+                    <select id="new-asset-crit" class="cyber-select">
+                      <option value="CRITICAL">CRITICAL</option>
+                      <option value="HIGH" selected>HIGH</option>
+                      <option value="MEDIUM">MEDIUM</option>
+                      <option value="LOW">LOW</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div class="form-field full-width">
+                    <label for="new-asset-keywords">كلمات مفتاحية (مفصولة بفواصل):</label>
+                    <input type="text" id="new-asset-keywords" placeholder="example, portal, vpn" class="cyber-input" maxlength="500">
+                  </div>
+                </div>
+                <button type="submit" class="btn-cyber-primary">حفظ الأصل</button>
+              </form>
+            </div>
+            <div class="cyber-panel">
+              <div class="panel-header"><h3>الأصول المسجلة</h3></div>
+              <div class="table-responsive">
+                <table class="cyber-table" id="assets-table">
+                  <thead>
+                    <tr>
+                      <th>المنشأة</th><th>النطاق</th><th>القطاع</th><th>الأهمية</th>
+                      <th>التهديدات</th><th>متوسط المخاطر</th><th>الإجراء</th>
+                    </tr>
+                  </thead>
+                  <tbody id="assets-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab-pane" id="tab-integrations">
+          <div class="integrations-grid">
+            <div class="cyber-panel glow-border">
+              <div class="integration-icon-title">
+                <div class="integ-logo siem">SIEM / SOAR</div>
+                <div>
+                  <h3>Webhook إلى منصة أمان</h3>
+                  <p>إرسال حمولة JSON تجريبية إلى عنوان مُتحقَّق منه. الطلبات الخاصة محجوبة، والتحويلات لا تُتبع.</p>
+                </div>
+              </div>
+              <div class="integ-controls">
+                <label class="sr-only" for="webhook-url-siem">عنوان Webhook</label>
+                <input type="text" id="webhook-url-siem" class="cyber-input" placeholder="https://siem.example.invalid/webhook" value="https://siem.example.invalid/webhook" autocomplete="off">
+                <button class="btn-cyber-primary" data-action="test-webhook" data-integration="SIEM" data-input="webhook-url-siem">إرسال اختبار</button>
+              </div>
+              <div class="integ-status" id="webhook-status-siem">غير مختبر</div>
+            </div>
+
+            <div class="cyber-panel glow-border">
+              <div class="integration-icon-title">
+                <div class="integ-logo slack">Slack / Teams</div>
+                <div>
+                  <h3>تنبيهات فريق الـ SOC</h3>
+                  <p>اختبار توصيل فقط. لا يتم إرسال بيانات اعتماد أو محتوى حساس في الحمولة.</p>
+                </div>
+              </div>
+              <div class="integ-controls">
+                <label class="sr-only" for="webhook-url-slack">عنوان Slack</label>
+                <input type="text" id="webhook-url-slack" class="cyber-input" placeholder="https://hooks.slack.example.invalid/services/demo" value="https://hooks.slack.example.invalid/services/demo" autocomplete="off">
+                <button class="btn-cyber-primary" data-action="test-webhook" data-integration="Slack" data-input="webhook-url-slack">إرسال اختبار</button>
+              </div>
+              <div class="integ-status" id="webhook-status-slack">غير مختبر</div>
+            </div>
+
+            <div class="cyber-panel glow-border">
+              <div class="integration-icon-title">
+                <div class="integ-logo stix">STIX 2.1 / TAXII</div>
+                <div>
+                  <h3>تبادل معلومات التهديد</h3>
+                  <p>تصدير حزمة STIX 2.1 مُتحقَّق منها. كل كائن يحمل TLP ومصدر البيانات. TAXII للقراءة فقط ويتطلب مفتاح API.</p>
+                </div>
+              </div>
+              <div class="integ-controls">
+                <label class="sr-only" for="stix-domain">نطاق التصدير</label>
+                <input type="text" id="stix-domain" class="cyber-input" value="example.com" autocomplete="off" spellcheck="false">
+                <button class="btn-cyber-outline" data-action="download-stix" data-input="stix-domain">تحميل STIX 2.1</button>
+              </div>
+              <div class="integ-status">TAXII: <code>/taxii2/</code> · Webhook: <code>/api/webhook/receiver</code></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab-pane" id="tab-reports">
+          <div class="executive-report-wrapper cyber-panel glow-border" id="report-view">
+            <div class="report-header-banner">
+              <div class="report-title-meta">
+                <span class="report-classification" id="report-classification">TLP:CLEAR · تقرير من قاعدة البيانات</span>
+                <h2>تقرير المخاطر التنفيذي</h2>
+                <p>أرقام محسوبة من قاعدة البيانات الحالية — لا توجد تقديرات مالية مُختلقة.</p>
+              </div>
+              <button class="btn-cyber-primary" data-action="print-report">🖨️ طباعة / تصدير</button>
+            </div>
+
+            <div class="report-grid">
+              <div class="report-card metric-card">
+                <h4>أعلى مؤشر مخاطر مسجل</h4>
+                <div class="metric-val text-red" id="report-risk">—</div>
+                <p class="metric-sub">أعلى قيمة <code>risk_score</code> في قاعدة البيانات.</p>
+              </div>
+              <div class="report-card metric-card">
+                <h4>الإنذارات الحرجة غير المعالجة</h4>
+                <div class="metric-val text-amber" id="report-critical">—</div>
+                <p class="metric-sub">تهديدات CRITICAL حالتها ليست REMEDIATED.</p>
+              </div>
+              <div class="report-card metric-card">
+                <h4>بيانات الاعتماد المسجلة</h4>
+                <div class="metric-val text-cyan" id="report-accounts">—</div>
+                <p class="metric-sub">سجلات Stealer مخزنة؛ كلمات المرور مُقنَّعة.</p>
+              </div>
+            </div>
+
+            <div class="report-section">
+              <h3>خارطة MITRE ATT&amp;CK (أمثلة توضيحية)</h3>
+              <p class="report-note">هذه الأمثلة توضح كيفية الربط، وليست استنتاجات آلية من بيانات المنشأة.</p>
+              <div class="mitre-table-wrapper">
+                <table class="cyber-table">
+                  <thead><tr><th>المرحلة</th><th>التقنية</th><th>مثال رصد</th><th>إجراء</th></tr></thead>
+                  <tbody>
+                    <tr><td><span class="tag-crimson">Initial Access</span></td><td><strong>T1190</strong></td><td>تطبيق عام مكشوف</td><td>تحديث عاجل وتقييد الوصول</td></tr>
+                    <tr><td><span class="tag-crimson">Credential Access</span></td><td><strong>T1539</strong></td><td>ملفات جلسة مسروقة</td><td>إلغاء الجلسات وتفعيل WebAuthn</td></tr>
+                    <tr><td><span class="tag-amber">Reconnaissance</span></td><td><strong>T1595</strong></td><td>فحص سطح الهجوم</td><td>تقليل البصمة ومراقبة الشهادات</td></tr>
+                    <tr><td><span class="tag-amber">Impact</span></td><td><strong>T1486</strong></td><td>تشفير بيانات</td><td>نسخ احتياطي معزول واختبار استعادة</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="report-section recommendations-box">
+              <h3>توصيات فورية</h3>
+              <ol class="cyber-ordered-list">
+                <li><strong>إبطال الجلسات المشتبه بها:</strong> عبر مزود الهوية، وليس من هذه المنصة.</li>
+                <li><strong>تدوير الأسرار:</strong> أي مفتاح ظهر في مستودع عام يجب تدويره فوراً.</li>
+                <li><strong>التحقق البشري:</strong> لا تُتخذ إجراءات قانونية أو هجومية بناءً على صفوف <code>SIMULATED</code>.</li>
+              </ol>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <div class="toast-notification-tray" id="toast-tray" aria-live="polite" aria-atomic="false"></div>
+
+  <div class="modal-backdrop" id="auth-modal" hidden>
+    <div class="modal-panel cyber-panel" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+      <h3 id="auth-modal-title">مفتاح الوصول إلى API</h3>
+      <p class="modal-text">
+        يُقرأ المفتاح من <code>.env</code> (المتغير <code>BREACHSIGNAL_API_KEY</code>).
+        يُحفظ في <code>sessionStorage</code> لهذه الجلسة فقط ولا يوجد داخل كود الواجهة.
+      </p>
+      <form id="auth-form">
+        <label class="sr-only" for="api-key-input">مفتاح API</label>
+        <input type="password" id="api-key-input" class="cyber-input" autocomplete="off" spellcheck="false" placeholder="أدخل المفتاح">
+        <div class="modal-actions">
+          <button type="submit" class="btn-cyber-primary">حفظ</button>
+          <button type="button" class="btn-cyber-outline" data-action="close-key">إلغاء</button>
+        </div>
+      </form>
+      <p id="auth-error" class="form-error" role="alert"></p>
+    </div>
+  </div>
+
+  <noscript>
+    <p class="noscript-warning">تتطلب هذه الواجهة JavaScript. واجهة API متاحة مباشرة عبر <code>/api/docs</code> في بيئة التطوير.</p>
+  </noscript>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,265 @@
+"""
+BreachSignal configuration.
+
+All operational parameters are read from environment variables (optionally
+from a local ``.env`` file). No secret is ever hard-coded in source code.
+"""
+from __future__ import annotations
+
+import os
+import secrets
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, Iterable, Optional
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_FRONTEND_DIR = PROJECT_ROOT / "frontend"
+
+
+class ConfigError(RuntimeError):
+    """Raised when the deployment configuration is unsafe or invalid."""
+
+
+def _load_dotenv(path: Path) -> None:
+    """Minimal .env loader. Existing process environment always wins."""
+    if not path.exists():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+def _env(name: str, default: Optional[str] = None) -> Optional[str]:
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return default
+    return value
+
+
+def _as_bool(name: str, default: bool) -> bool:
+    raw = _env(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _as_int(name: str, default: int, minimum: int = 0) -> int:
+    raw = _env(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be an integer") from exc
+    if value < minimum:
+        raise ConfigError(f"{name} must be >= {minimum}")
+    return value
+
+
+def _as_float(name: str, default: float, minimum: float = 0.0) -> float:
+    raw = _env(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be a number") from exc
+    if value < minimum:
+        raise ConfigError(f"{name} must be >= {minimum}")
+    return value
+
+
+def _as_list(name: str, default: Iterable[str] = ()) -> tuple[str, ...]:
+    raw = _env(name)
+    if raw is None:
+        return tuple(default)
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_name: str = "BreachSignal CTI Platform"
+    version: str = "0.0.1"
+    environment: str = "development"
+    host: str = "127.0.0.1"
+    port: int = 8000
+    log_level: str = "INFO"
+
+    # Data & demo behaviour
+    demo_mode: bool = True
+    seed_demo_data: bool = True
+    allow_real_targets_in_demo: bool = False
+    demo_target_allowlist: tuple[str, ...] = (
+        "example.com",
+        "example.net",
+        "example.org",
+        ".example",
+        ".test",
+        ".invalid",
+    )
+
+    # Authentication
+    require_api_key: bool = True
+    api_key: Optional[str] = None
+    generated_api_key: bool = False
+
+    # HTTP security
+    allowed_origins: tuple[str, ...] = (
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+    )
+    allowed_hosts: tuple[str, ...] = ("*",)
+    rate_limit_per_minute: int = 60
+    trust_proxy_headers: bool = False
+    metrics_public: bool = False
+    max_body_bytes: int = 1_048_576
+
+    # Storage
+    db_path: Path = PROJECT_ROOT / "breachsignal.db"
+    audit_log_path: Path = PROJECT_ROOT / "audit.jsonl"
+
+    # Outbound network controls
+    scan_timeout_seconds: float = 20.0
+    outbound_timeout_seconds: float = 6.0
+    webhook_allowed_hosts: tuple[str, ...] = ()
+    allow_insecure_webhooks: bool = False
+    webhook_signing_secret: Optional[str] = None
+
+    # Optional external audit anchoring (not a WORM store by itself)
+    audit_anchor_url: Optional[str] = None
+    audit_anchor_secret: Optional[str] = None
+    audit_anchor_timeout_seconds: float = 10.0
+
+    # Optional live integrations (disabled unless configured)
+    github_token: Optional[str] = None
+
+    frontend_dir: Path = field(default=DEFAULT_FRONTEND_DIR)
+
+    @property
+    def auth_enabled(self) -> bool:
+        return bool(self.require_api_key)
+
+    @property
+    def cors_allow_credentials(self) -> bool:
+        return "*" not in self.allowed_origins
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() == "production"
+
+    def public_dict(self) -> Dict[str, object]:
+        """Non-sensitive configuration that is safe for the browser."""
+        return {
+            "app_name": self.app_name,
+            "version": self.version,
+            "environment": self.environment,
+            "demo_mode": self.demo_mode,
+            "auth_required": self.auth_enabled,
+            "max_body_bytes": self.max_body_bytes,
+        }
+
+
+def load_settings(overrides: Optional[Dict[str, object]] = None) -> Settings:
+    """
+    Build a validated Settings object.
+
+    ``overrides`` is used by the test-suite to point at temporary databases
+    without mutating the process environment.
+    """
+    _load_dotenv(PROJECT_ROOT / ".env")
+
+    environment = (_env("ENVIRONMENT", "development") or "development").lower()
+    if environment not in {"development", "staging", "production"}:
+        raise ConfigError("ENVIRONMENT must be development, staging or production")
+
+    demo_default = environment != "production"
+    demo_mode = _as_bool("DEMO_MODE", demo_default)
+    if environment == "production" and demo_mode:
+        raise ConfigError("DEMO_MODE must be false when ENVIRONMENT=production")
+
+    require_api_key = _as_bool("REQUIRE_API_KEY", True)
+    api_key = _env("BREACHSIGNAL_API_KEY")
+    generated = False
+    if require_api_key and not api_key:
+        if environment == "production":
+            raise ConfigError(
+                "BREACHSIGNAL_API_KEY is required when ENVIRONMENT=production"
+            )
+        api_key = "bs-dev-" + secrets.token_urlsafe(24)
+        generated = True
+    if environment == "production" and api_key and len(api_key) < 24:
+        raise ConfigError("BREACHSIGNAL_API_KEY must be at least 24 characters in production")
+
+    allowed_origins = _as_list(
+        "ALLOWED_ORIGINS",
+        ("http://127.0.0.1:8000", "http://localhost:8000"),
+    )
+    if "*" in allowed_origins and require_api_key:
+        raise ConfigError(
+            "ALLOWED_ORIGINS cannot contain '*' while API-key authentication is enabled"
+        )
+    allowed_hosts = _as_list("ALLOWED_HOSTS", ("*",))
+    if environment == "production" and "*" in allowed_hosts:
+        raise ConfigError("ALLOWED_HOSTS must be explicit when ENVIRONMENT=production")
+
+    db_path = Path(_env("BREACHSIGNAL_DB_PATH", str(PROJECT_ROOT / "breachsignal.db")) or "")
+    audit_path = Path(_env("AUDIT_LOG_PATH", str(PROJECT_ROOT / "audit.jsonl")) or "")
+
+    settings = Settings(
+        app_name=_env("APP_NAME", "BreachSignal CTI Platform") or "BreachSignal CTI Platform",
+        version=_env("APP_VERSION", "0.0.1") or "0.0.1",
+        environment=environment,
+        host=_env("HOST", "127.0.0.1") or "127.0.0.1",
+        port=_as_int("PORT", 8000, 1),
+        log_level=(_env("LOG_LEVEL", "INFO") or "INFO").upper(),
+        demo_mode=demo_mode,
+        seed_demo_data=_as_bool("SEED_DEMO_DATA", demo_mode),
+        allow_real_targets_in_demo=_as_bool("ALLOW_REAL_TARGETS_IN_DEMO", False),
+        demo_target_allowlist=tuple(
+            item.lower() for item in _as_list(
+                "DEMO_TARGET_ALLOWLIST",
+                ("example.com", "example.net", "example.org", ".example", ".test", ".invalid"),
+            )
+        ),
+        require_api_key=require_api_key,
+        api_key=api_key,
+        generated_api_key=generated,
+        allowed_origins=allowed_origins,
+        allowed_hosts=allowed_hosts,
+        rate_limit_per_minute=_as_int("RATE_LIMIT_PER_MINUTE", 60, 1),
+        trust_proxy_headers=_as_bool("TRUST_PROXY_HEADERS", False),
+        metrics_public=_as_bool("METRICS_PUBLIC", False),
+        max_body_bytes=_as_int("MAX_BODY_BYTES", 1_048_576, 1024),
+        db_path=db_path,
+        audit_log_path=audit_path,
+        scan_timeout_seconds=_as_float("SCAN_TIMEOUT_SECONDS", 20.0, 1.0),
+        outbound_timeout_seconds=_as_float("OUTBOUND_TIMEOUT_SECONDS", 6.0, 1.0),
+        webhook_allowed_hosts=tuple(
+            host.lower() for host in _as_list("WEBHOOK_ALLOWED_HOSTS")
+        ),
+        allow_insecure_webhooks=_as_bool("ALLOW_INSECURE_WEBHOOKS", False),
+        webhook_signing_secret=_env("WEBHOOK_SIGNING_SECRET"),
+        audit_anchor_url=_env("AUDIT_ANCHOR_URL"),
+        audit_anchor_secret=_env("AUDIT_ANCHOR_SECRET"),
+        audit_anchor_timeout_seconds=_as_float("AUDIT_ANCHOR_TIMEOUT_SECONDS", 10.0, 1.0),
+        github_token=_env("GITHUB_TOKEN"),
+        frontend_dir=Path(_env("FRONTEND_DIR", str(DEFAULT_FRONTEND_DIR)) or ""),
+    )
+
+    if overrides:
+        settings = Settings(**{**settings.__dict__, **overrides})
+
+    if settings.audit_anchor_url and not settings.audit_anchor_secret:
+        raise ConfigError(
+            "AUDIT_ANCHOR_SECRET is required when AUDIT_ANCHOR_URL is configured"
+        )
+
+    settings.db_path.parent.mkdir(parents=True, exist_ok=True)
+    settings.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
+    return settings

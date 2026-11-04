@@ -1,0 +1,109 @@
+"""Collector registry and orchestration."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import Awaitable, Callable, List
+
+from backend.collectors import cert_transparency, demo, github_live, surface_osint
+from backend.collectors.base import CollectorOutcome
+from backend.config import Settings
+from backend.models import ScanRequest
+
+logger = logging.getLogger("BreachSignal.Registry")
+
+Collector = Callable[[str, Settings], Awaitable[CollectorOutcome]]
+
+
+def _skipped(name: str, layer: int, reason: str) -> CollectorOutcome:
+    return CollectorOutcome(
+        name=name,
+        layer=layer,
+        status="skipped",
+        data_origin="NONE",
+        notes=reason,
+    )
+
+
+async def _run_safely(
+    collector: Collector, name: str, layer: int, domain: str, settings: Settings
+) -> CollectorOutcome:
+    started = time.perf_counter()
+    try:
+        return await asyncio.wait_for(
+            collector(domain, settings), timeout=settings.scan_timeout_seconds
+        )
+    except asyncio.TimeoutError:
+        return CollectorOutcome(
+            name=name,
+            layer=layer,
+            status="error",
+            data_origin="NONE",
+            notes=f"Collector exceeded the {settings.scan_timeout_seconds:.0f}s timeout.",
+            duration_ms=(time.perf_counter() - started) * 1000,
+        )
+    except Exception as exc:  # pragma: no cover - defensive isolation
+        logger.exception("collector_failed", extra={"collector": name, "layer": layer})
+        return CollectorOutcome(
+            name=name,
+            layer=layer,
+            status="error",
+            data_origin="NONE",
+            notes=f"Collector failed safely: {type(exc).__name__}",
+            duration_ms=(time.perf_counter() - started) * 1000,
+        )
+
+
+async def run_collectors(
+    domain: str, settings: Settings, request: ScanRequest
+) -> List[CollectorOutcome]:
+    """Run enabled collectors in parallel and always return a layer manifest."""
+    tasks: List[Awaitable[CollectorOutcome]] = []
+    manifest: List[CollectorOutcome] = []
+
+    # Layer 1-2: live reconnaissance.
+    if request.deep_scan_surface:
+        tasks.append(_run_safely(surface_osint.collect, surface_osint.NAME, 1, domain, settings))
+        tasks.append(_run_safely(cert_transparency.collect, cert_transparency.NAME, 2, domain, settings))
+    else:
+        manifest.append(_skipped(surface_osint.NAME, 1, "Disabled by deep_scan_surface=false"))
+        manifest.append(_skipped(cert_transparency.NAME, 2, "Disabled by deep_scan_surface=false"))
+
+    # Layer 3: code/paste. A live collector runs when configured; demo data is
+    # added only in demo mode and only when explicitly requested.
+    if request.deep_scan_code or request.deep_scan_paste:
+        tasks.append(_run_safely(github_live.collect, github_live.NAME, 3, domain, settings))
+        if settings.demo_mode and request.include_simulated:
+            tasks.append(_run_demo(demo.code_findings, domain, "Code & Paste Recon (simulated)", 3))
+        else:
+            manifest.append(_skipped("Code & Paste Recon (simulated)", 3, "Simulated collector disabled"))
+    else:
+        manifest.append(_skipped(github_live.NAME, 3, "Disabled by deep_scan_code/deep_scan_paste=false"))
+        manifest.append(_skipped("Code & Paste Recon (simulated)", 3, "Disabled by request"))
+
+    demo_layers = [
+        (request.deep_scan_stealers, 4, "Stealer Log Monitor (simulated)", demo.stealer_outcome),
+        (request.deep_scan_teleint, 5, "TELEINT Monitor (simulated)", demo.teleint_findings),
+        (request.deep_scan_darknet, 6, "Darknet Crawler (simulated)", demo.tor_findings),
+        (request.deep_scan_iab, 7, "Initial Access Broker Tracker (simulated)", demo.iab_outcome),
+    ]
+    for enabled, layer, name, factory in demo_layers:
+        if not enabled:
+            manifest.append(_skipped(name, layer, "Disabled by request flag"))
+        elif settings.demo_mode and request.include_simulated:
+            tasks.append(_run_demo(factory, domain, name, layer))
+        else:
+            manifest.append(_skipped(name, layer, "Simulated collector disabled (DEMO_MODE=false)"))
+
+    outcomes = await asyncio.gather(*tasks)
+    return sorted([*manifest, *outcomes], key=lambda item: item.layer)
+
+
+async def _run_demo(
+    factory: Callable[[str], CollectorOutcome], domain: str, name: str, layer: int
+) -> CollectorOutcome:
+    started = time.perf_counter()
+    outcome = await asyncio.to_thread(factory, domain)
+    outcome.duration_ms = (time.perf_counter() - started) * 1000
+    return outcome

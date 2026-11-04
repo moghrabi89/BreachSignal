@@ -1,0 +1,276 @@
+"""Validated request/response models for the BreachSignal API."""
+from __future__ import annotations
+
+import ipaddress
+import re
+from datetime import datetime
+from enum import Enum
+from typing import Any, Dict, List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+_DOMAIN_RE = re.compile(
+    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
+)
+_RESERVED_SUFFIXES = (".local", ".internal", ".localhost", ".home.arpa", ".onion")
+_ANALYST_RE = re.compile(r"^[A-Za-z0-9_.@-]{3,64}$")
+
+
+def normalize_domain(value: str) -> str:
+    """Normalise user input and reject anything that is not a public FQDN."""
+    if not isinstance(value, str):
+        raise ValueError("Domain must be a string")
+    candidate = value.strip().lower()
+    for prefix in ("https://", "http://"):
+        if candidate.startswith(prefix):
+            candidate = candidate[len(prefix):]
+    candidate = candidate.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    candidate = candidate.rstrip(".")
+    if not candidate:
+        raise ValueError("Domain is required")
+    if candidate.isdigit() or "." not in candidate:
+        raise ValueError("A fully-qualified domain name is required")
+    try:
+        ipaddress.ip_address(candidate)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("IP addresses are not accepted; provide a domain name")
+    if candidate.endswith(_RESERVED_SUFFIXES):
+        raise ValueError("Reserved/onion hostnames are not accepted by the scanner")
+    try:
+        ascii_domain = candidate.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise ValueError("Domain contains invalid international characters") from exc
+    if not _DOMAIN_RE.fullmatch(ascii_domain):
+        raise ValueError("Invalid domain name")
+    return ascii_domain
+
+
+class SeverityLevel(str, Enum):
+    CRITICAL = "CRITICAL"
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+    INFO = "INFO"
+
+
+class ThreatSource(str, Enum):
+    SURFACE_OSINT = "Surface OSINT (DNS/TLS/HTTP)"
+    CERTIFICATE_TRANSPARENCY = "Certificate Transparency"
+    DARKNET_FORUM = "Darknet Forum (Tor/I2P)"
+    TELEINT = "TELEINT (Telegram/Discord)"
+    STEALER_LOG = "Stealer Log (RedLine/Vidar/Lumma)"
+    INITIAL_ACCESS_BROKER = "Initial Access Broker (IAB)"
+    CODE_REPO = "Code Repository (GitHub/GitLab)"
+    PASTE_SITE = "Paste Site (Pastebin/Ghostbin)"
+    EXPOSED_BUCKET = "Exposed Bucket (S3/Azure Blob)"
+    CARDING_DUMP = "Carding & Financial Dump"
+
+
+class DataOrigin(str, Enum):
+    LIVE = "LIVE"
+    SIMULATED = "SIMULATED"
+
+
+class Criticality(str, Enum):
+    CRITICAL = "CRITICAL"
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+
+
+class ThreatFinding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=3, max_length=80)
+    timestamp: str
+    target_domain: str
+    target_entity: str
+    source: ThreatSource
+    source_channel: str = Field(min_length=1, max_length=200)
+    severity: SeverityLevel
+    risk_score: float = Field(ge=0.0, le=100.0)
+    original_risk_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    title: str = Field(min_length=3, max_length=200)
+    summary: str = Field(min_length=3, max_length=2000)
+    raw_payload_snippet: str = Field(max_length=4000)
+    mitre_attack_technique: str = Field(max_length=120)
+    confidence: float = Field(ge=0.0, le=1.0)
+    remediation_action: str = Field(max_length=1000)
+    status: str = Field(default="ACTIVE", max_length=64)
+    data_origin: DataOrigin = DataOrigin.SIMULATED
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class StealerCredential(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    timestamp: str
+    target_domain: str
+    username: str = Field(max_length=320)
+    password_masked: str = Field(max_length=32)
+    compromised_service_url: str = Field(max_length=500)
+    stealer_malware_family: str = Field(max_length=120)
+    infected_machine_os: str = Field(max_length=120)
+    infected_machine_ip: str = Field(max_length=64)
+    infected_machine_country: str = Field(max_length=120)
+    antivirus_installed: str = Field(max_length=120)
+    cookies_count: int = Field(default=0, ge=0)
+    autofill_count: int = Field(default=0, ge=0)
+    has_active_session: bool = False
+    remediation_status: str = "PENDING"
+    data_origin: DataOrigin = DataOrigin.SIMULATED
+
+
+class InitialAccessListing(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    discovered_at: str
+    broker_handle: str = Field(max_length=120)
+    target_industry: str = Field(max_length=120)
+    target_country: str = Field(max_length=120)
+    target_domain_hint: str = Field(max_length=200)
+    revenue_range: str = Field(max_length=120)
+    access_type: str = Field(max_length=200)
+    privilege_level: str = Field(max_length=200)
+    asking_price_usd: int = Field(ge=0)
+    asking_price_crypto: str = Field(max_length=120)
+    forum_origin: str = Field(max_length=200)
+    escrow_verified: bool = False
+    mitre_kill_chain_stage: str = Field(max_length=200)
+    recommended_mitigation: str = Field(max_length=1000)
+    data_origin: DataOrigin = DataOrigin.SIMULATED
+
+
+class Asset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    domain: str
+    organization_name: str = Field(min_length=1, max_length=120)
+    industry: str = Field(default="Commercial Enterprise", max_length=120)
+    criticality: Criticality = Criticality.CRITICAL
+    created_at: str
+    monitored_keywords: List[str] = Field(default_factory=list, max_length=50)
+    total_threats_detected: int = Field(default=0, ge=0)
+    average_risk_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    data_origin: DataOrigin = DataOrigin.LIVE
+
+
+class AssetCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    domain: str
+    organization_name: str = Field(min_length=1, max_length=120)
+    industry: str = Field(default="Commercial Enterprise", max_length=120)
+    criticality: Criticality = Criticality.HIGH
+    monitored_keywords: List[str] = Field(default_factory=list, max_length=50)
+
+    @field_validator("domain")
+    @classmethod
+    def _domain(cls, value: str) -> str:
+        return normalize_domain(value)
+
+    @field_validator("monitored_keywords")
+    @classmethod
+    def _keywords(cls, values: List[str]) -> List[str]:
+        cleaned = []
+        for value in values:
+            item = value.strip().lower()[:64]
+            if item and item not in cleaned:
+                cleaned.append(item)
+        return cleaned
+
+
+class ScanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    domain: str
+    organization_name: Optional[str] = Field(default=None, max_length=120)
+    criticality: Criticality = Criticality.HIGH
+    deep_scan_surface: bool = True
+    deep_scan_code: bool = True
+    deep_scan_paste: bool = True
+    deep_scan_stealers: bool = True
+    deep_scan_teleint: bool = True
+    deep_scan_darknet: bool = True
+    deep_scan_iab: bool = True
+    include_simulated: bool = True
+
+    @field_validator("domain")
+    @classmethod
+    def _domain(cls, value: str) -> str:
+        return normalize_domain(value)
+
+    @field_validator("organization_name")
+    @classmethod
+    def _org(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = " ".join(value.split())
+        return cleaned[:120] or None
+
+
+class AnalystOverrideRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    new_score: float = Field(ge=1.0, le=100.0)
+    reason: str = Field(min_length=5, max_length=500)
+    analyst_id: str = Field(default="SOC_LEAD_ANALYST", max_length=64)
+
+    @field_validator("analyst_id")
+    @classmethod
+    def _analyst(cls, value: str) -> str:
+        if not _ANALYST_RE.fullmatch(value):
+            raise ValueError("analyst_id contains unsupported characters")
+        return value
+
+
+class RemediationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: bool = False
+    action: Literal["RECORD_ONLY", "WEBHOOK"] = "RECORD_ONLY"
+    target_url: Optional[str] = Field(default=None, max_length=2048)
+    dry_run: bool = True
+
+
+class WebhookTestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(min_length=8, max_length=2048)
+    integration_type: Literal["SIEM", "Slack", "Teams", "SOAR", "Generic"] = "Generic"
+
+
+class StealerIngestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=5, max_length=200_000)
+    source: str = Field(default="Manual upload", max_length=120)
+
+
+class ApiKeyCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=80)
+    role: Literal["admin", "analyst", "viewer"] = "viewer"
+    tenant_id: str = Field(
+        default="default",
+        min_length=2,
+        max_length=32,
+        pattern=r"^[a-z0-9][a-z0-9-]{1,31}$",
+    )
+
+
+class Paginated(BaseModel):
+    items: List[Dict[str, Any]]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1)
+    offset: int = Field(ge=0)
+
+
+def utc_now_iso() -> str:
+    return datetime.utcnow().replace(tzinfo=None).isoformat() + "Z"
