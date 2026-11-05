@@ -40,6 +40,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import metrics
+from backend.adaptive import EvidenceGraphService, ObservationNormalizer, stable_adaptive_id
 from backend.auth import (
     CSRF_COOKIE,
     DEFAULT_TENANT,
@@ -965,8 +966,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 continue
             allowed_records.append(record)
         db.insert_stealers(allowed_records)
-        for domain in {record["target_domain"] for record in allowed_records}:
+        domains = {record["target_domain"] for record in allowed_records}
+        for domain in domains:
             db.recompute_asset_stats(domain)
+
+        request_id = getattr(request.state, "request_id", None) or uuid.uuid4().hex
+        graph = EvidenceGraphService(db)
+        normalizer = ObservationNormalizer()
+        for domain in sorted(domains):
+            domain_records = [
+                record for record in allowed_records if record["target_domain"] == domain
+            ]
+            try:
+                previous_run = graph.latest_run_for_target(domain)
+                adaptive_run_id = stable_adaptive_id(
+                    "adaptive-run", "manual-stealer", request_id, domain
+                )
+                bundle = normalizer.normalize_manual_stealers(
+                    target=domain,
+                    run_id=adaptive_run_id,
+                    records=domain_records,
+                    source=payload.source,
+                    previous_run_id=str(previous_run["id"]) if previous_run else None,
+                )
+                graph.commit(bundle)
+            except Exception:
+                logger.exception(
+                    "adaptive_manual_stealer_persist_failed",
+                    extra={"domain": domain, "request_id": request_id},
+                )
         db.add_audit_log(
             event_type="STEALER_INGEST",
             target_id="manual-upload",

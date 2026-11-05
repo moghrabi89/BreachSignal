@@ -91,3 +91,26 @@ Playwright/Chromium E2E, and the hardened container build.
 The supported model is one local node per company. Multi-node HA requires an
 explicit redesign (for example PostgreSQL plus a durable worker/broker layer);
 it is not part of 1.0.1.
+
+
+## Adaptive evidence foundation
+
+Phase 2 adds deterministic normalization above the existing collectors:
+
+```text
+CollectorOutcome
+  -> ObservationNormalizer
+  -> run-scoped Evidence Graph
+  -> SQLite v8 adaptive tables
+  -> EvidenceGraphService readback / material delta
+```
+
+The raw collector result is preserved, while specialized observations normalize
+only values actually returned by Surface OSINT, DNS Hygiene, Certificate
+Transparency, GitHub live findings, urlscan, and sanitized manual stealer
+ingest. Failures remain failures and simulated evidence remains explicitly
+`SIMULATED`.
+
+See [ADAPTIVE_INTELLIGENCE.md](ADAPTIVE_INTELLIGENCE.md) for identity,
+relationship, provenance, and material-delta rules. No public planner API or
+graph UI is active in Phase 2.

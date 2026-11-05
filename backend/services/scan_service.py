@@ -14,6 +14,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from backend.adaptive import EvidenceGraphService, ObservationNormalizer, stable_adaptive_id
 from backend.collectors.registry import run_collectors
 from backend.collectors.surface_osint import NAME as SURFACE_OSINT_NAME
 from backend.config import Settings
@@ -137,6 +138,7 @@ async def run_scan(
 ) -> dict[str, Any]:
     started = time.perf_counter()
     domain = request.domain
+    scan_id = f"scan-{uuid.uuid4().hex[:12]}"
     existing_asset = db.get_asset(domain)
     organization_name = (
         request.organization_name
@@ -225,6 +227,46 @@ async def run_scan(
     }
     db.persist_scan_atomic(asset, findings, stealers, iab)
 
+    try:
+        graph = EvidenceGraphService(db)
+        previous_run = graph.latest_run_for_target(domain)
+        adaptive_run_id = stable_adaptive_id("adaptive-run", scan_id)
+        bundle = ObservationNormalizer().normalize_outcomes(
+            target=domain,
+            run_id=adaptive_run_id,
+            outcomes=outcomes,
+            previous_run_id=str(previous_run["id"]) if previous_run else None,
+        )
+        adaptive_readback = graph.commit(bundle)
+        material_delta = graph.material_delta_since_prior_run(domain, adaptive_run_id)
+        logger.info(
+            "adaptive_evidence_committed",
+            extra={
+                "domain": domain,
+                "adaptive_run_id": adaptive_run_id,
+                "entities": adaptive_readback["counts"]["entities"],
+                "relationships": adaptive_readback["counts"]["relationships"],
+                "observations": adaptive_readback["counts"]["observations"],
+                "material_delta": sum(
+                    len(material_delta.get(key, []))
+                    for key in (
+                        "added_entities",
+                        "removed_entities",
+                        "added_relationships",
+                        "removed_relationships",
+                        "added_observations",
+                        "removed_observations",
+                        "changed_observations",
+                    )
+                ),
+            },
+        )
+    except Exception:
+        logger.exception(
+            "adaptive_evidence_persist_failed",
+            extra={"domain": domain, "scan_id": scan_id},
+        )
+
     severity_breakdown: dict[str, int] = {}
     for item in findings:
         severity_breakdown[item["severity"]] = severity_breakdown.get(item["severity"], 0) + 1
@@ -251,7 +293,7 @@ async def run_scan(
     errors = [outcome.name for outcome in outcomes if outcome.status == "error"]
     result = {
         "status": "PARTIAL" if errors else "COMPLETED",
-        "scan_id": f"scan-{uuid.uuid4().hex[:12]}",
+        "scan_id": scan_id,
         "target_domain": domain,
         "organization_name": organization_name,
         "scanned_at_utc": _now(),
