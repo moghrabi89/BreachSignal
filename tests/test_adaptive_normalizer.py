@@ -6,10 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-
 from unittest import mock
 
-from backend.adaptive import EvidenceGraphService, ObservationNormalizer, stable_adaptive_id
+from backend.adaptive import EvidenceGraphService, ObservationNormalizer
 from backend.collectors.base import CollectorOutcome
 from backend.database import Database
 from backend.models import ScanRequest
