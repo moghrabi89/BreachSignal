@@ -1605,11 +1605,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return {"status": "REVOKED", "id": key_id}
 
-    @admin_api.get("/tenants")
-    async def list_tenants():
-        # Single-instance: only the default tenant exists.
-        return {"items": ["default"]}
-
     @admin_api.get("/audit/anchors")
     async def list_audit_anchors(
         limit: int = Query(default=50, ge=1, le=200),

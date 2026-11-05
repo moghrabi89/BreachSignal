@@ -1,6 +1,6 @@
-# BreachSignal 1.0.0 — منصة استخبارات تهديدات محلية موثوقة
+# BreachSignal 1.0.1 — منصة استخبارات تهديدات محلية موثوقة
 
-منصة CTI محلية entirely (FastAPI + SQLite + واجهة عربية) لربط الأصول بطبقات الرصد، وتقييم المخاطر بشكل قابل للتفسير، وتصدير النتائج بصيغة STIX 2.1. الإصدار 1.0.0 يعيد بناء المشروع كبنية **واحدة لكل شركة (Single-Instance)** مع **مسؤول محلي واحد** و**قاعدة بيانات SQLite واحدة** ومفاتيح API وإدارة جلسات آمنة وإصلاحات شاملة لدقة الأدلة وتكامل الخدمات الخارجية.
+منصة CTI محلية بالكامل (FastAPI + SQLite + واجهة عربية) لربط الأصول بطبقات الرصد، وتقييم المخاطر بشكل قابل للتفسير، وتصدير النتائج بصيغة STIX 2.1. الإصدار 1.0.1 يعيد بناء المشروع كبنية **واحدة لكل شركة (Single-Instance)** مع **مسؤول محلي واحد** و**قاعدة بيانات SQLite واحدة** ومفاتيح API وإدارة جلسات آمنة وإصلاحات شاملة لدقة الأدلة وتكامل الخدمات الخارجية.
 
 > **تنبيه جوهري:** الطبقات المسماة «محاكاة» لا تزحف إلى Tor أو Telegram أو أسواق بيانات المسروقات. البيانات التي تنتجها **بيانات عرض تجريبي حتمية** وموسومة `SIMULATED` و`[DEMO]`، وليست دليلاً على اختراق. الطبقات الحية الوحيدة هي Surface OSINT وCertificate Transparency وGitHub Code Search (عند وجود توكن) وurlscan.io (عند التفعيل الصريح). التفاصيل في [مصفوفة القدرات](#مصفوفة-القدرات-الحقيقية).
 
@@ -20,12 +20,12 @@
 كل شركة تشغل **نسخة محلية مستقلة بالكامل** من BreachSignal:
 - **Instance واحد** لكل شركة
 - **قاعدة بيانات SQLite واحدة** (Source of Truth)
-- **مسؤول محلي واحد** без Registration عام
+- **مسؤول محلي واحد** دون Registration عام
 - **لا Multi-Tenant**، لا Platform Admin، لا Organization Switching، لا Public Registration
 
 ---
 
-## ما تم إصلاحه في 1.0.0
+## ما يقدمه الإصدار 1.0.1
 
 | المجال | قبل | بعد |
 |---|---|---|
@@ -43,7 +43,7 @@
 | Metrics | IDs ديناميكية تؤدي إلى Cardinality لانهائية | Route-template collapsing للمسارات الديناميكية |
 | Backup/Restore | غير موجود | نسخ احتياطي SQLite عبر واجهة نسخ عبر الإنترنت + SHA-256 manifest + تحقق + استعادة |
 | SQLite Integrity | غير موجود | `PRAGMA integrity_check` + `PRAGMA foreign_key_check` |
-| Supply Chain | Secret grep يدوي | pip-audit + CodeQL + SBOM + Actions pinned إلى SHA |
+| Supply Chain | Secret grep يدوي | pip-audit + Bandit SAST + SBOM + Actions pinned إلى SHA |
 | الوثائق | تناقضات (DEMO_MODE، الإصدارات) | متطابقة مع الكود والتنفيذ |
 
 ---
@@ -68,7 +68,7 @@
 | التدقيق | **REAL + مرساة خارجية اختيارية** | سلسلة تجزئة SHA-256، التحقق من التلاعب، مرساة خارجية موقعة (اختيارية) |
 | الاستجابة (Remediation) | **REAL اختياري** | تسجيل افتراضي؛ أو Webhook عام موقّع إلى SOAR مع dry-run وDLQ |
 | التكاملات | **Webhook + DLQ** | إرسال محمي، توقيع HMAC، وقائمة إعادة محاولة |
-| الاختبار | **REAL** | 68 اختبار unittest + اختبارات سلوكية للمجمعات الحية (Mocked) |
+| الاختبار | **REAL** | 75 اختبار unittest + اختبارات سلوكية للمجمعات الحية (Mocked) |
 | النشر | **REAL** | حاوية واحدة non-root، read-only، `cap_drop: ALL`، `no-new-privileges`، 127.0.0.1 |
 
 ---
@@ -161,7 +161,7 @@ ALLOW_REAL_TARGETS_IN_DEMO=false
 
 ---
 
-##skopinand وإدارة المسؤول
+## الإعداد وإدارة المسؤول
 
 ```bash
 # إنشاء مسؤول أول تشغيل (عبر واجهة الويب أو API)
@@ -233,7 +233,7 @@ python -m compileall -q backend tests
 python -m unittest discover -s tests -v
 ```
 
-الاختبارات (68 اختباراً) لا تتصل بمواقع حقيقية، وتستخدم `example.com` / `.example` / `.test` فقط، وتعطّل مجمعات الشبكة الحية داخل الفحص الآلي. تغطي المصادقة والجلسات والأدوار، CORS، CSP، SSRF، حدود الطلب والمعدل المشترك، سياسة العرض، DNS Hygiene، Surface Headers، Stealer URL، Threat Actor، STIX، TAXII، إخفاء كلمات المرور، HMAC، Webhook الاستجابة وDLQ، البذرة، والواجهة، والنسخ الاحتياطي.
+الاختبارات (75 اختباراً) لا تتصل بمواقع حقيقية، وتستخدم `example.com` / `.example` / `.test` فقط، وتعطّل مجمعات الشبكة الحية داخل الفحص الآلي. تغطي المصادقة والجلسات والأدوار، CORS، CSP، SSRF، حدود الطلب والمعدل المشترك، سياسة العرض، DNS Hygiene، Surface Headers، Stealer URL، Threat Actor، STIX، TAXII، إخفاء كلمات المرور، HMAC، Webhook الاستجابة وDLQ، البذرة، والواجهة، والنسخ الاحتياطي.
 
 ### اختبار المتصفح (اختياري)
 
@@ -266,7 +266,7 @@ backend/
   engine/              المخاطر، NLP، STIX (مكتبة stix2)
   services/            خط أنابيب الفحص
 frontend/              واجهة عربية بلا أسرار أو معالجات inline
-tests/                 68 اختبار stdlib + اختبارات سلوكية للمجمعات
+tests/                 75 اختبار stdlib + اختبارات سلوكية للمجمعات
 e2e/                   اختبار Playwright/Chromium اختياري
 docs/                  ARCHITECTURE / API / OPERATIONS / SECURITY / خريطة الاعتماد / التحجيم والثقة
 legacy/                بيانات النموذج القديم، غير مستخدمة

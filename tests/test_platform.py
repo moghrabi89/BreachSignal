@@ -78,12 +78,12 @@ class HealthAndAuthTests(unittest.TestCase):
             self.assertIn("breachsignal_requests_total", response.text)
 
 
-class RbacAndTenantIsolationTests(unittest.TestCase):
-    def _create_key(self, server: TestServer, role: str, tenant: str = "default") -> str:
+class RbacSingleInstanceTests(unittest.TestCase):
+    def _create_key(self, server: TestServer, role: str) -> str:
         response = server.request(
             "/api/admin/keys",
             method="POST",
-            body={"label": f"{role}-{tenant}", "role": role, "tenant_id": tenant},
+            body={"label": f"{role}-local", "role": role},
         )
         self.assertEqual(response.status, 201, response.text)
         payload = response.json()
@@ -186,6 +186,16 @@ class RbacAndTenantIsolationTests(unittest.TestCase):
                 body={"label": "viewer-key2", "role": "viewer"},
             )
             self.assertEqual(response.status, 403, response.text)
+
+    def test_tenant_selection_is_rejected(self) -> None:
+        """Single-instance API must reject caller-selected tenant IDs."""
+        with TestServer() as server:
+            response = server.request(
+                "/api/admin/keys",
+                method="POST",
+                body={"label": "invalid-tenant-key", "role": "viewer", "tenant_id": "other"},
+            )
+            self.assertEqual(response.status, 422, response.text)
 
     def test_revoked_key_is_rejected(self) -> None:
         with TestServer() as server:
@@ -338,7 +348,7 @@ class AuditAnchorTests(unittest.TestCase):
             viewer = server.request(
                 "/api/admin/keys",
                 method="POST",
-                body={"label": "viewer", "role": "viewer", "tenant_id": "default"},
+                body={"label": "viewer", "role": "viewer"},
             ).json()["api_key"]
             self.assertEqual(
                 server.request("/api/admin/audit/anchor", method="POST", key=viewer).status,

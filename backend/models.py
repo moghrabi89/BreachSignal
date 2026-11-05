@@ -252,12 +252,6 @@ class ApiKeyCreate(BaseModel):
 
     label: str = Field(min_length=1, max_length=80)
     role: Literal["admin", "analyst", "viewer"] = "viewer"
-    tenant_id: str = Field(
-        default="default",
-        min_length=2,
-        max_length=32,
-        pattern=r"^[a-z0-9][a-z0-9-]{1,31}$",
-    )
     expires_in_days: int = Field(default=0, ge=0, le=3650)
 
 

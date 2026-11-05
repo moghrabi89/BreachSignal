@@ -1,4 +1,4 @@
-# API Reference — BreachSignal 0.0.1
+# API Reference — BreachSignal 1.0.1
 
 Base URL in local development: `http://127.0.0.1:8000`
 
@@ -23,27 +23,28 @@ Authorization: Bearer <your-key>
 The key is **never** accepted in a query string. Missing or invalid credentials
 return `401`. Demo target policy violations return `403`.
 
-The browser UI asks for the key and keeps it in `sessionStorage`; it is not
-written to `localStorage` or to the page source.
+The browser uses the local administrator session created during first-run
+setup. Programmatic clients may use API keys.
 
-### Roles, keys and tenants
+### Local administrator and scoped API keys
 
-Every key has one role and one tenant:
+The deployment has one local administrator account. There is no public
+registration and no multi-tenant organization switcher. Additional API keys may
+use these roles:
 
-| Role | Read | Write/scan/remediate | Manage keys, tenants and audit anchors |
+| Role | Read | Write/scan/remediate | Manage keys and audit anchors |
 |---|---:|---:|---:|
 | `viewer` | Yes | No | No |
 | `analyst` | Yes | Yes | No |
 | `admin` | Yes | Yes | Yes |
 
-The bootstrap key in `BREACHSIGNAL_API_KEY` is an `admin` key for tenant
-`default`. Additional keys are created with `POST /api/admin/keys`; the plaintext
-key is returned **once** and only its SHA-256 hash is stored. Revoke a key with
-`DELETE /api/admin/keys/{key_id}`.
+API-key creation does **not** accept caller-selected `tenant_id`. Internal
+legacy metadata remains fixed to `default` for schema compatibility. The
+plaintext key is returned once and only its hash is stored.
 
-Tenant data is stored in a separate SQLite database per tenant. A key can only
-read and write its own tenant; it cannot select another tenant in a request.
-This is strong single-node isolation, not a PostgreSQL multi-tenant cluster.
+First-run/session endpoints include `GET /api/setup/status`,
+`POST /api/setup/admin`, `POST /api/auth/login`, `POST /api/auth/logout`,
+and `POST /api/auth/password/change`.
 
 ### `GET /api/me`
 
@@ -98,7 +99,7 @@ Returns the caller identity and capabilities:
 ### `GET /api/health`
 
 ```json
-{"status": "ok", "service": "BreachSignal CTI Platform", "version": "0.0.1"}
+{"status": "ok", "service": "BreachSignal CTI Platform", "version": "1.0.1"}
 ```
 
 `GET /health` is an equivalent public alias for load balancers and preview
@@ -404,22 +405,17 @@ Lists key metadata. Hashes and plaintext keys are never returned.
 {
   "label": "soc-analyst",
   "role": "analyst",
-  "tenant_id": "default"
+  "expires_in_days": 90
 }
 ```
 
-Creates the tenant database if needed, returns the plaintext `api_key` exactly
-once, and writes an audit entry. `tenant_id` must be 2–32 lowercase letters,
-digits or hyphens.
+Creates a key for the local instance, returns plaintext `api_key` exactly once,
+stores only its hash, and writes an audit entry. Caller-selected `tenant_id`
+is rejected.
 
 ### `DELETE /api/admin/keys/{key_id}`
 
 Revokes the key immediately and writes an audit entry.
-
-### `GET /api/admin/tenants`
-
-Returns the tenants known to this process. A tenant database is created on
-first key creation or first access.
 
 ### `GET /api/admin/audit/anchors`
 
@@ -427,7 +423,7 @@ Returns stored external anchor receipts with pagination.
 
 ### `POST /api/admin/audit/anchor`
 
-Sends the current tenant's audit-chain head to `AUDIT_ANCHOR_URL`, signed with
+Sends the local instance's audit-chain head to `AUDIT_ANCHOR_URL`, signed with
 `AUDIT_ANCHOR_SECRET` as `X-BreachSignal-Signature`. The anchor host must also be
 present in `WEBHOOK_ALLOWED_HOSTS` when that allowlist is non-empty. A successful
 receipt is stored in `audit_anchors`; missing configuration returns `400`, and a
@@ -484,7 +480,7 @@ the endpoint is isolated behind network controls. Metrics include:
 - `: keepalive` every 15 seconds.
 
 The browser uses a fetch-based stream so it can send the API key header. Events
-are persisted in the tenant SQLite database, so multiple processes on the same
+are persisted in the local SQLite database, so multiple processes on the same
 node share them across restarts. This is not a multi-node broker; use
 Redis/NATS/Kafka for that topology.
 

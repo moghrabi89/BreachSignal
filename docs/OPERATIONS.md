@@ -1,4 +1,4 @@
-# Operations Guide — BreachSignal 0.0.1
+# Operations Guide — BreachSignal 1.0.1
 
 ## 1. Prerequisites
 
@@ -30,8 +30,8 @@ Put it in `.env` as `BREACHSIGNAL_API_KEY=...`. Do not commit `.env`.
 | Variable | Default | Purpose |
 |---|---|---|
 | `ENVIRONMENT` | `development` | `development`, `staging`, or `production` |
-| `DEMO_MODE` | `true` outside production | Enables simulated layers and the demo target policy |
-| `SEED_DEMO_DATA` | same as demo mode | Loads three fictional `.example` / `.test` assets |
+| `DEMO_MODE` | `false` | Enables simulated layers and the demo target policy |
+| `SEED_DEMO_DATA` | `false` | Loads three fictional `.example` / `.test` assets |
 | `ALLOW_REAL_TARGETS_IN_DEMO` | `false` | **Do not enable without written authorisation** |
 | `DEMO_TARGET_ALLOWLIST` | `example.com,example.net,example.org,.example,.test,.invalid` | Reserved target suffixes |
 | `BREACHSIGNAL_API_KEY` | generated in development | Bootstrap `admin` key; required in production, minimum 24 chars |
@@ -68,18 +68,16 @@ python run_server.py --host 127.0.0.1 --port 8000
 If no key is configured, the launcher prints a generated development key once.
 Set `BREACHSIGNAL_API_KEY` in `.env` to keep it stable.
 
-The bootstrap key is an `admin` key for tenant `default`. Create scoped keys:
+After first-run local admin setup, create scoped programmatic keys when needed:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/admin/keys \
   -H "X-API-Key: $BREACHSIGNAL_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"label":"soc-analyst","role":"analyst","tenant_id":"default"}'
+  -d '{"label":"soc-analyst","role":"analyst"}'
 ```
 
-Store the returned plaintext key immediately; it is not shown again. Use
-`GET /api/me` to confirm role and tenant, and `DELETE /api/admin/keys/{id}` to
-revoke a key.
+Store the returned plaintext key immediately; it is not shown again. Use `GET /api/me` to confirm role and identity, and `DELETE /api/admin/keys/{id}` to revoke a key.
 
 ### Docker Compose
 
@@ -128,45 +126,15 @@ Suggested alerts:
 
 ## 6. Backups
 
-The application uses SQLite WAL mode, so copying only a `.db` file while the
-server is running can miss WAL contents.
+BreachSignal 1.0.1 provides application-level backup, verification and restore
+using SQLite's online backup API plus a SHA-256 manifest.
 
-There are two database sets:
+- `POST /api/backup` creates a consistent local snapshot.
+- `POST /api/backup/verify` verifies hashes and SQLite integrity.
+- `POST /api/backup/restore` restores only a verified backup.
 
-- the control database (`breachsignal.db` by default): API keys, shared rate
-  limits and the default tenant's data;
-- tenant databases under `tenants/<tenant>/breachsignal.db`, each with its own
-  `audit.jsonl`.
-
-Back up every database and audit log together. Use Python's standard-library
-backup API for each database:
-
-```bash
-python -c "import sqlite3; s=sqlite3.connect('breachsignal.db'); d=sqlite3.connect('backups/breachsignal.db'); s.backup(d); d.close(); s.close()"
-```
-
-Repeat for each `tenants/<tenant>/breachsignal.db`, writing to a matching path
-under `backups/`. The `sqlite3` CLI is not required.
-
-### Docker
-
-```bash
-docker compose exec api python -c "import sqlite3; s=sqlite3.connect('/data/breachsignal.db'); d=sqlite3.connect('/data/backup.db'); s.backup(d); d.close(); s.close()"
-docker compose cp api:/data/backup.db ./backups/breachsignal.db
-```
-
-Create `backups/` first and keep it outside the container's read-only root
-filesystem. Repeat for each tenant directory.
-
-Also copy every `audit.jsonl`. Store backups encrypted and access-controlled.
-
-### Restore
-
-1. Stop the service.
-2. Preserve the current control database, tenant databases and audit logs.
-3. Restore each database and its audit log together; they are a pair.
-4. Start the service and call `/api/audit/verify` for each tenant key.
-5. Run a demo scan against `example.com` with `deep_scan_surface=false`.
+Keep backups outside the container's read-only root filesystem and protect them
+with host/volume encryption. Periodically perform a real restore test.
 
 ### Legacy archive
 
@@ -181,7 +149,7 @@ Remove-Item -Recurse -Force legacy
 ## 7. Schema migrations
 
 Migrations are additive and automatic at startup, driven by
-`PRAGMA user_version` (current schema version: 5). Before upgrading:
+`PRAGMA user_version` (current schema version: 7). Before upgrading:
 
 1. back up the database and audit log;
 2. stop the service;
@@ -195,7 +163,7 @@ There is no downgrade path. Restore the backup to roll back.
 
 For scoped keys:
 
-1. create a replacement key with the same role and tenant;
+1. create a replacement key with the same role;
 2. distribute it to the client and verify `GET /api/me`;
 3. revoke the old key with `DELETE /api/admin/keys/{id}`;
 4. confirm the old key fails with `401`.
@@ -207,8 +175,7 @@ For the bootstrap `BREACHSIGNAL_API_KEY`:
 3. verify the new bootstrap key works and the old one fails;
 4. revoke any API-created keys that are no longer needed.
 
-The bootstrap key is synced as an `admin` key for tenant `default`; do not
-distribute it to analysts. Scoped keys can be rotated without restarting the
+The bootstrap key is local-instance administrative access; do not distribute it to analysts. Scoped keys can be rotated without restarting the
 service.
 
 ## 9. Data retention
@@ -242,11 +209,11 @@ Do not "clean" the audit log before preserving evidence.
 
 The current design is single-node:
 
-- SQLite databases with WAL; one writer at a time per database;
+- one SQLite database with WAL; one writer at a time;
 - rate limiting and SSE events are shared through SQLite between processes on
   the same node;
-- scan work runs inside the request;
-- tenant isolation is a separate SQLite database per tenant.
+- scan jobs are persisted in SQLite and execute inside the local application;
+- each company runs a separate BreachSignal instance.
 
 For higher volume, the recommended path is:
 
@@ -256,14 +223,14 @@ For higher volume, the recommended path is:
 4. put the API behind a load balancer with shared auth;
 5. keep the audit chain, but anchor it in WORM storage.
 
-None of these are included in 0.0.1. See
+None of these are included in 1.0.1. See
 [SCALE_AND_TRUST.md](SCALE_AND_TRUST.md) for the full gap matrix.
 
 ## 12. Adoption from demo to production
 
 Use [REMEDIATION_MAP.md](REMEDIATION_MAP.md) as the gate checklist. At minimum:
 
-- [ ] all 51 tests pass;
+- [ ] all 75 tests pass with coverage >= 80%;
 - [ ] the Playwright browser smoke test passes;
 - [ ] demo mode is off;
 - [ ] only authorised domains are configured;
@@ -272,7 +239,7 @@ Use [REMEDIATION_MAP.md](REMEDIATION_MAP.md) as the gate checklist. At minimum:
 - [ ] TLS, host allowlist, and origin allowlist are correct;
 - [ ] webhooks have a host allowlist and HMAC secret;
 - [ ] audit anchoring and its immutable remote store are configured if required;
-- [ ] backups of the control and tenant databases and audit logs are working;
+- [ ] backup/verify/restore of the local database and audit data is working;
 - [ ] an owner is assigned for alerts and incident response;
 - [ ] legal/privacy review is complete;
 - [ ] the team understands which layers are simulated.

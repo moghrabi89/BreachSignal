@@ -2,6 +2,27 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.0.1] — 2026-11-05
+
+### Release closure and hardening
+
+- Repaired GitHub Actions SHA pins and validated the release workflow on `main`.
+- Replaced unavailable private-repository CodeQL with portable `Bandit` SAST.
+- Made `pip-audit` blocking and upgraded FastAPI to `0.162.0`, removing the
+  vulnerable legacy Starlette dependency chain.
+- CI validates Python 3.11/3.12/3.13, SBOM, Bandit, dependency audit,
+  Chromium E2E and hardened container build.
+- Added runtime hardening tests for authentication, CSRF, durable scan jobs,
+  crash recovery, sessions, login throttling, SQLite integrity and
+  backup/verify/restore. The suite now contains 75 tests with an 80% coverage gate.
+- Fixed SQLite write-context single-yield semantics and WAL checkpoint locking
+  during online backup.
+- Removed the unused multi-tenant runtime module. API-key creation no longer
+  accepts caller-selected `tenant_id`, and the obsolete tenant inventory
+  endpoint was removed.
+- Aligned runtime/package version and current documentation with the
+  Single-Instance / Single-Company / Single-Admin contract.
+
 ## [0.1.0] — 2026-11-04
 
 ### Real collectors (live by default)
