@@ -313,13 +313,15 @@ Phase 6 exposes authenticated, read-only views over committed SQLite state:
 | Route | Purpose |
 |---|---|
 | `GET /api/adaptive/runs` | Paginated adaptive runs; optional `target` and `status` filters |
-| `GET /api/adaptive/runs/{run_id}` | Run metadata, persisted counts, schema version and FK-integrity status |
+| `GET /api/adaptive/runs/{run_id}` | Run metadata, persisted counts, schema version, FK-integrity status and material delta versus the prior run |
 | `GET /api/adaptive/runs/{run_id}/observations` | Paginated normalized observations |
 | `GET /api/adaptive/runs/{run_id}/hypotheses` | Paginated persisted hypotheses and evidence counts |
 | `GET /api/adaptive/runs/{run_id}/decisions` | Paginated planner decisions, policy result and safe execution state |
 | `GET /api/adaptive/entities/{entity_id}` | Canonical entity and evidence-derived relationships |
 
 All routes inherit the existing API-key/session authentication and rate limits.
+Adaptive run/entity identifiers are normalized to bounded metric path labels so
+Prometheus request metrics do not grow one label value per run or entity.
 Viewer keys may read them; no new write/start endpoint is introduced. The
 existing protected `POST /api/scan` remains the canonical way to start work,
 so target authorization and scan bounds cannot be bypassed through a second

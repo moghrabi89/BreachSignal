@@ -26,6 +26,10 @@
    crash recovery, integrity checks and verified backup/restore.
 9. **Supply chain:** blocking `pip-audit`, Bandit SAST, secret checks, SBOM and
    GitHub Actions pinned to reviewed SHAs.
+10. **Adaptive execution:** deterministic `LOCAL_SAFE` planning, root/subdomain
+    scope enforcement, bounded iteration/execution/retry/time limits, duplicate
+    suppression and cancellation. Planner traces store bounded metadata rather
+    than raw collector payloads or untrusted evidence text.
 
 ## Deployment checklist
 
@@ -46,6 +50,7 @@
 - External audit anchoring is not WORM by itself.
 - No real Tor/Telegram/stealer-market/IAB crawling.
 - TAXII is read-only; Chromium is the current browser E2E target.
+- Adaptive Intelligence v1 is deterministic; it has no LLM, offensive exploit validation, or external adaptive submission under the default LOCAL_SAFE policy.
 
 ## Verification
 

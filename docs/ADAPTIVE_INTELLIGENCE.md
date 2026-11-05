@@ -1,8 +1,11 @@
-# Adaptive Intelligence — Evidence Foundation
+# Adaptive Intelligence v1 — Deterministic Evidence, Planning & Bounded Execution
 
-This document describes the deterministic evidence and hypothesis foundation.
-Phase 2 established normalized evidence; Phase 3 adds a database-backed
-hypothesis lifecycle. No planner action or LLM is active in these phases.
+Adaptive Intelligence v1 is the deterministic intelligence layer above the
+existing BreachSignal collectors. It normalizes evidence, maintains an auditable
+evidence graph and hypothesis state, chooses bounded next actions through a
+rule-based planner and LOCAL_SAFE policy gate, executes only the existing safe
+collector allowlist, persists the result in SQLite, and exposes read-only API/UI
+views. No LLM participates in v1.
 
 ## Observation lifecycle
 
@@ -109,15 +112,17 @@ Contradicting evidence is additive: later support cannot delete it. Confidence
 is recalculated from all evidence relations and the rationale stores the
 calculation terms so the score is explainable.
 
-The scan response exposes only the compact read-only hypothesis summaries needed
-by the existing scan-result UI. Dedicated Adaptive read APIs remain deferred to
-Phase 6.
+The scan response keeps compact hypothesis summaries for compatibility, while
+the authenticated Phase 6 read API exposes committed runs, observations,
+hypotheses, decisions and entity relationships.
 
-## Phase boundary
+## v1 scope boundary
 
-No new collector is introduced. No hypothesis triggers execution, no planner
-decision is made, no adaptive public API family is added, and no LLM is used.
-The compact hypothesis table is read-only.
+Adaptive Intelligence v1 introduces no new scanner family. Hypotheses may
+generate deterministic planner candidates, and selected `LOCAL_SAFE` actions
+may invoke only the existing adaptive-safe collector allowlist through the
+bounded run loop. Dedicated adaptive APIs are read-only; `POST /api/scan`
+remains the canonical execution entry point. No LLM is used.
 
 
 ## Phase 4 planner
@@ -197,8 +202,9 @@ persisted in SQLite. Final closure performs a foreign-key readback. A
 subsequent run uses the persisted previous run as its explicit delta baseline;
 no in-memory state is required.
 
-The existing scan response adds a compact `adaptive_run` summary. Dedicated
-adaptive read/control APIs remain Phase 6 work.
+The existing scan response adds a compact `adaptive_run` summary. Authenticated
+read-only `/api/adaptive/*` endpoints expose committed state for the Phase 7
+workspace; no second adaptive-start endpoint exists.
 
 
 ## Phase 7 — Adaptive Intelligence UX contract
@@ -232,3 +238,19 @@ or service worker, so there is no separate PWA shell to validate in Phase 7.
 Browser acceptance covers desktop, a 390×844 mobile viewport, empty/error/loading
 states, supported hypotheses, saturation, a policy-blocked action, explicit
 LIVE/SIMULATED badges, XSS escaping, and a zero console warning/error gate.
+
+
+## Phase 8 — Release hardening
+
+The final release gate verifies the complete v1 path rather than only individual
+phase behavior. Dedicated tests cover adaptive SQLite backup/restore, atomic
+rollback on invalid graph writes, bounded metric labels for dynamic adaptive
+identifiers, and planner-trace isolation from untrusted evidence text. Existing
+tests retain migration/FK integrity, restart reconstruction, bounded execution,
+duplicate suppression, cancellation, policy blocking, audit provenance and
+secret-safe read models.
+
+Browser E2E covers the Adaptive workspace plus all pre-existing main tabs,
+desktop/mobile layout, loading/empty/error states, LIVE/SIMULATED provenance,
+saturation, policy block, XSS handling and a zero console warning/error gate.
+PWA validation is not applicable because the repository has no PWA shell.

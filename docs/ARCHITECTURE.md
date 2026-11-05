@@ -55,15 +55,16 @@ SQLite schema version **8** is the source of truth. Important tables include
 `assets`, `threats`, `stealers`, `iab_listings`, `scan_jobs`,
 `admin_users`, `sessions`, `login_attempts`, `api_keys`,
 `rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`, `dlq_tasks`, and
-`webhook_replay`. Schema v8 also adds the dormant Adaptive Intelligence
-foundation: `adaptive_runs`, `entities`, `relationships`, `observations`,
+`webhook_replay`. Schema v8 also contains the active Adaptive Intelligence
+v1 state: `adaptive_runs`, `entities`, `relationships`, `observations`,
 `evidence_links`, `hypotheses`, `hypothesis_evidence`, `execution_policies`,
 `planner_candidates`, `planner_decisions`, and `planner_traces`.
 
-The adaptive tables are additive only: Phase 1 does not schedule collectors,
-run a planner, or expose a new public API. Stable deterministic IDs and foreign
-keys make later evidence/hypothesis state auditable without changing v1.0.x
-collector behavior.
+These additive tables back deterministic normalization, evidence graphs,
+hypotheses, planning, bounded execution, authenticated read models, restart
+reconstruction, and the explainable Adaptive Intelligence workspace. They do not
+replace the existing collector/risk tables or change the single-instance SQLite
+deployment contract.
 
 SQLite uses WAL, foreign keys, busy timeout and `BEGIN IMMEDIATE`. Lock
 acquisition is retried before entering the transaction body; the write context
@@ -192,3 +193,37 @@ Every decision persists its rule trigger, score components, policy input,
 policy result, reason, and `collector_executed=false` trace. The default
 policy is `LOCAL_SAFE`, permits only the existing safe local/read collectors,
 and blocks external urlscan submission. No LLM participates in planning.
+
+
+## Adaptive Intelligence v1 runtime
+
+The historical phase sections above describe how the capability was introduced.
+The current integrated runtime is:
+
+```text
+existing collectors
+  -> ObservationNormalizer
+  -> EvidenceGraphService / material delta
+  -> HypothesisEngine
+  -> DeterministicPlanner
+  -> LOCAL_SAFE PolicyGate
+  -> AdaptiveRunService (bounded existing-collector execution)
+  -> saturation / close
+  -> SQLite commit + FK readback
+  -> authenticated read-only /api/adaptive views
+  -> explainable browser workspace
+```
+
+The adaptive loop is bounded by planner iterations, collector executions,
+per-collector retry count, total run timeout, per-action timeout, cancellation,
+scope checks and duplicate-action suppression. External urlscan resubmission is
+blocked under the default `LOCAL_SAFE` policy.
+
+Planner traces contain bounded rule/action/state metadata and do not copy raw
+collector payloads or untrusted evidence text. Request metrics normalize
+adaptive run/entity identifiers to bounded path labels. Online backup/verify/
+restore includes all adaptive tables because they are part of the same SQLite
+SSOT; release tests verify restored adaptive readback and FK integrity.
+
+There is no LLM in Adaptive Intelligence v1 and no new offensive scanner,
+broker, Postgres/Neon dependency, multi-tenant control plane, or PWA shell.

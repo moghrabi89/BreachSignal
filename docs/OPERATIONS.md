@@ -316,3 +316,30 @@ audit chain.
 For incident/restart verification, instantiate the database from the same
 SQLite file and use the adaptive read APIs or database readback. Adaptive state
 is reconstructed from committed rows; no in-memory planner object is required.
+
+
+## Adaptive Intelligence v1 — Frontend and release verification
+
+The `Adaptive Intelligence` workspace is a read-only operational view over
+committed SQLite state. It never starts a collector. Operators can select a
+stored run and inspect material changes, normalized evidence, hypotheses,
+planner decisions, policy blocks and the persisted stop/saturation reason.
+
+Release verification for Adaptive Intelligence v1 includes:
+
+- SQLite `integrity_check` and `foreign_key_check`;
+- v7 → v8 migration and idempotent migration coverage;
+- restart reconstruction of hypotheses, decisions and read APIs;
+- bounded loop, cancellation, duplicate suppression and saturation scenarios;
+- atomic rollback when an adaptive graph write violates referential integrity;
+- backup → verify → restore with adaptive runs, hypotheses and planner traces;
+- planner-trace checks that untrusted evidence text/secrets are not copied into
+  trace/rationale persistence;
+- bounded Prometheus labels for adaptive run/entity routes;
+- Chromium desktop/mobile, loading/error/empty, policy-block, saturation, XSS,
+  existing-tab regression and zero-console-warning/error gates;
+- blocking Ruff, MyPy, coverage, pip-audit, Bandit, secret scan, SBOM and
+  hardened container build in repository CI.
+
+The repository has no PWA manifest or service worker, so PWA validation is
+not applicable to this release.
