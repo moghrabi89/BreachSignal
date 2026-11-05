@@ -10,10 +10,10 @@
 
 - Base main SHA: `046c146d62aa5c99d7018d5ada35731e74fa374c`
 - Feature branch SHA at Phase 0 acceptance: `da5c49eb6655867b7bfd69abf46a5e19f87eba66`
-- Current phase: `Phase 1 — NOT_STARTED`
-- Last completed phase: `Phase 0`
-- CI: `PASS — GitHub Actions run 42037994676 (7/7 jobs)`
-- Coverage: `80% — 75 tests`
+- Current phase: `Phase 2 — NOT_STARTED`
+- Last completed phase: `Phase 1`
+- CI: `PASS — GitHub Actions run 42043262404 (7/7 jobs)`
+- Coverage: `81% — 83 tests`
 - Warnings: `0 validation/product warnings`
 
 ### Phase 0 Baseline Snapshot
@@ -39,7 +39,7 @@
 | Phase | Name | Status | Commit(s) | Local Checks | CI | Warnings | Notes |
 |---|---|---|---|---|---|---|---|
 | 0 | Baseline, Governance & Execution Freeze | PASS | `da5c49e` | PASS — governance/readback | PASS — 42037994676 | 0 | First commit contains only canonical plan/checklist; no product behavior changed |
-| 1 | Adaptive Contracts & SQLite Schema | NOT_STARTED | — | — | — | — | — |
+| 1 | Adaptive Contracts & SQLite Schema | PASS | `5ab861b`, `07b7e94` | PASS — schema/readback tests | PASS — 42043262404 | 0 actionable | Schema v8, typed contracts, deterministic IDs; collector behavior unchanged |
 | 2 | Observation Normalizer & Evidence Graph | NOT_STARTED | — | — | — | — | — |
 | 3 | Hypothesis Engine | NOT_STARTED | — | — | — | — | — |
 | 4 | Deterministic Adaptive Planner | NOT_STARTED | — | — | — | — | — |
@@ -100,12 +100,35 @@
 - Known limitations: local executor does not provide Docker or a materialized repository browser environment; authoritative CI is the phase success gate by policy
 - Next phase: `Phase 1 — Adaptive Contracts & SQLite Schema`
 
+
+### Phase 1 — Adaptive Contracts & SQLite Schema
+
+- Status: `PASS`
+- Commit SHA(s): `5ab861bc51a3c50fb888d0623af9ad1fddeb4810`, `07b7e947575f17c78ca7163629d4511d01aba599`
+- Files changed: `backend/database.py`, `backend/adaptive/contracts.py`, `backend/adaptive/__init__.py`, `tests/test_adaptive_schema.py`, `docs/ARCHITECTURE.md`, `docs/OPERATIONS.md`
+- Schema: `v7 → v8` additive migration; existing v1.0.x data preserved
+- Contracts: `AdaptiveRun`, `Observation`, `Entity`, `Relationship`, `EvidenceLink`, `Hypothesis`, `PlannerCandidate`, `PlannerDecision`, `ExecutionPolicy`, `PlannerTrace`
+- Identity: deterministic namespaced adaptive IDs
+- Persistence: FK-backed adaptive tables, indexes, idempotent run/entity/observation upserts, readback and foreign-key verification
+- Existing collector behavior: `UNCHANGED`
+- Public planner behavior/API: `NONE`
+- CI: `PASS — run 42043262404 — 7/7 jobs`
+- Tests: `83 PASS` on Python 3.11/3.12/3.13
+- Coverage: `81%` (gate remains >= 80%)
+- Security checks: `PASS — pip-audit + Bandit + secret check`
+- Docker: `PASS — Container build`
+- Browser E2E: `PASS — Chromium`
+- Warnings: `0 actionable validation/product warnings`; runner/tool informational hints are non-product and non-blocking
+- Acceptance gate: `PASS`
+- Known limitations: Phase 1 intentionally does not normalize collector output or activate hypotheses/planner logic
+- Next phase: `Phase 2 — Observation Normalizer & Evidence Graph`
+
 ---
 
 ## Final Merge Gate
 
 - [x] Phase 0 PASS
-- [ ] Phase 1 PASS
+- [x] Phase 1 PASS
 - [ ] Phase 2 PASS
 - [ ] Phase 3 PASS
 - [ ] Phase 4 PASS
