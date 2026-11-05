@@ -1048,6 +1048,322 @@ class Database:
             ).fetchone()
         return dict(row) if row else {}
 
+    def persist_adaptive_evidence(self, bundle: dict[str, Any]) -> None:
+        run = bundle["run"]
+        entities = list(bundle.get("entities", []))
+        relationships = list(bundle.get("relationships", []))
+        observations = list(bundle.get("observations", []))
+        evidence_links = list(bundle.get("evidence_links", []))
+
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO adaptive_runs (
+                    id, target, status, trigger, previous_run_id, started_at,
+                    completed_at, created_at, updated_at, provenance_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    target = excluded.target,
+                    status = excluded.status,
+                    trigger = excluded.trigger,
+                    previous_run_id = excluded.previous_run_id,
+                    started_at = excluded.started_at,
+                    completed_at = excluded.completed_at,
+                    updated_at = excluded.updated_at,
+                    provenance_json = excluded.provenance_json
+                """,
+                (
+                    run["id"],
+                    run["target"],
+                    run.get("status", "COMPLETED"),
+                    run.get("trigger", "SCAN"),
+                    run.get("previous_run_id"),
+                    run.get("started_at"),
+                    run.get("completed_at"),
+                    run.get("created_at", _utc_now()),
+                    run.get("updated_at", _utc_now()),
+                    json.dumps(run.get("provenance", {}), ensure_ascii=False, sort_keys=True),
+                ),
+            )
+
+            for entity in entities:
+                conn.execute(
+                    """
+                    INSERT INTO entities (
+                        id, run_id, target, entity_type, natural_key, label,
+                        attributes_json, provenance_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id, entity_type, natural_key) DO UPDATE SET
+                        label = excluded.label,
+                        attributes_json = excluded.attributes_json,
+                        provenance_json = excluded.provenance_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        entity["id"],
+                        entity["run_id"],
+                        entity["target"],
+                        entity["entity_type"],
+                        entity["natural_key"],
+                        entity.get("label", ""),
+                        json.dumps(
+                            entity.get("attributes", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        json.dumps(
+                            entity.get("provenance", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        entity.get("created_at", _utc_now()),
+                        entity.get("updated_at", _utc_now()),
+                    ),
+                )
+
+            for relationship in relationships:
+                conn.execute(
+                    """
+                    INSERT INTO relationships (
+                        id, run_id, source_entity_id, target_entity_id,
+                        relationship_type, attributes_json, provenance_json,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(
+                        run_id, source_entity_id, relationship_type, target_entity_id
+                    ) DO UPDATE SET
+                        attributes_json = excluded.attributes_json,
+                        provenance_json = excluded.provenance_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        relationship["id"],
+                        relationship["run_id"],
+                        relationship["source_entity_id"],
+                        relationship["target_entity_id"],
+                        relationship["relationship_type"],
+                        json.dumps(
+                            relationship.get("attributes", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        json.dumps(
+                            relationship.get("provenance", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        relationship.get("created_at", _utc_now()),
+                        relationship.get("updated_at", _utc_now()),
+                    ),
+                )
+
+            for observation in observations:
+                conn.execute(
+                    """
+                    INSERT INTO observations (
+                        id, run_id, entity_id, collector, observation_type,
+                        natural_key, value_json, confidence, provenance_json,
+                        observed_at, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(
+                        run_id, collector, observation_type, natural_key
+                    ) DO UPDATE SET
+                        entity_id = excluded.entity_id,
+                        value_json = excluded.value_json,
+                        confidence = excluded.confidence,
+                        provenance_json = excluded.provenance_json,
+                        observed_at = excluded.observed_at,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        observation["id"],
+                        observation["run_id"],
+                        observation.get("entity_id"),
+                        observation["collector"],
+                        observation["observation_type"],
+                        observation["natural_key"],
+                        json.dumps(
+                            observation.get("value", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        float(observation.get("confidence", 0.5)),
+                        json.dumps(
+                            observation.get("provenance", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        observation.get("observed_at", _utc_now()),
+                        observation.get("created_at", _utc_now()),
+                        observation.get("updated_at", _utc_now()),
+                    ),
+                )
+
+            for evidence in evidence_links:
+                conn.execute(
+                    """
+                    INSERT INTO evidence_links (
+                        id, run_id, observation_id, entity_id, evidence_type,
+                        artifact_ref, provenance_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(
+                        run_id, observation_id, evidence_type, artifact_ref
+                    ) DO UPDATE SET
+                        entity_id = excluded.entity_id,
+                        provenance_json = excluded.provenance_json
+                    """,
+                    (
+                        evidence["id"],
+                        evidence["run_id"],
+                        evidence["observation_id"],
+                        evidence.get("entity_id"),
+                        evidence["evidence_type"],
+                        evidence.get("artifact_ref", ""),
+                        json.dumps(
+                            evidence.get("provenance", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        evidence.get("created_at", _utc_now()),
+                    ),
+                )
+
+    def latest_adaptive_run(self, target: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM adaptive_runs
+                WHERE LOWER(target) = LOWER(?)
+                ORDER BY created_at DESC, id DESC
+                LIMIT 1
+                """,
+                (target,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def adaptive_entities_for_target(
+        self, target: str, run_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            if run_id:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM entities
+                    WHERE LOWER(target) = LOWER(?) AND run_id = ?
+                    ORDER BY entity_type, natural_key
+                    """,
+                    (target, run_id),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM entities
+                    WHERE LOWER(target) = LOWER(?)
+                    ORDER BY created_at DESC, entity_type, natural_key
+                    """,
+                    (target,),
+                ).fetchall()
+        return [dict(row) for row in rows]
+
+    def adaptive_relationships_for_entity(self, entity_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT r.*,
+                       source.entity_type AS source_type,
+                       source.natural_key AS source_key,
+                       target.entity_type AS target_type,
+                       target.natural_key AS target_key
+                FROM relationships r
+                JOIN entities source ON source.id = r.source_entity_id
+                JOIN entities target ON target.id = r.target_entity_id
+                WHERE r.source_entity_id = ? OR r.target_entity_id = ?
+                ORDER BY r.relationship_type, r.id
+                """,
+                (entity_id, entity_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def adaptive_observations_for_run(self, run_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM observations
+                WHERE run_id = ?
+                ORDER BY collector, observation_type, natural_key
+                """,
+                (run_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def adaptive_evidence_for_reference(self, reference: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT el.*
+                FROM evidence_links el
+                LEFT JOIN hypothesis_evidence he
+                  ON he.evidence_link_id = el.id
+                WHERE el.artifact_ref = ? OR he.hypothesis_id = ?
+                ORDER BY el.created_at, el.id
+                """,
+                (reference, reference),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def adaptive_graph_snapshot(self, run_id: str) -> dict[str, Any]:
+        with self._read() as conn:
+            run_row = conn.execute(
+                "SELECT * FROM adaptive_runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+            entities = [
+                dict(row)
+                for row in conn.execute(
+                    """
+                    SELECT * FROM entities
+                    WHERE run_id = ?
+                    ORDER BY entity_type, natural_key
+                    """,
+                    (run_id,),
+                ).fetchall()
+            ]
+            relationships = [
+                dict(row)
+                for row in conn.execute(
+                    """
+                    SELECT r.*,
+                           source.entity_type AS source_type,
+                           source.natural_key AS source_key,
+                           target.entity_type AS target_type,
+                           target.natural_key AS target_key
+                    FROM relationships r
+                    JOIN entities source ON source.id = r.source_entity_id
+                    JOIN entities target ON target.id = r.target_entity_id
+                    WHERE r.run_id = ?
+                    ORDER BY r.relationship_type, r.id
+                    """,
+                    (run_id,),
+                ).fetchall()
+            ]
+            observations = [
+                dict(row)
+                for row in conn.execute(
+                    """
+                    SELECT * FROM observations
+                    WHERE run_id = ?
+                    ORDER BY collector, observation_type, natural_key
+                    """,
+                    (run_id,),
+                ).fetchall()
+            ]
+        return {
+            "run": dict(run_row) if run_row else None,
+            "entities": entities,
+            "relationships": relationships,
+            "observations": observations,
+        }
+
     def adaptive_readback(self, run_id: str) -> dict[str, Any]:
         count_queries = {
             "entities": "SELECT COUNT(*) FROM entities WHERE run_id = ?",

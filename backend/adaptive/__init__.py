@@ -1,7 +1,4 @@
-"""Adaptive Intelligence v1 contracts.
-
-Phase 1 exposes data contracts and deterministic identity helpers only.
-"""
+"""Adaptive Intelligence v1 contracts and evidence services."""
 
 from backend.adaptive.contracts import (
     AdaptiveRun,
@@ -19,16 +16,21 @@ from backend.adaptive.contracts import (
     Relationship,
     stable_adaptive_id,
 )
+from backend.adaptive.graph import EvidenceGraphService
+from backend.adaptive.normalizer import EvidenceBundle, ObservationNormalizer
 
 __all__ = [
     "AdaptiveRun",
     "AdaptiveRunStatus",
     "Entity",
+    "EvidenceBundle",
+    "EvidenceGraphService",
     "EvidenceLink",
     "ExecutionPolicy",
     "Hypothesis",
     "HypothesisStatus",
     "Observation",
+    "ObservationNormalizer",
     "PlannerCandidate",
     "PlannerDecision",
     "PlannerDecisionType",
