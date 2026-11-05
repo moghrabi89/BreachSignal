@@ -513,32 +513,32 @@ class DeterministicPlanner:
                 "traces": traces,
             }
         )
-        for candidate, decision, trace in zip(
+        for persisted_candidate, persisted_decision, persisted_trace in zip(
             persisted_candidates, decisions, traces, strict=True
         ):
-            input_state = trace["input_state"]
+            input_state = persisted_trace["input_state"]
             self.db.add_audit_log(
                 event_type="PLANNER_DECISION",
-                target_id=str(decision["id"]),
+                target_id=str(persisted_decision["id"]),
                 action_details=(
-                    f"run_id={run_id}; decision={decision['decision']}; "
-                    f"action={candidate['action_type']}; "
-                    f"collector={candidate['collector_name']}; "
+                    f"run_id={run_id}; decision={persisted_decision['decision']}; "
+                    f"action={persisted_candidate['action_type']}; "
+                    f"collector={persisted_candidate['collector_name']}; "
                     f"rule={input_state.get('rule_id', '')}; "
-                    f"score={float(decision['score']):.2f}; "
-                    f"policy={candidate['policy_class']}."
+                    f"score={float(persisted_decision['score']):.2f}; "
+                    f"policy={persisted_candidate['policy_class']}."
                 ),
                 analyst_id=self.actor,
             )
-            if decision["decision"] == PlannerDecisionType.BLOCKED.value:
+            if persisted_decision["decision"] == PlannerDecisionType.BLOCKED.value:
                 self.db.add_audit_log(
                     event_type="POLICY_BLOCK",
-                    target_id=str(decision["id"]),
+                    target_id=str(persisted_decision["id"]),
                     action_details=(
-                        f"run_id={run_id}; action={candidate['action_type']}; "
-                        f"collector={candidate['collector_name']}; "
-                        f"policy={candidate['policy_class']}; "
-                        f"reason={decision['reason']}."
+                        f"run_id={run_id}; action={persisted_candidate['action_type']}; "
+                        f"collector={persisted_candidate['collector_name']}; "
+                        f"policy={persisted_candidate['policy_class']}; "
+                        f"reason={persisted_decision['reason']}."
                     ),
                     analyst_id=self.actor,
                 )
