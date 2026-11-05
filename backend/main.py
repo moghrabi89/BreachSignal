@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path as ApiPath, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -41,6 +41,17 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import metrics
 from backend.adaptive import EvidenceGraphService, ObservationNormalizer, stable_adaptive_id
+from backend.adaptive.api import (
+    AdaptiveEntityDetail,
+    AdaptivePage,
+    AdaptiveRunDetail,
+    adaptive_decision_payload,
+    adaptive_entity_payload,
+    adaptive_hypothesis_payload,
+    adaptive_observation_payload,
+    adaptive_relationship_payload,
+    adaptive_run_payload,
+)
 from backend.auth import (
     CSRF_COOKIE,
     DEFAULT_TENANT,
@@ -1321,6 +1332,158 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         items, total = db.list_scan_jobs(limit=limit, offset=offset)
         return {"items": items, "total": total}
+
+    @api.get("/adaptive/runs", response_model=AdaptivePage)
+    async def list_adaptive_runs_endpoint(
+        target: str | None = Query(default=None, max_length=253),
+        status: str | None = Query(
+            default=None,
+            pattern="^(CREATED|RUNNING|COMPLETED|FAILED|SATURATED)$",
+        ),
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ):
+        normalized_target = None
+        if target:
+            try:
+                normalized_target = normalize_domain(target)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        items, total = db.list_adaptive_runs(
+            limit=limit,
+            offset=offset,
+            target=normalized_target,
+            status=status,
+        )
+        return {
+            "items": [adaptive_run_payload(item) for item in items],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+
+    @api.get("/adaptive/runs/{run_id}", response_model=AdaptiveRunDetail)
+    async def get_adaptive_run_endpoint(
+        run_id: str = ApiPath(
+            min_length=3,
+            max_length=120,
+            pattern=r"^[A-Za-z0-9_.:-]+$",
+        ),
+    ):
+        run = db.get_adaptive_run(run_id)
+        if not run:
+            raise HTTPException(status_code=404, detail="Adaptive run not found")
+        readback = db.adaptive_readback(run_id)
+        return {
+            "run": adaptive_run_payload(run),
+            "counts": readback["counts"],
+            "schema_version": readback["schema_version"],
+            "integrity_ok": not bool(readback["foreign_key_issues"]),
+        }
+
+    @api.get(
+        "/adaptive/runs/{run_id}/observations",
+        response_model=AdaptivePage,
+    )
+    async def list_adaptive_observations_endpoint(
+        run_id: str = ApiPath(
+            min_length=3,
+            max_length=120,
+            pattern=r"^[A-Za-z0-9_.:-]+$",
+        ),
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ):
+        if not db.get_adaptive_run(run_id):
+            raise HTTPException(status_code=404, detail="Adaptive run not found")
+        items, total = db.adaptive_observations_page(
+            run_id,
+            limit=limit,
+            offset=offset,
+        )
+        return {
+            "items": [adaptive_observation_payload(item) for item in items],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+
+    @api.get(
+        "/adaptive/runs/{run_id}/hypotheses",
+        response_model=AdaptivePage,
+    )
+    async def list_adaptive_hypotheses_endpoint(
+        run_id: str = ApiPath(
+            min_length=3,
+            max_length=120,
+            pattern=r"^[A-Za-z0-9_.:-]+$",
+        ),
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ):
+        if not db.get_adaptive_run(run_id):
+            raise HTTPException(status_code=404, detail="Adaptive run not found")
+        items, total = db.adaptive_hypotheses_page(
+            run_id,
+            limit=limit,
+            offset=offset,
+        )
+        return {
+            "items": [adaptive_hypothesis_payload(item) for item in items],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+
+    @api.get(
+        "/adaptive/runs/{run_id}/decisions",
+        response_model=AdaptivePage,
+    )
+    async def list_adaptive_decisions_endpoint(
+        run_id: str = ApiPath(
+            min_length=3,
+            max_length=120,
+            pattern=r"^[A-Za-z0-9_.:-]+$",
+        ),
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ):
+        if not db.get_adaptive_run(run_id):
+            raise HTTPException(status_code=404, detail="Adaptive run not found")
+        items, total = db.adaptive_decisions_page(
+            run_id,
+            limit=limit,
+            offset=offset,
+        )
+        return {
+            "items": [adaptive_decision_payload(item) for item in items],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+
+    @api.get(
+        "/adaptive/entities/{entity_id}",
+        response_model=AdaptiveEntityDetail,
+    )
+    async def get_adaptive_entity_endpoint(
+        entity_id: str = ApiPath(
+            min_length=3,
+            max_length=120,
+            pattern=r"^[A-Za-z0-9_.:-]+$",
+        ),
+    ):
+        entity = db.get_adaptive_entity(entity_id)
+        if not entity:
+            raise HTTPException(status_code=404, detail="Adaptive entity not found")
+        relationships = db.adaptive_relationships_for_entity(entity_id)
+        return {
+            "entity": adaptive_entity_payload(entity),
+            "relationships": [
+                adaptive_relationship_payload(item) for item in relationships
+            ],
+            "relationships_total": len(relationships),
+        }
 
     @api.get(
         "/dlq",

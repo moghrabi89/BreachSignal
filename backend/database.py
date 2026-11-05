@@ -1228,6 +1228,173 @@ class Database:
                     ),
                 )
 
+    def list_adaptive_runs(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        target: str | None = None,
+        status: str | None = None,
+    ) -> tuple[list[dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        where = ["1=1"]
+        params: list[Any] = []
+        if target:
+            where.append("LOWER(target) = LOWER(?)")
+            params.append(target)
+        if status:
+            where.append("UPPER(status) = UPPER(?)")
+            params.append(status)
+        clause = " AND ".join(where)
+        with self._read() as conn:
+            total = int(
+                conn.execute(
+                    f"SELECT COUNT(*) AS c FROM adaptive_runs WHERE {clause}",  # nosec B608 -- static predicates; values parameterized
+                    params,
+                ).fetchone()["c"]
+            )
+            rows = conn.execute(
+                f"""
+                SELECT * FROM adaptive_runs
+                WHERE {clause}
+                ORDER BY created_at DESC, id DESC
+                LIMIT ? OFFSET ?
+                """,  # nosec B608 -- static predicates; values parameterized
+                [*params, limit, offset],
+            ).fetchall()
+        return [dict(row) for row in rows], total
+
+    def get_adaptive_run(self, run_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM adaptive_runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_adaptive_entity(self, entity_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM entities WHERE id = ?",
+                (entity_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def adaptive_observations_page(
+        self, run_id: str, *, limit: int = 50, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        with self._read() as conn:
+            total = int(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM observations WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()["c"]
+            )
+            rows = conn.execute(
+                """
+                SELECT * FROM observations
+                WHERE run_id = ?
+                ORDER BY collector, observation_type, natural_key, id
+                LIMIT ? OFFSET ?
+                """,
+                (run_id, limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows], total
+
+    def adaptive_hypotheses_page(
+        self, run_id: str, *, limit: int = 50, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        with self._read() as conn:
+            total = int(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM hypotheses WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()["c"]
+            )
+            rows = conn.execute(
+                """
+                SELECT
+                    h.*,
+                    (
+                        SELECT COUNT(*) FROM hypothesis_evidence he
+                        WHERE he.hypothesis_id = h.id
+                          AND he.relationship_type IN ('SUPPORTS', 'CONFIRMS')
+                    ) AS supporting_evidence_count,
+                    (
+                        SELECT COUNT(*) FROM hypothesis_evidence he
+                        WHERE he.hypothesis_id = h.id
+                          AND he.relationship_type IN ('CONTRADICTS', 'REJECTS')
+                    ) AS contradicting_evidence_count,
+                    (
+                        SELECT COUNT(*) FROM hypothesis_evidence he
+                        WHERE he.hypothesis_id = h.id
+                          AND he.relationship_type = 'WEAKENS'
+                    ) AS weakening_evidence_count
+                FROM hypotheses h
+                WHERE h.run_id = ?
+                ORDER BY h.hypothesis_type, h.natural_key, h.id
+                LIMIT ? OFFSET ?
+                """,
+                (run_id, limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows], total
+
+    def adaptive_decisions_page(
+        self, run_id: str, *, limit: int = 50, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        with self._read() as conn:
+            total = int(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM planner_decisions WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()["c"]
+            )
+            rows = conn.execute(
+                """
+                SELECT
+                    d.id,
+                    d.run_id,
+                    d.decision,
+                    d.reason,
+                    d.score,
+                    d.decided_at,
+                    c.id AS candidate_id,
+                    c.candidate_key,
+                    c.action_type,
+                    c.collector_name,
+                    c.priority,
+                    c.rationale AS candidate_rationale,
+                    c.policy_class,
+                    c.status AS candidate_status,
+                    c.hypothesis_id,
+                    c.target_entity_id,
+                    p.name AS policy_name,
+                    p.profile AS policy_profile,
+                    p.external_submission_allowed,
+                    t.input_state_json,
+                    t.output_state_json,
+                    t.rationale AS trace_rationale
+                FROM planner_decisions d
+                JOIN planner_candidates c ON c.id = d.candidate_id
+                LEFT JOIN execution_policies p ON p.id = d.policy_id
+                LEFT JOIN planner_traces t
+                  ON t.decision_id = d.id
+                 AND t.event_type = 'PLANNER_DECISION'
+                WHERE d.run_id = ?
+                ORDER BY d.score DESC, c.candidate_key, d.id
+                LIMIT ? OFFSET ?
+                """,
+                (run_id, limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows], total
+
     def latest_adaptive_run(self, target: str) -> dict[str, Any] | None:
         with self._read() as conn:
             row = conn.execute(

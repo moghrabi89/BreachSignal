@@ -65,15 +65,17 @@ class AdaptiveRunService:
         *,
         limits: AdaptiveRunLimits | None = None,
         collector_runner: CollectorRunner | None = None,
+        actor: str = "SOC_AUTOMATION",
     ):
         self.db = db
         self.settings = settings
+        self.actor = actor
         self.limits = limits or AdaptiveRunLimits.from_settings(settings)
         self.collector_runner = collector_runner or run_adaptive_collector
         self.graph = EvidenceGraphService(db)
         self.normalizer = ObservationNormalizer()
-        self.hypotheses = HypothesisEngine(db)
-        self.planner = DeterministicPlanner(db)
+        self.hypotheses = HypothesisEngine(db, actor=actor)
+        self.planner = DeterministicPlanner(db, actor=actor)
 
     async def continue_run(
         self,
@@ -110,6 +112,16 @@ class AdaptiveRunService:
                     "bounds": bounds,
                 }
             },
+        )
+        self.db.add_audit_log(
+            event_type="ADAPTIVE_RUN_STARTED",
+            target_id=run_id,
+            action_details=(
+                f"target={target}; max_iterations={self.limits.max_planner_iterations}; "
+                f"max_executions={self.limits.max_collector_executions}; "
+                f"max_retries={self.limits.max_retries_per_collector}."
+            ),
+            analyst_id=self.actor,
         )
 
         started = time.monotonic()
@@ -310,6 +322,25 @@ class AdaptiveRunService:
             readback = self.db.adaptive_readback(run_id)
             if readback["foreign_key_issues"]:
                 raise RuntimeError("Adaptive readback failed foreign-key integrity")
+            event_type = (
+                "ADAPTIVE_RUN_SATURATED"
+                if terminal_status == "SATURATED"
+                else (
+                    "ADAPTIVE_RUN_FAILED"
+                    if terminal_status == "FAILED"
+                    else "ADAPTIVE_RUN_COMPLETED"
+                )
+            )
+            self.db.add_audit_log(
+                event_type=event_type,
+                target_id=run_id,
+                action_details=(
+                    f"target={target}; status={terminal_status}; "
+                    f"iterations={iterations}; executions={executions}; "
+                    f"stop_reason={stop_reason}."
+                ),
+                analyst_id=self.actor,
+            )
 
             return {
                 "run_id": run_id,
@@ -345,6 +376,15 @@ class AdaptiveRunService:
                         "stop_reason": f"FAILED:{type(exc).__name__}",
                     }
                 },
+            )
+            self.db.add_audit_log(
+                event_type="ADAPTIVE_RUN_FAILED",
+                target_id=run_id,
+                action_details=(
+                    f"target={target}; iterations={iterations}; "
+                    f"executions={executions}; error={type(exc).__name__}."
+                ),
+                analyst_id=self.actor,
             )
             raise
 

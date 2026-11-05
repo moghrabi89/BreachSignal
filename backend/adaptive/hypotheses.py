@@ -80,8 +80,9 @@ class HypothesisEngine:
         HypothesisStatus.SATURATED.value: {HypothesisStatus.SATURATED.value},
     }
 
-    def __init__(self, db: Database):
+    def __init__(self, db: Database, actor: str = "SOC_AUTOMATION"):
         self.db = db
+        self.actor = actor
 
     def create_hypothesis(
         self,
@@ -101,7 +102,8 @@ class HypothesisEngine:
             hypothesis_type_value,
             natural_key,
         )
-        return self.db.create_hypothesis_record(
+        existing = self.db.get_hypothesis(hypothesis_id)
+        record = self.db.create_hypothesis_record(
             {
                 "id": hypothesis_id,
                 "run_id": run_id,
@@ -114,6 +116,17 @@ class HypothesisEngine:
                 "rationale": "Created from deterministic Phase 3 rule; awaiting evidence.",
             }
         )
+        if not existing:
+            self.db.add_audit_log(
+                event_type="HYPOTHESIS_STATE_CHANGED",
+                target_id=hypothesis_id,
+                action_details=(
+                    f"state=NONE->OPEN; type={hypothesis_type_value}; "
+                    f"entity={natural_key}; run_id={run_id}."
+                ),
+                analyst_id=self.actor,
+            )
+        return record
 
     def support_hypothesis(
         self,
@@ -358,6 +371,7 @@ class HypothesisEngine:
                 raise HypothesisTransitionError(
                     "Rejected or saturated hypotheses are closed without explicit new material evidence"
                 )
+            previous_closed_status = current_status
             current = self.db.update_hypothesis_state(
                 hypothesis_id,
                 status=HypothesisStatus.OPEN.value,
@@ -368,6 +382,15 @@ class HypothesisEngine:
                 ),
             )
             current_status = HypothesisStatus.OPEN.value
+            self.db.add_audit_log(
+                event_type="HYPOTHESIS_STATE_CHANGED",
+                target_id=hypothesis_id,
+                action_details=(
+                    f"state={previous_closed_status}->OPEN; "
+                    f"evidence={evidence_link_id}; reason=material_new_evidence."
+                ),
+                analyst_id=self.actor,
+            )
 
         if (
             current_status == HypothesisStatus.CONFIRMED.value
@@ -392,12 +415,23 @@ class HypothesisEngine:
             return self._summary(hypothesis_id)
 
         confidence, explanation = self._recalculate_confidence(hypothesis_id)
+        previous_status = current_status
         self.db.update_hypothesis_state(
             hypothesis_id,
             status=target_status.value,
             confidence=confidence,
             rationale=f"{reason} {explanation}",
         )
+        if previous_status != target_status.value:
+            self.db.add_audit_log(
+                event_type="HYPOTHESIS_STATE_CHANGED",
+                target_id=hypothesis_id,
+                action_details=(
+                    f"state={previous_status}->{target_status.value}; "
+                    f"evidence={evidence_link_id}; relation={relation.value}."
+                ),
+                analyst_id=self.actor,
+            )
         return self._summary(hypothesis_id)
 
     def _recalculate_confidence(self, hypothesis_id: str) -> tuple[float, str]:

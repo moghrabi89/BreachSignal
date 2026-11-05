@@ -250,7 +250,9 @@ async def run_scan(
         adaptive_readback = graph.commit(bundle)
         material_delta = graph.material_delta_since_prior_run(domain, adaptive_run_id)
         if bool(getattr(settings, "adaptive_execution_enabled", False)):
-            adaptive_run = await AdaptiveRunService(db, settings).continue_run(
+            adaptive_run = await AdaptiveRunService(
+                db, settings, actor=actor
+            ).continue_run(
                 run_id=adaptive_run_id,
                 target=domain,
                 criticality=scan_request.criticality.value,
@@ -260,12 +262,16 @@ async def run_scan(
             adaptive_hypotheses = list(adaptive_run["hypotheses"])
             planner_decisions = list(adaptive_run["planner_decisions"])
         else:
-            adaptive_hypotheses = HypothesisEngine(db).generate_for_run(
+            adaptive_hypotheses = HypothesisEngine(
+                db, actor=actor
+            ).generate_for_run(
                 run_id=adaptive_run_id,
                 target=domain,
                 material_delta=material_delta,
             )
-            planner_decisions = DeterministicPlanner(db).plan_run(
+            planner_decisions = DeterministicPlanner(
+                db, actor=actor
+            ).plan_run(
                 run_id=adaptive_run_id,
                 target=domain,
                 criticality=scan_request.criticality.value,

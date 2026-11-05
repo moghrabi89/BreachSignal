@@ -374,8 +374,9 @@ class DeterministicPlanner:
     SELECT_THRESHOLD = 50.0
     DEFER_THRESHOLD = 30.0
 
-    def __init__(self, db: Database):
+    def __init__(self, db: Database, actor: str = "SOC_AUTOMATION"):
         self.db = db
+        self.actor = actor
         self.registry = RuleRegistry(db)
         self.scoring = PlannerScoring()
         self.policy_gate = PolicyGate()
@@ -512,6 +513,35 @@ class DeterministicPlanner:
                 "traces": traces,
             }
         )
+        for candidate, decision, trace in zip(
+            persisted_candidates, decisions, traces, strict=True
+        ):
+            input_state = trace["input_state"]
+            self.db.add_audit_log(
+                event_type="PLANNER_DECISION",
+                target_id=str(decision["id"]),
+                action_details=(
+                    f"run_id={run_id}; decision={decision['decision']}; "
+                    f"action={candidate['action_type']}; "
+                    f"collector={candidate['collector_name']}; "
+                    f"rule={input_state.get('rule_id', '')}; "
+                    f"score={float(decision['score']):.2f}; "
+                    f"policy={candidate['policy_class']}."
+                ),
+                analyst_id=self.actor,
+            )
+            if decision["decision"] == PlannerDecisionType.BLOCKED.value:
+                self.db.add_audit_log(
+                    event_type="POLICY_BLOCK",
+                    target_id=str(decision["id"]),
+                    action_details=(
+                        f"run_id={run_id}; action={candidate['action_type']}; "
+                        f"collector={candidate['collector_name']}; "
+                        f"policy={candidate['policy_class']}; "
+                        f"reason={decision['reason']}."
+                    ),
+                    analyst_id=self.actor,
+                )
         current_ids = {str(item["id"]) for item in decisions}
         return [
             item
