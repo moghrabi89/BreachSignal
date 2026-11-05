@@ -278,3 +278,41 @@ These are safety bounds rather than throughput tuning. Increasing them should
 be treated as an operational policy change. urlscan resubmission remains
 blocked by the Phase 4 `LOCAL_SAFE` policy and is not in the adaptive
 execution allowlist.
+
+
+## Adaptive Intelligence v1 — Phase 6 API and audit controls
+
+Adaptive read endpoints use the existing protected `/api` router. They inherit
+authentication, rate limiting, request IDs, security headers, and the existing
+single-instance authorization model. No dedicated adaptive-start endpoint is
+present: `POST /api/scan` remains the bounded, target-authorized execution
+entry point.
+
+Operational read bounds:
+
+- list endpoints cap `limit` at 200 and require non-negative offsets;
+- run IDs and entity IDs are path-validated;
+- target filters are normalized with the same domain validator used by scans;
+- unknown runs/entities return `404`;
+- raw collector payloads are not returned by adaptive observation APIs;
+- sensitive structured fields are redacted before response-model validation.
+
+Adaptive lifecycle actions append to the existing tamper-evident audit chain.
+Canonical event types are:
+
+- `ADAPTIVE_RUN_STARTED`
+- `PLANNER_DECISION`
+- `POLICY_BLOCK`
+- `HYPOTHESIS_STATE_CHANGED`
+- `ADAPTIVE_RUN_SATURATED`
+- `ADAPTIVE_RUN_COMPLETED`
+- `ADAPTIVE_RUN_FAILED`
+
+The audit event records IDs, bounded state/action metadata, policy result, and
+the authenticated actor propagated by the scan service. It does not copy raw
+collector payloads, credentials, API keys, tokens, or other secrets into the
+audit chain.
+
+For incident/restart verification, instantiate the database from the same
+SQLite file and use the adaptive read APIs or database readback. Adaptive state
+is reconstructed from committed rows; no in-memory planner object is required.
