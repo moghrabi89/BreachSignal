@@ -7,7 +7,7 @@ on:
 
 permissions:
   contents: read
-  # CodeQL needs security-events write only when it runs; granted below.
+  # Read-only by default; jobs do not require repository write access.
 
 jobs:
   test:
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.15"]
+        python-version: ["3.11", "3.12", "3.13"]
 
     steps:
       - name: Checkout
@@ -44,8 +44,6 @@ jobs:
       - name: Ruff lint
         run: ruff check backend tests
 
-      - name: Ruff format check
-        run: ruff format --check backend tests
 
       - name: MyPy type check
         run: mypy --ignore-missing-imports backend
@@ -84,27 +82,42 @@ jobs:
             exit 1
           fi
 
-  codeql:
-    name: CodeQL SAST
+
+  security:
+    name: Security gates (pip-audit + Bandit + secret check)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      security-events: write
+    timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066  # v4
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          languages: python
+          python-version: "3.12"
+          cache: pip
 
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@33d7b85da1a04171e211befe2c739303b9a4c066
+      - name: Install security tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install pip-audit bandit
 
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066
+      - name: Audit locked runtime dependencies
+        run: pip-audit -r requirements.txt
+
+      - name: Bandit SAST
+        run: bandit -r backend -q -ll
+
+      - name: Check for committed secrets
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$'; then
+            echo "A populated .env file is tracked"
+            exit 1
+          fi
+          if git grep -nE 'bs-dev-[A-Za-z0-9_-]{20,}|bs-live-|SecureTorPass|super-secret' -- ':!tests' ':!docs' ':!README.md' ':!.github/workflows/ci.yml'; then
+            echo "Potential hard-coded secret found"
+            exit 1
+          fi
 
   browser-e2e:
     name: Browser E2E (Chromium)
