@@ -1,0 +1,469 @@
+"""Bounded adaptive execution loop for BreachSignal Phase 5."""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from backend.adaptive.contracts import stable_adaptive_id
+from backend.adaptive.graph import EvidenceGraphService
+from backend.adaptive.hypotheses import HypothesisEngine
+from backend.adaptive.normalizer import EvidenceBundle, ObservationNormalizer
+from backend.adaptive.planner import DeterministicPlanner
+from backend.collectors.base import CollectorOutcome
+from backend.collectors.registry import run_adaptive_collector
+from backend.config import Settings
+from backend.database import Database
+from backend.models import ScanRequest
+
+CollectorRunner = Callable[..., Awaitable[CollectorOutcome]]
+CancelCheck = Callable[[], bool]
+
+
+@dataclass(frozen=True)
+class AdaptiveRunLimits:
+    max_planner_iterations: int = 3
+    max_collector_executions: int = 4
+    max_retries_per_collector: int = 1
+    run_timeout_seconds: float = 45.0
+    action_timeout_seconds: float = 10.0
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "AdaptiveRunLimits":
+        return cls(
+            max_planner_iterations=int(
+                getattr(settings, "adaptive_max_planner_iterations", 3)
+            ),
+            max_collector_executions=int(
+                getattr(settings, "adaptive_max_collector_executions", 4)
+            ),
+            max_retries_per_collector=int(
+                getattr(settings, "adaptive_max_retries_per_collector", 1)
+            ),
+            run_timeout_seconds=float(
+                getattr(settings, "adaptive_run_timeout_seconds", 45.0)
+            ),
+            action_timeout_seconds=float(
+                getattr(settings, "adaptive_action_timeout_seconds", 10.0)
+            ),
+        )
+
+
+class AdaptiveRunService:
+    """Execute selected LOCAL_SAFE actions until evidence saturates or bounds fire."""
+
+    VERSION = "phase5-v1"
+    CLOSED_HYPOTHESIS_STATES = {"REJECTED", "SATURATED"}
+
+    def __init__(
+        self,
+        db: Database,
+        settings: Settings,
+        *,
+        limits: AdaptiveRunLimits | None = None,
+        collector_runner: CollectorRunner | None = None,
+    ):
+        self.db = db
+        self.settings = settings
+        self.limits = limits or AdaptiveRunLimits.from_settings(settings)
+        self.collector_runner = collector_runner or run_adaptive_collector
+        self.graph = EvidenceGraphService(db)
+        self.normalizer = ObservationNormalizer()
+        self.hypotheses = HypothesisEngine(db)
+        self.planner = DeterministicPlanner(db)
+
+    async def continue_run(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        criticality: str,
+        request: ScanRequest,
+        material_delta: dict[str, Any] | None = None,
+        is_cancelled: CancelCheck | None = None,
+    ) -> dict[str, Any]:
+        del request
+        snapshot = self.db.adaptive_graph_snapshot(run_id)
+        run = snapshot.get("run")
+        if not run:
+            raise ValueError("Unknown adaptive run")
+        if str(run.get("target", "")).lower() != target.lower():
+            raise ValueError("Adaptive run target does not match requested target")
+
+        previous_run_id = str(run.get("previous_run_id") or "") or None
+        self.db.update_adaptive_run_state(
+            run_id,
+            status="RUNNING",
+            provenance_update={
+                "adaptive_loop": {
+                    "version": self.VERSION,
+                    "bounds": {
+                        "max_planner_iterations": self.limits.max_planner_iterations,
+                        "max_collector_executions": self.limits.max_collector_executions,
+                        "max_retries_per_collector": self.limits.max_retries_per_collector,
+                        "run_timeout_seconds": self.limits.run_timeout_seconds,
+                        "action_timeout_seconds": self.limits.action_timeout_seconds,
+                    },
+                }
+            },
+        )
+
+        started = time.monotonic()
+        executions = 0
+        iterations = 0
+        retry_counts: dict[str, int] = {}
+        executed_signatures: set[str] = set()
+        execution_records: list[dict[str, Any]] = []
+        stop_reason = ""
+        terminal_status = "COMPLETED"
+        delta = material_delta or self.graph.material_delta_since_prior_run(target, run_id)
+
+        try:
+            for iteration in range(self.limits.max_planner_iterations):
+                iterations = iteration + 1
+                if is_cancelled and is_cancelled():
+                    stop_reason, terminal_status = "CANCELLED", "FAILED"
+                    break
+                if time.monotonic() - started >= self.limits.run_timeout_seconds:
+                    stop_reason = "RUN_TIMEOUT"
+                    break
+
+                self.hypotheses.generate_for_run(
+                    run_id=run_id,
+                    target=target,
+                    material_delta=delta,
+                )
+                decisions = self.planner.plan_run(
+                    run_id=run_id,
+                    target=target,
+                    criticality=criticality,
+                    material_delta=delta,
+                    iteration=iteration,
+                )
+                selected = [row for row in decisions if row["decision"] == "SELECTED"]
+                saturation_candidate = any(
+                    row["action"] == "SATURATION_REVIEW" for row in decisions
+                )
+                if not selected:
+                    if saturation_candidate or self._no_material_delta(delta):
+                        stop_reason = (
+                            "REPEATED_NO_YIELD"
+                            if saturation_candidate
+                            else "NO_MATERIAL_DELTA"
+                        )
+                        terminal_status = "SATURATED"
+                    elif self._all_hypotheses_closed(run_id):
+                        stop_reason, terminal_status = "HYPOTHESES_CLOSED", "SATURATED"
+                    else:
+                        stop_reason = "NO_SELECTED_ACTION"
+                    break
+
+                rows = {
+                    str(row["id"]): row
+                    for row in self.db.planner_decisions_for_run(run_id)
+                }
+                executed_this_iteration = 0
+                yielded_this_iteration = 0
+                bound_reached = False
+
+                for decision in selected:
+                    if executions >= self.limits.max_collector_executions:
+                        stop_reason, bound_reached = "MAX_COLLECTOR_EXECUTIONS", True
+                        break
+                    if is_cancelled and is_cancelled():
+                        stop_reason, terminal_status, bound_reached = "CANCELLED", "FAILED", True
+                        break
+                    if time.monotonic() - started >= self.limits.run_timeout_seconds:
+                        stop_reason, bound_reached = "RUN_TIMEOUT", True
+                        break
+
+                    row = rows.get(str(decision["id"]))
+                    if not row:
+                        continue
+                    input_state = self._json_dict(row.get("input_state_json"))
+                    action_target = str(input_state.get("target") or target).lower()
+                    if not self._target_in_scope(target, action_target):
+                        self._record_execution(
+                            run_id, row, iteration, "BLOCKED_SCOPE", action_target,
+                            {
+                                "collector_executed": False,
+                                "reason": "candidate target is outside authorized root scope",
+                            },
+                        )
+                        continue
+
+                    signature = (
+                        f"{row['action_type']}|{row['collector_name']}|{action_target}"
+                    )
+                    is_retry = str(row["action_type"]) == "BOUNDED_DNS_RETRY"
+                    if signature in executed_signatures and not is_retry:
+                        self._record_execution(
+                            run_id, row, iteration, "SKIPPED_DUPLICATE", action_target,
+                            {"collector_executed": False, "duplicate_suppressed": True},
+                        )
+                        continue
+                    if is_retry and retry_counts.get(str(row["collector_name"]), 0) >= (
+                        self.limits.max_retries_per_collector
+                    ):
+                        self._record_execution(
+                            run_id, row, iteration, "SATURATED", action_target,
+                            {"collector_executed": False, "retry_bound_reached": True},
+                        )
+                        continue
+
+                    before = self.graph.material_fingerprint(run_id)
+                    before_snapshot = self.db.adaptive_graph_snapshot(run_id)
+                    outcome = await self.collector_runner(
+                        str(row["collector_name"]),
+                        action_target,
+                        self.settings,
+                        timeout_seconds=self.limits.action_timeout_seconds,
+                    )
+                    bundle = self.normalizer.normalize_outcomes(
+                        target=action_target,
+                        run_id=run_id,
+                        outcomes=[outcome],
+                        previous_run_id=previous_run_id,
+                        trigger="RETEST",
+                    )
+                    self._prepare_action_bundle(
+                        bundle, target, action_target, iteration, before_snapshot
+                    )
+                    self.graph.commit(bundle)
+                    material_yield = before != self.graph.material_fingerprint(run_id)
+
+                    executions += 1
+                    executed_this_iteration += 1
+                    executed_signatures.add(signature)
+                    if is_retry:
+                        retry_counts[str(row["collector_name"])] = (
+                            retry_counts.get(str(row["collector_name"]), 0) + 1
+                        )
+                    if material_yield:
+                        yielded_this_iteration += 1
+
+                    candidate_status = (
+                        "EXECUTED_YIELD" if material_yield else "EXECUTED_NO_YIELD"
+                    )
+                    result_ref = (
+                        f"adaptive:{run_id}:iteration:{iteration}:{row['candidate_id']}"
+                    )
+                    self._record_execution(
+                        run_id, row, iteration, candidate_status, action_target,
+                        {
+                            "collector_executed": True,
+                            "collector_status": outcome.status,
+                            "material_yield": material_yield,
+                            "result_ref": result_ref,
+                            "observation_count": len(bundle.observations),
+                        },
+                    )
+                    execution_records.append(
+                        {
+                            "decision_id": row["id"],
+                            "action": row["action_type"],
+                            "collector": row["collector_name"],
+                            "target": action_target,
+                            "status": candidate_status,
+                            "collector_status": outcome.status,
+                            "material_yield": material_yield,
+                            "result_ref": result_ref,
+                        }
+                    )
+                    delta = self.graph.material_delta_since_prior_run(target, run_id)
+
+                if bound_reached:
+                    break
+                if executed_this_iteration == 0:
+                    stop_reason, terminal_status = "DUPLICATE_OR_RETRY_SATURATION", "SATURATED"
+                    break
+                if yielded_this_iteration == 0:
+                    stop_reason, terminal_status = "REPEATED_NO_YIELD", "SATURATED"
+                    break
+            else:
+                stop_reason = "MAX_PLANNER_ITERATIONS"
+
+            if not stop_reason:
+                stop_reason = "COMPLETED"
+            final_delta = self.graph.material_delta_since_prior_run(target, run_id)
+            final_hypotheses = self.hypotheses.summaries_for_run(run_id)
+            final_decisions = self.planner.summaries_for_run(run_id)
+            self.db.update_adaptive_run_state(
+                run_id,
+                status=terminal_status,
+                provenance_update={
+                    "adaptive_loop_result": {
+                        "iterations": iterations,
+                        "collector_executions": executions,
+                        "stop_reason": stop_reason,
+                    }
+                },
+            )
+            readback = self.db.adaptive_readback(run_id)
+            if readback["foreign_key_issues"]:
+                raise RuntimeError("Adaptive readback failed foreign-key integrity")
+
+            return {
+                "run_id": run_id,
+                "status": terminal_status,
+                "iterations": iterations,
+                "collector_executions": executions,
+                "new_observations": len(final_delta.get("added_observations", []))
+                + len(final_delta.get("changed_observations", [])),
+                "material_delta": final_delta,
+                "open_hypotheses": sum(
+                    1 for item in final_hypotheses
+                    if item["state"] not in self.CLOSED_HYPOTHESIS_STATES
+                ),
+                "selected_actions": execution_records,
+                "skipped_or_blocked_actions": sum(
+                    1 for item in final_decisions
+                    if item["decision"] in {"SKIPPED", "BLOCKED", "DEFERRED"}
+                ),
+                "saturation_reason": stop_reason if terminal_status == "SATURATED" else "",
+                "stop_reason": stop_reason,
+                "hypotheses": final_hypotheses,
+                "planner_decisions": final_decisions,
+                "readback": readback,
+            }
+        except Exception as exc:
+            self.db.update_adaptive_run_state(
+                run_id,
+                status="FAILED",
+                provenance_update={
+                    "adaptive_loop_result": {
+                        "iterations": iterations,
+                        "collector_executions": executions,
+                        "stop_reason": f"FAILED:{type(exc).__name__}",
+                    }
+                },
+            )
+            raise
+
+    def _prepare_action_bundle(
+        self,
+        bundle: EvidenceBundle,
+        owner_target: str,
+        action_target: str,
+        iteration: int,
+        before_snapshot: dict[str, Any],
+    ) -> None:
+        existing_entities = {str(row["id"]): row for row in before_snapshot.get("entities", [])}
+        existing_relationships = {
+            str(row["id"]): row for row in before_snapshot.get("relationships", [])
+        }
+        existing_observations = {
+            str(row["id"]): row for row in before_snapshot.get("observations", [])
+        }
+        bundle.run["target"] = owner_target
+        bundle.run["status"] = "RUNNING"
+        bundle.run["completed_at"] = None
+        bundle.run["provenance"] = {
+            **dict(bundle.run.get("provenance", {})),
+            "adaptive_loop": self.VERSION,
+            "action_target": action_target,
+            "iteration": iteration,
+        }
+        for entity in bundle.entities:
+            entity["target"] = owner_target
+            self._mark_or_preserve_provenance(
+                entity, existing_entities.get(str(entity["id"]))
+            )
+        for relationship in bundle.relationships:
+            self._mark_or_preserve_provenance(
+                relationship, existing_relationships.get(str(relationship["id"]))
+            )
+        for observation in bundle.observations:
+            self._mark_or_preserve_provenance(
+                observation, existing_observations.get(str(observation["id"]))
+            )
+        for evidence in bundle.evidence_links:
+            evidence["provenance"] = {
+                **dict(evidence.get("provenance", {})),
+                "adaptive_action": True,
+                "action_target": action_target,
+                "iteration": iteration,
+            }
+
+    @classmethod
+    def _mark_or_preserve_provenance(
+        cls, record: dict[str, Any], existing: dict[str, Any] | None
+    ) -> None:
+        if existing:
+            prior = cls._json_dict(existing.get("provenance_json"))
+            record["provenance"] = prior or dict(record.get("provenance", {}))
+            return
+        record["provenance"] = {
+            **dict(record.get("provenance", {})),
+            "adaptive_action": True,
+        }
+
+    def _record_execution(
+        self,
+        run_id: str,
+        row: dict[str, Any],
+        iteration: int,
+        candidate_status: str,
+        action_target: str,
+        output_state: dict[str, Any],
+    ) -> None:
+        self.db.record_planner_execution(
+            run_id=run_id,
+            decision_id=str(row["id"]),
+            candidate_id=str(row["candidate_id"]),
+            trace_id=stable_adaptive_id(
+                "planner-execution", run_id, str(row["id"]), candidate_status
+            ),
+            candidate_status=candidate_status,
+            input_state={
+                "iteration": iteration,
+                "action": row["action_type"],
+                "collector": row["collector_name"],
+                "target": action_target,
+            },
+            output_state=output_state,
+            rationale=(
+                f"Phase 5 execution result for {row['action_type']} on {action_target}: "
+                f"{candidate_status}."
+            ),
+        )
+
+    def _all_hypotheses_closed(self, run_id: str) -> bool:
+        hypotheses = self.hypotheses.summaries_for_run(run_id)
+        return bool(hypotheses) and all(
+            item["state"] in self.CLOSED_HYPOTHESIS_STATES for item in hypotheses
+        )
+
+    @staticmethod
+    def _target_in_scope(root: str, candidate: str) -> bool:
+        root = root.lower().strip(".")
+        candidate = candidate.lower().strip(".")
+        return candidate == root or candidate.endswith("." + root)
+
+    @staticmethod
+    def _no_material_delta(delta: dict[str, Any]) -> bool:
+        if not delta or bool(delta.get("is_first_run", False)):
+            return False
+        return not any(
+            delta.get(key)
+            for key in (
+                "added_entities",
+                "removed_entities",
+                "added_relationships",
+                "removed_relationships",
+                "added_observations",
+                "removed_observations",
+                "changed_observations",
+            )
+        )
+
+    @staticmethod
+    def _json_dict(raw: Any) -> dict[str, Any]:
+        try:
+            value = json.loads(raw) if isinstance(raw, str) else raw
+        except (TypeError, ValueError):
+            value = {}
+        return value if isinstance(value, dict) else {}

@@ -387,6 +387,7 @@ class DeterministicPlanner:
         target: str,
         criticality: str,
         material_delta: dict[str, Any],
+        iteration: int = 0,
     ) -> list[dict[str, Any]]:
         run = self.db.adaptive_graph_snapshot(run_id).get("run")
         if not run:
@@ -426,7 +427,7 @@ class DeterministicPlanner:
             )
             candidate_key = (
                 f"{candidate.rule_id}:{candidate.action_type}:"
-                f"{candidate.collector_name}:{candidate.target}"
+                f"{candidate.collector_name}:i{iteration}:{candidate.target}"
             )
             candidate_id = stable_adaptive_id("planner-candidate", run_id, candidate_key)
             decision_id = stable_adaptive_id("planner-decision", run_id, candidate_id)
@@ -468,13 +469,16 @@ class DeterministicPlanner:
             )
             traces.append(
                 {
-                    "id": stable_adaptive_id("planner-trace", run_id, str(sequence)),
+                    "id": stable_adaptive_id(
+                        "planner-trace", run_id, str(iteration), str(sequence)
+                    ),
                     "run_id": run_id,
                     "decision_id": decision_id,
                     "event_type": "PLANNER_DECISION",
-                    "sequence_no": sequence,
+                    "sequence_no": (iteration * 1000) + sequence,
                     "input_state": {
                         "rule_id": candidate.rule_id,
+                        "iteration": iteration,
                         "trigger": candidate.trigger,
                         "target": candidate.target,
                         "hypothesis_id": candidate.hypothesis_id,
@@ -508,7 +512,12 @@ class DeterministicPlanner:
                 "traces": traces,
             }
         )
-        return self.summaries_for_run(run_id)
+        current_ids = {str(item["id"]) for item in decisions}
+        return [
+            item
+            for item in self.summaries_for_run(run_id)
+            if str(item["id"]) in current_ids
+        ]
 
     def summaries_for_run(self, run_id: str) -> list[dict[str, Any]]:
         summaries: list[dict[str, Any]] = []

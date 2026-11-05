@@ -74,6 +74,18 @@ class EvidenceGraphService:
             previous=previous,
         )
 
+    def material_fingerprint(self, run_id: str) -> str:
+        """Fingerprint all material state, including adaptive-action evidence."""
+        snapshot = self.db.adaptive_graph_snapshot(run_id)
+        payload = {
+            "entities": sorted(self._entity_tokens(snapshot, include_action=True)),
+            "relationships": sorted(
+                self._relationship_tokens(snapshot, include_action=True)
+            ),
+            "observations": self._observation_map(snapshot, include_action=True),
+        }
+        return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
     @staticmethod
     def summary(snapshot: dict[str, Any]) -> dict[str, int]:
         return {
@@ -137,14 +149,28 @@ class EvidenceGraphService:
         }
 
     @staticmethod
-    def _entity_tokens(snapshot: dict[str, Any]) -> set[str]:
+    def _action_scoped(row: dict[str, Any]) -> bool:
+        raw = row.get("provenance_json", "{}")
+        try:
+            provenance = json.loads(raw) if isinstance(raw, str) else raw
+        except (TypeError, ValueError):
+            provenance = {}
+        return bool(isinstance(provenance, dict) and provenance.get("adaptive_action"))
+
+    @classmethod
+    def _entity_tokens(
+        cls, snapshot: dict[str, Any], *, include_action: bool = False
+    ) -> set[str]:
         return {
             f"{row['entity_type']}:{row['natural_key']}"
             for row in snapshot.get("entities", [])
+            if include_action or not cls._action_scoped(row)
         }
 
-    @staticmethod
-    def _relationship_tokens(snapshot: dict[str, Any]) -> set[str]:
+    @classmethod
+    def _relationship_tokens(
+        cls, snapshot: dict[str, Any], *, include_action: bool = False
+    ) -> set[str]:
         return {
             (
                 f"{row['source_type']}:{row['source_key']}|"
@@ -152,12 +178,17 @@ class EvidenceGraphService:
                 f"{row['target_type']}:{row['target_key']}"
             )
             for row in snapshot.get("relationships", [])
+            if include_action or not cls._action_scoped(row)
         }
 
-    @staticmethod
-    def _observation_map(snapshot: dict[str, Any]) -> dict[str, str]:
+    @classmethod
+    def _observation_map(
+        cls, snapshot: dict[str, Any], *, include_action: bool = False
+    ) -> dict[str, str]:
         material: dict[str, str] = {}
         for row in snapshot.get("observations", []):
+            if not include_action and cls._action_scoped(row):
+                continue
             observation_type = str(row.get("observation_type", ""))
             if observation_type == "COLLECTOR_RAW":
                 continue

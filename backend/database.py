@@ -1719,6 +1719,115 @@ class Database:
                     ),
                 )
 
+    def update_adaptive_run_state(
+        self,
+        run_id: str,
+        *,
+        status: str,
+        provenance_update: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Persist adaptive-loop state without replacing evidence."""
+        now = _utc_now()
+        terminal = status in {"COMPLETED", "FAILED", "SATURATED"}
+        with self._write() as conn:
+            row = conn.execute(
+                "SELECT * FROM adaptive_runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Unknown adaptive run")
+            provenance = _parse_json(row["provenance_json"], {})
+            if not isinstance(provenance, dict):
+                provenance = {}
+            provenance.update(provenance_update or {})
+            conn.execute(
+                """
+                UPDATE adaptive_runs
+                SET status = ?,
+                    started_at = CASE
+                        WHEN ? = 'RUNNING' THEN COALESCE(started_at, ?)
+                        ELSE started_at
+                    END,
+                    completed_at = ?,
+                    updated_at = ?,
+                    provenance_json = ?
+                WHERE id = ?
+                """,
+                (
+                    status,
+                    status,
+                    now,
+                    now if terminal else None,
+                    now,
+                    json.dumps(provenance, ensure_ascii=False, sort_keys=True),
+                    run_id,
+                ),
+            )
+            updated = conn.execute(
+                "SELECT * FROM adaptive_runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+        return dict(updated) if updated else {}
+
+    def record_planner_execution(
+        self,
+        *,
+        run_id: str,
+        decision_id: str,
+        candidate_id: str,
+        trace_id: str,
+        candidate_status: str,
+        input_state: dict[str, Any],
+        output_state: dict[str, Any],
+        rationale: str,
+    ) -> None:
+        """Append an execution trace and update the candidate lifecycle."""
+        with self._write() as conn:
+            decision = conn.execute(
+                """
+                SELECT 1 FROM planner_decisions
+                WHERE id = ? AND run_id = ? AND candidate_id = ?
+                """,
+                (decision_id, run_id, candidate_id),
+            ).fetchone()
+            if not decision:
+                raise ValueError("Unknown planner decision for adaptive run")
+            conn.execute(
+                """
+                UPDATE planner_candidates
+                SET status = ?, updated_at = ?
+                WHERE id = ? AND run_id = ?
+                """,
+                (candidate_status, _utc_now(), candidate_id, run_id),
+            )
+            sequence = int(
+                conn.execute(
+                    """
+                    SELECT COALESCE(MAX(sequence_no), -1) + 1
+                    FROM planner_traces WHERE run_id = ?
+                    """,
+                    (run_id,),
+                ).fetchone()[0]
+            )
+            conn.execute(
+                """
+                INSERT INTO planner_traces (
+                    id, run_id, decision_id, event_type, sequence_no,
+                    input_state_json, output_state_json, rationale, created_at
+                ) VALUES (?, ?, ?, 'COLLECTOR_EXECUTION', ?, ?, ?, ?, ?)
+                """,
+                (
+                    trace_id,
+                    run_id,
+                    decision_id,
+                    sequence,
+                    json.dumps(input_state, ensure_ascii=False, sort_keys=True),
+                    json.dumps(output_state, ensure_ascii=False, sort_keys=True),
+                    rationale,
+                    _utc_now(),
+                ),
+            )
+
     def planner_decisions_for_run(self, run_id: str) -> list[dict[str, Any]]:
         with self._read() as conn:
             rows = conn.execute(
@@ -1749,7 +1858,9 @@ class Database:
                 FROM planner_decisions d
                 JOIN planner_candidates c ON c.id = d.candidate_id
                 LEFT JOIN execution_policies p ON p.id = d.policy_id
-                LEFT JOIN planner_traces t ON t.decision_id = d.id
+                LEFT JOIN planner_traces t
+                  ON t.decision_id = d.id
+                 AND t.event_type = 'PLANNER_DECISION'
                 WHERE d.run_id = ?
                 ORDER BY d.score DESC, c.candidate_key, d.id
                 """,
