@@ -48,6 +48,29 @@
 
 ---
 
+## Adaptive Intelligence v1
+
+يضيف BreachSignal v1 طبقة ذكاء تكيفي **حتمية وقابلة للتدقيق** فوق المجمعات الحالية، دون إضافة ماسحات هجومية جديدة:
+
+```text
+Collector evidence
+→ Normalize
+→ Evidence Graph
+→ Hypotheses
+→ Deterministic Planner
+→ LOCAL_SAFE Policy Gate
+→ Bounded existing-collector action
+→ Material Delta / Saturation
+→ SQLite Commit + Readback
+```
+
+- جميع الأدلة والفرضيات والقرارات وtraces محفوظة في SQLite schema v8.
+- دورة التنفيذ محدودة بعدد iterations وcollector executions وإعادة المحاولة والوقت، مع إلغاء وduplicate suppression.
+- `LOCAL_SAFE` هو الملف الافتراضي؛ إعادة إرسال urlscan الخارجية محجوبة من الدورة التكيفية.
+- واجهات `/api/adaptive/*` للقراءة فقط؛ `POST /api/scan` يبقى نقطة بدء العمل الوحيدة.
+- الواجهة تعرض ما تغيّر، الأدلة، الفرضيات، قرارات المخطط، وسبب التوقف مع فصل واضح بين `LIVE` و`SIMULATED`.
+- لا يستخدم Adaptive Intelligence v1 أي LLM ولا يدعي وجود GraphQL/DAST/Exploit validation.
+
 ## مصفوفة القدرات الحقيقية
 
 | الطبقة / القدرة | الحالة | ما يحدث فعلاً |
@@ -263,6 +286,7 @@ backend/
   asgi.py              نقطة دخول uvicorn/Docker
   seed.py              بيانات تجريبية وهمية
   collectors/          مجمعات حية + محاكاة + إدخال يدوي
+  adaptive/            التطبيع، Evidence Graph، الفرضيات، المخطط، ودورة التنفيذ المحدودة
   engine/              المخاطر، NLP، STIX (مكتبة stix2)
   services/            خط أنابيب الفحص
 frontend/              واجهة عربية بلا أسرار أو معالجات inline
@@ -286,6 +310,8 @@ legacy/                بيانات النموذج القديم، غير مست�
 | `GET /api/me` | مفتاح أو جلسة | هوية المستخدم ودوره وقدراته |
 | `GET /api/stats`, `/api/threats`, `/api/stealers`, `/api/iab`, `/api/assets` | مفتاح/جلسة (قراءة) | قراءة البيانات مع ترقيم |
 | `POST /api/scan` | `analyst` أو `admin` | فحص سبع طبقات مع فصل الحي عن المحاكى |
+| `GET /api/adaptive/runs*` | مفتاح/جلسة (قراءة) | الدورات، الدليل المطبّع، الفرضيات، القرارات وmaterial delta |
+| `GET /api/adaptive/entities/{entity_id}` | مفتاح/جلسة (قراءة) | الكيان وعلاقاته المستندة إلى الدليل |
 | `POST /api/scans` | `analyst` أو `admin` | إدخال فحص في صف انتظار مُستدام |
 | `GET /api/scans/{job_id}`, `GET /api/scans` | `analyst` أو `admin` | متابعة حالات الفحوصات المستدامة |
 | `POST /api/threats/{id}/override` | `analyst` أو `admin` | تجاوز محلل مع سبب وتدقيق |

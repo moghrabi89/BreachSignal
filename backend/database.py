@@ -25,7 +25,7 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -233,6 +233,192 @@ CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_ip ON login_attempts(ip, attempted_at);
 CREATE INDEX IF NOT EXISTS idx_webhook_replay_seen ON webhook_replay(seen_at);
+"""
+
+_ADAPTIVE_DDL = """
+CREATE TABLE IF NOT EXISTS adaptive_runs (
+    id TEXT PRIMARY KEY,
+    target TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'CREATED',
+    trigger TEXT NOT NULL DEFAULT 'MANUAL',
+    previous_run_id TEXT,
+    started_at TEXT,
+    completed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY (previous_run_id) REFERENCES adaptive_runs(id)
+);
+
+CREATE TABLE IF NOT EXISTS entities (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    target TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    natural_key TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    attributes_json TEXT NOT NULL DEFAULT '{}',
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES adaptive_runs(id) ON DELETE CASCADE,
+    UNIQUE (run_id, entity_type, natural_key)
+);
+
+CREATE TABLE IF NOT EXISTS relationships (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    source_entity_id TEXT NOT NULL,
+    target_entity_id TEXT NOT NULL,
+    relationship_type TEXT NOT NULL,
+    attributes_json TEXT NOT NULL DEFAULT '{}',
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES adaptive_runs(id) ON DELETE CASCADE,
+    FOREIGN KEY (source_entity_id) REFERENCES entities(id) ON DELETE CASCADE,
+    FOREIGN KEY (target_entity_id) REFERENCES entities(id) ON DELETE CASCADE,
+    UNIQUE (run_id, source_entity_id, relationship_type, target_entity_id)
+);
+
+CREATE TABLE IF NOT EXISTS observations (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    entity_id TEXT,
+    collector TEXT NOT NULL,
+    observation_type TEXT NOT NULL,
+    natural_key TEXT NOT NULL,
+    value_json TEXT NOT NULL DEFAULT '{}',
+    confidence REAL NOT NULL DEFAULT 0.5 CHECK (confidence >= 0.0 AND confidence <= 1.0),
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    observed_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES adaptive_runs(id) ON DELETE CASCADE,
+    FOREIGN KEY (entity_id) REFERENCES entities(id) ON DELETE SET NULL,
+    UNIQUE (run_id, collector, observation_type, natural_key)
+);
+
+CREATE TABLE IF NOT EXISTS evidence_links (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    observation_id TEXT NOT NULL,
+    entity_id TEXT,
+    evidence_type TEXT NOT NULL,
+    artifact_ref TEXT NOT NULL DEFAULT '',
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES adaptive_runs(id) ON DELETE CASCADE,
+    FOREIGN KEY (observation_id) REFERENCES observations(id) ON DELETE CASCADE,
+    FOREIGN KEY (entity_id) REFERENCES entities(id) ON DELETE SET NULL,
+    UNIQUE (run_id, observation_id, evidence_type, artifact_ref)
+);
+
+CREATE TABLE IF NOT EXISTS hypotheses (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    target TEXT NOT NULL,
+    hypothesis_type TEXT NOT NULL,
+    natural_key TEXT NOT NULL,
+    statement TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'OPEN',
+    confidence REAL NOT NULL DEFAULT 0.5 CHECK (confidence >= 0.0 AND confidence <= 1.0),
+    rationale TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES adaptive_runs(id) ON DELETE CASCADE,
+    UNIQUE (run_id, hypothesis_type, natural_key)
+);
+
+CREATE TABLE IF NOT EXISTS hypothesis_evidence (
+    hypothesis_id TEXT NOT NULL,
+    evidence_link_id TEXT NOT NULL,
+    relationship_type TEXT NOT NULL,
+    weight REAL NOT NULL DEFAULT 1.0,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (hypothesis_id, evidence_link_id, relationship_type),
+    FOREIGN KEY (hypothesis_id) REFERENCES hypotheses(id) ON DELETE CASCADE,
+    FOREIGN KEY (evidence_link_id) REFERENCES evidence_links(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS execution_policies (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    profile TEXT NOT NULL DEFAULT 'LOCAL_SAFE',
+    allowed_collectors_json TEXT NOT NULL DEFAULT '[]',
+    max_concurrency INTEGER NOT NULL DEFAULT 1 CHECK (max_concurrency >= 1),
+    external_submission_allowed INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES adaptive_runs(id) ON DELETE CASCADE,
+    UNIQUE (run_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS planner_candidates (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    hypothesis_id TEXT,
+    target_entity_id TEXT,
+    candidate_key TEXT NOT NULL,
+    action_type TEXT NOT NULL,
+    collector_name TEXT NOT NULL,
+    priority REAL NOT NULL DEFAULT 0.0,
+    rationale TEXT NOT NULL DEFAULT '',
+    policy_class TEXT NOT NULL DEFAULT 'LOCAL_SAFE',
+    status TEXT NOT NULL DEFAULT 'CANDIDATE',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES adaptive_runs(id) ON DELETE CASCADE,
+    FOREIGN KEY (hypothesis_id) REFERENCES hypotheses(id) ON DELETE SET NULL,
+    FOREIGN KEY (target_entity_id) REFERENCES entities(id) ON DELETE SET NULL,
+    UNIQUE (run_id, candidate_key)
+);
+
+CREATE TABLE IF NOT EXISTS planner_decisions (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    candidate_id TEXT NOT NULL,
+    policy_id TEXT,
+    decision TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    score REAL NOT NULL DEFAULT 0.0,
+    decided_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES adaptive_runs(id) ON DELETE CASCADE,
+    FOREIGN KEY (candidate_id) REFERENCES planner_candidates(id) ON DELETE CASCADE,
+    FOREIGN KEY (policy_id) REFERENCES execution_policies(id) ON DELETE SET NULL,
+    UNIQUE (run_id, candidate_id)
+);
+
+CREATE TABLE IF NOT EXISTS planner_traces (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    decision_id TEXT,
+    event_type TEXT NOT NULL,
+    sequence_no INTEGER NOT NULL,
+    input_state_json TEXT NOT NULL DEFAULT '{}',
+    output_state_json TEXT NOT NULL DEFAULT '{}',
+    rationale TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES adaptive_runs(id) ON DELETE CASCADE,
+    FOREIGN KEY (decision_id) REFERENCES planner_decisions(id) ON DELETE SET NULL,
+    UNIQUE (run_id, sequence_no)
+);
+
+CREATE INDEX IF NOT EXISTS idx_adaptive_runs_target ON adaptive_runs(target, created_at);
+CREATE INDEX IF NOT EXISTS idx_entities_run_type ON entities(run_id, entity_type);
+CREATE INDEX IF NOT EXISTS idx_entities_target ON entities(target);
+CREATE INDEX IF NOT EXISTS idx_relationships_run_source ON relationships(run_id, source_entity_id);
+CREATE INDEX IF NOT EXISTS idx_relationships_run_target ON relationships(run_id, target_entity_id);
+CREATE INDEX IF NOT EXISTS idx_observations_run_type ON observations(run_id, observation_type);
+CREATE INDEX IF NOT EXISTS idx_observations_entity ON observations(entity_id);
+CREATE INDEX IF NOT EXISTS idx_evidence_links_run ON evidence_links(run_id);
+CREATE INDEX IF NOT EXISTS idx_evidence_links_observation ON evidence_links(observation_id);
+CREATE INDEX IF NOT EXISTS idx_hypotheses_run_status ON hypotheses(run_id, status);
+CREATE INDEX IF NOT EXISTS idx_hypotheses_target ON hypotheses(target);
+CREATE INDEX IF NOT EXISTS idx_planner_candidates_run_status ON planner_candidates(run_id, status);
+CREATE INDEX IF NOT EXISTS idx_planner_decisions_run ON planner_decisions(run_id);
+CREATE INDEX IF NOT EXISTS idx_planner_traces_run_sequence ON planner_traces(run_id, sequence_no);
 """
 
 
@@ -472,6 +658,12 @@ class Database:
             if not existing:
                 conn.execute(ddl)
                 logger.info("created table %s", table)
+
+        # Adaptive Intelligence v1 schema (v8). The DDL is intentionally
+        # additive and idempotent so fresh databases and v1.0.x upgrades share
+        # one path without changing collector behavior.
+        conn.executescript(_ADAPTIVE_DDL)
+
         if current < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             logger.info("database schema migrated from %s to %s", current, SCHEMA_VERSION)
@@ -726,6 +918,1182 @@ class Database:
             if isinstance(payload, dict):
                 events.append({"_event_id": int(row["id"]), **payload})
         return events
+
+    # ------------------------------------------------------------------
+    # Adaptive Intelligence persistence foundation (schema v8)
+    # ------------------------------------------------------------------
+    def upsert_adaptive_run(self, run: dict[str, Any]) -> dict[str, Any]:
+        now = _utc_now()
+        created_at = str(run.get("created_at") or now)
+        updated_at = str(run.get("updated_at") or now)
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO adaptive_runs (
+                    id, target, status, trigger, previous_run_id, started_at,
+                    completed_at, created_at, updated_at, provenance_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    target = excluded.target,
+                    status = excluded.status,
+                    trigger = excluded.trigger,
+                    previous_run_id = excluded.previous_run_id,
+                    started_at = excluded.started_at,
+                    completed_at = excluded.completed_at,
+                    updated_at = excluded.updated_at,
+                    provenance_json = excluded.provenance_json
+                """,
+                (
+                    run["id"],
+                    run["target"],
+                    run.get("status", "CREATED"),
+                    run.get("trigger", "MANUAL"),
+                    run.get("previous_run_id"),
+                    run.get("started_at"),
+                    run.get("completed_at"),
+                    created_at,
+                    updated_at,
+                    json.dumps(run.get("provenance", {}), ensure_ascii=False, sort_keys=True),
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM adaptive_runs WHERE id = ?", (run["id"],)
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def upsert_adaptive_entity(self, entity: dict[str, Any]) -> dict[str, Any]:
+        now = _utc_now()
+        created_at = str(entity.get("created_at") or now)
+        updated_at = str(entity.get("updated_at") or now)
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO entities (
+                    id, run_id, target, entity_type, natural_key, label,
+                    attributes_json, provenance_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(run_id, entity_type, natural_key) DO UPDATE SET
+                    label = excluded.label,
+                    attributes_json = excluded.attributes_json,
+                    provenance_json = excluded.provenance_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    entity["id"],
+                    entity["run_id"],
+                    entity["target"],
+                    entity["entity_type"],
+                    entity["natural_key"],
+                    entity.get("label", ""),
+                    json.dumps(entity.get("attributes", {}), ensure_ascii=False, sort_keys=True),
+                    json.dumps(entity.get("provenance", {}), ensure_ascii=False, sort_keys=True),
+                    created_at,
+                    updated_at,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM entities WHERE run_id = ? AND entity_type = ? AND natural_key = ?",
+                (entity["run_id"], entity["entity_type"], entity["natural_key"]),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def upsert_adaptive_observation(self, observation: dict[str, Any]) -> dict[str, Any]:
+        now = _utc_now()
+        observed_at = str(observation.get("observed_at") or now)
+        created_at = str(observation.get("created_at") or now)
+        updated_at = str(observation.get("updated_at") or now)
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO observations (
+                    id, run_id, entity_id, collector, observation_type, natural_key,
+                    value_json, confidence, provenance_json, observed_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(run_id, collector, observation_type, natural_key) DO UPDATE SET
+                    entity_id = excluded.entity_id,
+                    value_json = excluded.value_json,
+                    confidence = excluded.confidence,
+                    provenance_json = excluded.provenance_json,
+                    observed_at = excluded.observed_at,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    observation["id"],
+                    observation["run_id"],
+                    observation.get("entity_id"),
+                    observation["collector"],
+                    observation["observation_type"],
+                    observation["natural_key"],
+                    json.dumps(observation.get("value", {}), ensure_ascii=False, sort_keys=True),
+                    float(observation.get("confidence", 0.5)),
+                    json.dumps(
+                        observation.get("provenance", {}), ensure_ascii=False, sort_keys=True
+                    ),
+                    observed_at,
+                    created_at,
+                    updated_at,
+                ),
+            )
+            row = conn.execute(
+                """
+                SELECT * FROM observations
+                WHERE run_id = ? AND collector = ? AND observation_type = ? AND natural_key = ?
+                """,
+                (
+                    observation["run_id"],
+                    observation["collector"],
+                    observation["observation_type"],
+                    observation["natural_key"],
+                ),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def persist_adaptive_evidence(self, bundle: dict[str, Any]) -> None:
+        run = bundle["run"]
+        entities = list(bundle.get("entities", []))
+        relationships = list(bundle.get("relationships", []))
+        observations = list(bundle.get("observations", []))
+        evidence_links = list(bundle.get("evidence_links", []))
+
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO adaptive_runs (
+                    id, target, status, trigger, previous_run_id, started_at,
+                    completed_at, created_at, updated_at, provenance_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    target = excluded.target,
+                    status = excluded.status,
+                    trigger = excluded.trigger,
+                    previous_run_id = excluded.previous_run_id,
+                    started_at = excluded.started_at,
+                    completed_at = excluded.completed_at,
+                    updated_at = excluded.updated_at,
+                    provenance_json = excluded.provenance_json
+                """,
+                (
+                    run["id"],
+                    run["target"],
+                    run.get("status", "COMPLETED"),
+                    run.get("trigger", "SCAN"),
+                    run.get("previous_run_id"),
+                    run.get("started_at"),
+                    run.get("completed_at"),
+                    run.get("created_at", _utc_now()),
+                    run.get("updated_at", _utc_now()),
+                    json.dumps(run.get("provenance", {}), ensure_ascii=False, sort_keys=True),
+                ),
+            )
+
+            for entity in entities:
+                conn.execute(
+                    """
+                    INSERT INTO entities (
+                        id, run_id, target, entity_type, natural_key, label,
+                        attributes_json, provenance_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id, entity_type, natural_key) DO UPDATE SET
+                        label = excluded.label,
+                        attributes_json = excluded.attributes_json,
+                        provenance_json = excluded.provenance_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        entity["id"],
+                        entity["run_id"],
+                        entity["target"],
+                        entity["entity_type"],
+                        entity["natural_key"],
+                        entity.get("label", ""),
+                        json.dumps(
+                            entity.get("attributes", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        json.dumps(
+                            entity.get("provenance", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        entity.get("created_at", _utc_now()),
+                        entity.get("updated_at", _utc_now()),
+                    ),
+                )
+
+            for relationship in relationships:
+                conn.execute(
+                    """
+                    INSERT INTO relationships (
+                        id, run_id, source_entity_id, target_entity_id,
+                        relationship_type, attributes_json, provenance_json,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(
+                        run_id, source_entity_id, relationship_type, target_entity_id
+                    ) DO UPDATE SET
+                        attributes_json = excluded.attributes_json,
+                        provenance_json = excluded.provenance_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        relationship["id"],
+                        relationship["run_id"],
+                        relationship["source_entity_id"],
+                        relationship["target_entity_id"],
+                        relationship["relationship_type"],
+                        json.dumps(
+                            relationship.get("attributes", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        json.dumps(
+                            relationship.get("provenance", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        relationship.get("created_at", _utc_now()),
+                        relationship.get("updated_at", _utc_now()),
+                    ),
+                )
+
+            for observation in observations:
+                conn.execute(
+                    """
+                    INSERT INTO observations (
+                        id, run_id, entity_id, collector, observation_type,
+                        natural_key, value_json, confidence, provenance_json,
+                        observed_at, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(
+                        run_id, collector, observation_type, natural_key
+                    ) DO UPDATE SET
+                        entity_id = excluded.entity_id,
+                        value_json = excluded.value_json,
+                        confidence = excluded.confidence,
+                        provenance_json = excluded.provenance_json,
+                        observed_at = excluded.observed_at,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        observation["id"],
+                        observation["run_id"],
+                        observation.get("entity_id"),
+                        observation["collector"],
+                        observation["observation_type"],
+                        observation["natural_key"],
+                        json.dumps(
+                            observation.get("value", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        float(observation.get("confidence", 0.5)),
+                        json.dumps(
+                            observation.get("provenance", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        observation.get("observed_at", _utc_now()),
+                        observation.get("created_at", _utc_now()),
+                        observation.get("updated_at", _utc_now()),
+                    ),
+                )
+
+            for evidence in evidence_links:
+                conn.execute(
+                    """
+                    INSERT INTO evidence_links (
+                        id, run_id, observation_id, entity_id, evidence_type,
+                        artifact_ref, provenance_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(
+                        run_id, observation_id, evidence_type, artifact_ref
+                    ) DO UPDATE SET
+                        entity_id = excluded.entity_id,
+                        provenance_json = excluded.provenance_json
+                    """,
+                    (
+                        evidence["id"],
+                        evidence["run_id"],
+                        evidence["observation_id"],
+                        evidence.get("entity_id"),
+                        evidence["evidence_type"],
+                        evidence.get("artifact_ref", ""),
+                        json.dumps(
+                            evidence.get("provenance", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        evidence.get("created_at", _utc_now()),
+                    ),
+                )
+
+    def list_adaptive_runs(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        target: str | None = None,
+        status: str | None = None,
+    ) -> tuple[list[dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        where = ["1=1"]
+        params: list[Any] = []
+        if target:
+            where.append("LOWER(target) = LOWER(?)")
+            params.append(target)
+        if status:
+            where.append("UPPER(status) = UPPER(?)")
+            params.append(status)
+        clause = " AND ".join(where)
+        with self._read() as conn:
+            total = int(
+                conn.execute(
+                    f"SELECT COUNT(*) AS c FROM adaptive_runs WHERE {clause}",  # nosec B608 -- static predicates; values parameterized
+                    params,
+                ).fetchone()["c"]
+            )
+            rows = conn.execute(
+                f"""
+                SELECT * FROM adaptive_runs
+                WHERE {clause}
+                ORDER BY created_at DESC, id DESC
+                LIMIT ? OFFSET ?
+                """,  # nosec B608 -- static predicates; values parameterized
+                [*params, limit, offset],
+            ).fetchall()
+        return [dict(row) for row in rows], total
+
+    def get_adaptive_run(self, run_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM adaptive_runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_adaptive_entity(self, entity_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM entities WHERE id = ?",
+                (entity_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def adaptive_observations_page(
+        self, run_id: str, *, limit: int = 50, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        with self._read() as conn:
+            total = int(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM observations WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()["c"]
+            )
+            rows = conn.execute(
+                """
+                SELECT * FROM observations
+                WHERE run_id = ?
+                ORDER BY collector, observation_type, natural_key, id
+                LIMIT ? OFFSET ?
+                """,
+                (run_id, limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows], total
+
+    def adaptive_hypotheses_page(
+        self, run_id: str, *, limit: int = 50, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        with self._read() as conn:
+            total = int(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM hypotheses WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()["c"]
+            )
+            rows = conn.execute(
+                """
+                SELECT
+                    h.*,
+                    (
+                        SELECT COUNT(*) FROM hypothesis_evidence he
+                        WHERE he.hypothesis_id = h.id
+                          AND he.relationship_type IN ('SUPPORTS', 'CONFIRMS')
+                    ) AS supporting_evidence_count,
+                    (
+                        SELECT COUNT(*) FROM hypothesis_evidence he
+                        WHERE he.hypothesis_id = h.id
+                          AND he.relationship_type IN ('CONTRADICTS', 'REJECTS')
+                    ) AS contradicting_evidence_count,
+                    (
+                        SELECT COUNT(*) FROM hypothesis_evidence he
+                        WHERE he.hypothesis_id = h.id
+                          AND he.relationship_type = 'WEAKENS'
+                    ) AS weakening_evidence_count
+                FROM hypotheses h
+                WHERE h.run_id = ?
+                ORDER BY h.hypothesis_type, h.natural_key, h.id
+                LIMIT ? OFFSET ?
+                """,
+                (run_id, limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows], total
+
+    def adaptive_decisions_page(
+        self, run_id: str, *, limit: int = 50, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        with self._read() as conn:
+            total = int(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM planner_decisions WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()["c"]
+            )
+            rows = conn.execute(
+                """
+                SELECT
+                    d.id,
+                    d.run_id,
+                    d.decision,
+                    d.reason,
+                    d.score,
+                    d.decided_at,
+                    c.id AS candidate_id,
+                    c.candidate_key,
+                    c.action_type,
+                    c.collector_name,
+                    c.priority,
+                    c.rationale AS candidate_rationale,
+                    c.policy_class,
+                    c.status AS candidate_status,
+                    c.hypothesis_id,
+                    c.target_entity_id,
+                    p.name AS policy_name,
+                    p.profile AS policy_profile,
+                    p.external_submission_allowed,
+                    t.input_state_json,
+                    t.output_state_json,
+                    t.rationale AS trace_rationale
+                FROM planner_decisions d
+                JOIN planner_candidates c ON c.id = d.candidate_id
+                LEFT JOIN execution_policies p ON p.id = d.policy_id
+                LEFT JOIN planner_traces t
+                  ON t.decision_id = d.id
+                 AND t.event_type = 'PLANNER_DECISION'
+                WHERE d.run_id = ?
+                ORDER BY d.score DESC, c.candidate_key, d.id
+                LIMIT ? OFFSET ?
+                """,
+                (run_id, limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows], total
+
+    def latest_adaptive_run(self, target: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM adaptive_runs
+                WHERE LOWER(target) = LOWER(?)
+                ORDER BY created_at DESC, id DESC
+                LIMIT 1
+                """,
+                (target,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def adaptive_entities_for_target(
+        self, target: str, run_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            if run_id:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM entities
+                    WHERE LOWER(target) = LOWER(?) AND run_id = ?
+                    ORDER BY entity_type, natural_key
+                    """,
+                    (target, run_id),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM entities
+                    WHERE LOWER(target) = LOWER(?)
+                    ORDER BY created_at DESC, entity_type, natural_key
+                    """,
+                    (target,),
+                ).fetchall()
+        return [dict(row) for row in rows]
+
+    def adaptive_relationships_for_entity(self, entity_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT r.*,
+                       source.entity_type AS source_type,
+                       source.natural_key AS source_key,
+                       target.entity_type AS target_type,
+                       target.natural_key AS target_key
+                FROM relationships r
+                JOIN entities source ON source.id = r.source_entity_id
+                JOIN entities target ON target.id = r.target_entity_id
+                WHERE r.source_entity_id = ? OR r.target_entity_id = ?
+                ORDER BY r.relationship_type, r.id
+                """,
+                (entity_id, entity_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def adaptive_observations_for_run(self, run_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM observations
+                WHERE run_id = ?
+                ORDER BY collector, observation_type, natural_key
+                """,
+                (run_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def adaptive_evidence_for_reference(self, reference: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT el.*
+                FROM evidence_links el
+                LEFT JOIN hypothesis_evidence he
+                  ON he.evidence_link_id = el.id
+                WHERE el.artifact_ref = ? OR he.hypothesis_id = ?
+                ORDER BY el.created_at, el.id
+                """,
+                (reference, reference),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def adaptive_graph_snapshot(self, run_id: str) -> dict[str, Any]:
+        with self._read() as conn:
+            run_row = conn.execute(
+                "SELECT * FROM adaptive_runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+            entities = [
+                dict(row)
+                for row in conn.execute(
+                    """
+                    SELECT * FROM entities
+                    WHERE run_id = ?
+                    ORDER BY entity_type, natural_key
+                    """,
+                    (run_id,),
+                ).fetchall()
+            ]
+            relationships = [
+                dict(row)
+                for row in conn.execute(
+                    """
+                    SELECT r.*,
+                           source.entity_type AS source_type,
+                           source.natural_key AS source_key,
+                           target.entity_type AS target_type,
+                           target.natural_key AS target_key
+                    FROM relationships r
+                    JOIN entities source ON source.id = r.source_entity_id
+                    JOIN entities target ON target.id = r.target_entity_id
+                    WHERE r.run_id = ?
+                    ORDER BY r.relationship_type, r.id
+                    """,
+                    (run_id,),
+                ).fetchall()
+            ]
+            observations = [
+                dict(row)
+                for row in conn.execute(
+                    """
+                    SELECT * FROM observations
+                    WHERE run_id = ?
+                    ORDER BY collector, observation_type, natural_key
+                    """,
+                    (run_id,),
+                ).fetchall()
+            ]
+        return {
+            "run": dict(run_row) if run_row else None,
+            "entities": entities,
+            "relationships": relationships,
+            "observations": observations,
+        }
+
+    def adaptive_evidence_for_run(self, run_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    el.id,
+                    el.run_id,
+                    el.observation_id,
+                    el.entity_id,
+                    el.evidence_type,
+                    el.artifact_ref,
+                    el.provenance_json AS evidence_provenance_json,
+                    el.created_at,
+                    o.collector,
+                    o.observation_type,
+                    o.natural_key AS observation_natural_key,
+                    o.value_json AS observation_value_json,
+                    o.provenance_json AS observation_provenance_json,
+                    e.entity_type,
+                    e.natural_key AS entity_natural_key
+                FROM evidence_links el
+                JOIN observations o ON o.id = el.observation_id
+                LEFT JOIN entities e ON e.id = el.entity_id
+                WHERE el.run_id = ?
+                ORDER BY o.collector, o.observation_type, o.natural_key, el.id
+                """,
+                (run_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_hypothesis_record(self, hypothesis: dict[str, Any]) -> dict[str, Any]:
+        now = str(hypothesis.get("updated_at") or _utc_now())
+        created_at = str(hypothesis.get("created_at") or now)
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO hypotheses (
+                    id, run_id, target, hypothesis_type, natural_key,
+                    statement, status, confidence, rationale,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(run_id, hypothesis_type, natural_key) DO UPDATE SET
+                    statement = excluded.statement,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    hypothesis["id"],
+                    hypothesis["run_id"],
+                    hypothesis["target"],
+                    hypothesis["hypothesis_type"],
+                    hypothesis["natural_key"],
+                    hypothesis["statement"],
+                    hypothesis.get("status", "OPEN"),
+                    float(hypothesis.get("confidence", 0.5)),
+                    hypothesis.get("rationale", ""),
+                    created_at,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                """
+                SELECT * FROM hypotheses
+                WHERE run_id = ? AND hypothesis_type = ? AND natural_key = ?
+                """,
+                (
+                    hypothesis["run_id"],
+                    hypothesis["hypothesis_type"],
+                    hypothesis["natural_key"],
+                ),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def get_hypothesis(self, hypothesis_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM hypotheses WHERE id = ?",
+                (hypothesis_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def add_hypothesis_evidence(
+        self,
+        hypothesis_id: str,
+        evidence_link_id: str,
+        relationship_type: str,
+        weight: float,
+    ) -> bool:
+        with self._write() as conn:
+            hypothesis = conn.execute(
+                "SELECT run_id FROM hypotheses WHERE id = ?",
+                (hypothesis_id,),
+            ).fetchone()
+            if not hypothesis:
+                raise ValueError("Unknown hypothesis")
+            evidence = conn.execute(
+                "SELECT run_id FROM evidence_links WHERE id = ?",
+                (evidence_link_id,),
+            ).fetchone()
+            if not evidence:
+                raise ValueError("Unknown evidence link")
+            if str(hypothesis["run_id"]) != str(evidence["run_id"]):
+                raise ValueError("Hypothesis and evidence must belong to the same adaptive run")
+
+            cursor = conn.execute(
+                """
+                INSERT OR IGNORE INTO hypothesis_evidence (
+                    hypothesis_id, evidence_link_id, relationship_type, weight, created_at
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    hypothesis_id,
+                    evidence_link_id,
+                    relationship_type,
+                    float(weight),
+                    _utc_now(),
+                ),
+            )
+        return bool(cursor.rowcount)
+
+    def update_hypothesis_state(
+        self,
+        hypothesis_id: str,
+        *,
+        status: str,
+        confidence: float,
+        rationale: str,
+    ) -> dict[str, Any]:
+        with self._write() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE hypotheses
+                SET status = ?, confidence = ?, rationale = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (status, float(confidence), rationale, _utc_now(), hypothesis_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Unknown hypothesis")
+            row = conn.execute(
+                "SELECT * FROM hypotheses WHERE id = ?",
+                (hypothesis_id,),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def hypothesis_evidence_rows(self, hypothesis_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    he.hypothesis_id,
+                    he.evidence_link_id,
+                    he.relationship_type,
+                    he.weight,
+                    he.created_at,
+                    el.evidence_type,
+                    el.artifact_ref,
+                    el.provenance_json AS evidence_provenance_json,
+                    o.collector,
+                    o.observation_type,
+                    o.natural_key AS observation_natural_key,
+                    o.value_json AS observation_value_json,
+                    o.provenance_json AS observation_provenance_json
+                FROM hypothesis_evidence he
+                JOIN evidence_links el ON el.id = he.evidence_link_id
+                JOIN observations o ON o.id = el.observation_id
+                WHERE he.hypothesis_id = ?
+                ORDER BY he.created_at, he.evidence_link_id, he.relationship_type
+                """,
+                (hypothesis_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_hypotheses_for_run(self, run_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    h.*,
+                    (
+                        SELECT COUNT(*)
+                        FROM hypothesis_evidence he
+                        WHERE he.hypothesis_id = h.id
+                          AND he.relationship_type IN ('SUPPORTS', 'CONFIRMS')
+                    ) AS supporting_evidence_count,
+                    (
+                        SELECT COUNT(*)
+                        FROM hypothesis_evidence he
+                        WHERE he.hypothesis_id = h.id
+                          AND he.relationship_type IN ('CONTRADICTS', 'REJECTS')
+                    ) AS contradicting_evidence_count,
+                    (
+                        SELECT COUNT(*)
+                        FROM hypothesis_evidence he
+                        WHERE he.hypothesis_id = h.id
+                          AND he.relationship_type = 'WEAKENS'
+                    ) AS weakening_evidence_count
+                FROM hypotheses h
+                WHERE h.run_id = ?
+                ORDER BY h.hypothesis_type, h.natural_key, h.id
+                """,
+                (run_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def persist_planner_plan(self, plan: dict[str, Any]) -> None:
+        policy = plan["policy"]
+        candidates = list(plan.get("candidates", []))
+        decisions = list(plan.get("decisions", []))
+        traces = list(plan.get("traces", []))
+
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO execution_policies (
+                    id, run_id, name, profile, allowed_collectors_json,
+                    max_concurrency, external_submission_allowed,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(run_id, name) DO UPDATE SET
+                    profile = excluded.profile,
+                    allowed_collectors_json = excluded.allowed_collectors_json,
+                    max_concurrency = excluded.max_concurrency,
+                    external_submission_allowed = excluded.external_submission_allowed,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    policy["id"],
+                    policy["run_id"],
+                    policy["name"],
+                    policy.get("profile", "LOCAL_SAFE"),
+                    json.dumps(
+                        policy.get("allowed_collectors", []),
+                        ensure_ascii=False,
+                        sort_keys=True,
+                    ),
+                    int(policy.get("max_concurrency", 1)),
+                    1 if policy.get("external_submission_allowed", False) else 0,
+                    policy.get("created_at", _utc_now()),
+                    policy.get("updated_at", _utc_now()),
+                ),
+            )
+
+            for candidate in candidates:
+                conn.execute(
+                    """
+                    INSERT INTO planner_candidates (
+                        id, run_id, hypothesis_id, target_entity_id, candidate_key,
+                        action_type, collector_name, priority, rationale,
+                        policy_class, status, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id, candidate_key) DO UPDATE SET
+                        hypothesis_id = excluded.hypothesis_id,
+                        target_entity_id = excluded.target_entity_id,
+                        action_type = excluded.action_type,
+                        collector_name = excluded.collector_name,
+                        priority = excluded.priority,
+                        rationale = excluded.rationale,
+                        policy_class = excluded.policy_class,
+                        status = excluded.status,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        candidate["id"],
+                        candidate["run_id"],
+                        candidate.get("hypothesis_id"),
+                        candidate.get("target_entity_id"),
+                        candidate["candidate_key"],
+                        candidate["action_type"],
+                        candidate["collector_name"],
+                        float(candidate["priority"]),
+                        candidate.get("rationale", ""),
+                        candidate.get("policy_class", "LOCAL_SAFE"),
+                        candidate.get("status", "CANDIDATE"),
+                        candidate.get("created_at", _utc_now()),
+                        candidate.get("updated_at", _utc_now()),
+                    ),
+                )
+
+            for decision in decisions:
+                conn.execute(
+                    """
+                    INSERT INTO planner_decisions (
+                        id, run_id, candidate_id, policy_id, decision,
+                        reason, score, decided_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id, candidate_id) DO UPDATE SET
+                        policy_id = excluded.policy_id,
+                        decision = excluded.decision,
+                        reason = excluded.reason,
+                        score = excluded.score,
+                        decided_at = excluded.decided_at
+                    """,
+                    (
+                        decision["id"],
+                        decision["run_id"],
+                        decision["candidate_id"],
+                        decision.get("policy_id"),
+                        decision["decision"],
+                        decision.get("reason", ""),
+                        float(decision.get("score", 0.0)),
+                        decision.get("decided_at", _utc_now()),
+                    ),
+                )
+
+            decision_by_candidate = {
+                str(row["candidate_id"]): str(row["decision"])
+                for row in decisions
+            }
+            for candidate in candidates:
+                decision = decision_by_candidate.get(str(candidate["id"]))
+                if decision:
+                    conn.execute(
+                        """
+                        UPDATE planner_candidates
+                        SET status = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (decision, _utc_now(), candidate["id"]),
+                    )
+
+            for trace in traces:
+                conn.execute(
+                    """
+                    INSERT INTO planner_traces (
+                        id, run_id, decision_id, event_type, sequence_no,
+                        input_state_json, output_state_json, rationale, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id, sequence_no) DO UPDATE SET
+                        decision_id = excluded.decision_id,
+                        event_type = excluded.event_type,
+                        input_state_json = excluded.input_state_json,
+                        output_state_json = excluded.output_state_json,
+                        rationale = excluded.rationale
+                    """,
+                    (
+                        trace["id"],
+                        trace["run_id"],
+                        trace.get("decision_id"),
+                        trace["event_type"],
+                        int(trace["sequence_no"]),
+                        json.dumps(
+                            trace.get("input_state", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        json.dumps(
+                            trace.get("output_state", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        trace.get("rationale", ""),
+                        trace.get("created_at", _utc_now()),
+                    ),
+                )
+
+    def update_adaptive_run_state(
+        self,
+        run_id: str,
+        *,
+        status: str,
+        provenance_update: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Persist adaptive-loop state without replacing evidence."""
+        now = _utc_now()
+        terminal = status in {"COMPLETED", "FAILED", "SATURATED"}
+        with self._write() as conn:
+            row = conn.execute(
+                "SELECT * FROM adaptive_runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Unknown adaptive run")
+            provenance = _parse_json(row["provenance_json"], {})
+            if not isinstance(provenance, dict):
+                provenance = {}
+            provenance.update(provenance_update or {})
+            conn.execute(
+                """
+                UPDATE adaptive_runs
+                SET status = ?,
+                    started_at = CASE
+                        WHEN ? = 'RUNNING' THEN COALESCE(started_at, ?)
+                        ELSE started_at
+                    END,
+                    completed_at = ?,
+                    updated_at = ?,
+                    provenance_json = ?
+                WHERE id = ?
+                """,
+                (
+                    status,
+                    status,
+                    now,
+                    now if terminal else None,
+                    now,
+                    json.dumps(provenance, ensure_ascii=False, sort_keys=True),
+                    run_id,
+                ),
+            )
+            updated = conn.execute(
+                "SELECT * FROM adaptive_runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+        return dict(updated) if updated else {}
+
+    def record_planner_execution(
+        self,
+        *,
+        run_id: str,
+        decision_id: str,
+        candidate_id: str,
+        trace_id: str,
+        candidate_status: str,
+        input_state: dict[str, Any],
+        output_state: dict[str, Any],
+        rationale: str,
+    ) -> None:
+        """Append an execution trace and update the candidate lifecycle."""
+        with self._write() as conn:
+            decision = conn.execute(
+                """
+                SELECT 1 FROM planner_decisions
+                WHERE id = ? AND run_id = ? AND candidate_id = ?
+                """,
+                (decision_id, run_id, candidate_id),
+            ).fetchone()
+            if not decision:
+                raise ValueError("Unknown planner decision for adaptive run")
+            conn.execute(
+                """
+                UPDATE planner_candidates
+                SET status = ?, updated_at = ?
+                WHERE id = ? AND run_id = ?
+                """,
+                (candidate_status, _utc_now(), candidate_id, run_id),
+            )
+            sequence = int(
+                conn.execute(
+                    """
+                    SELECT COALESCE(MAX(sequence_no), -1) + 1
+                    FROM planner_traces WHERE run_id = ?
+                    """,
+                    (run_id,),
+                ).fetchone()[0]
+            )
+            conn.execute(
+                """
+                INSERT INTO planner_traces (
+                    id, run_id, decision_id, event_type, sequence_no,
+                    input_state_json, output_state_json, rationale, created_at
+                ) VALUES (?, ?, ?, 'COLLECTOR_EXECUTION', ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    input_state_json = excluded.input_state_json,
+                    output_state_json = excluded.output_state_json,
+                    rationale = excluded.rationale,
+                    created_at = excluded.created_at
+                """,
+                (
+                    trace_id,
+                    run_id,
+                    decision_id,
+                    sequence,
+                    json.dumps(input_state, ensure_ascii=False, sort_keys=True),
+                    json.dumps(output_state, ensure_ascii=False, sort_keys=True),
+                    rationale,
+                    _utc_now(),
+                ),
+            )
+
+    def planner_decisions_for_run(self, run_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    d.id,
+                    d.run_id,
+                    d.decision,
+                    d.reason,
+                    d.score,
+                    d.decided_at,
+                    c.id AS candidate_id,
+                    c.candidate_key,
+                    c.action_type,
+                    c.collector_name,
+                    c.priority,
+                    c.rationale AS candidate_rationale,
+                    c.policy_class,
+                    c.status AS candidate_status,
+                    c.hypothesis_id,
+                    c.target_entity_id,
+                    p.name AS policy_name,
+                    p.profile AS policy_profile,
+                    p.external_submission_allowed,
+                    t.input_state_json,
+                    t.output_state_json,
+                    t.rationale AS trace_rationale
+                FROM planner_decisions d
+                JOIN planner_candidates c ON c.id = d.candidate_id
+                LEFT JOIN execution_policies p ON p.id = d.policy_id
+                LEFT JOIN planner_traces t
+                  ON t.decision_id = d.id
+                 AND t.event_type = 'PLANNER_DECISION'
+                WHERE d.run_id = ?
+                ORDER BY d.score DESC, c.candidate_key, d.id
+                """,
+                (run_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def planner_candidate_signatures_for_run(self, run_id: str) -> set[str]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT action_type, collector_name, candidate_key
+                FROM planner_candidates
+                WHERE run_id = ?
+                ORDER BY candidate_key
+                """,
+                (run_id,),
+            ).fetchall()
+        return {
+            f"{row['action_type']}|{row['collector_name']}|{row['candidate_key'].rsplit(':', 1)[-1]}"
+            for row in rows
+        }
+
+    def adaptive_readback(self, run_id: str) -> dict[str, Any]:
+        count_queries = {
+            "entities": "SELECT COUNT(*) FROM entities WHERE run_id = ?",
+            "relationships": "SELECT COUNT(*) FROM relationships WHERE run_id = ?",
+            "observations": "SELECT COUNT(*) FROM observations WHERE run_id = ?",
+            "evidence_links": "SELECT COUNT(*) FROM evidence_links WHERE run_id = ?",
+            "hypotheses": "SELECT COUNT(*) FROM hypotheses WHERE run_id = ?",
+            "execution_policies": "SELECT COUNT(*) FROM execution_policies WHERE run_id = ?",
+            "planner_candidates": "SELECT COUNT(*) FROM planner_candidates WHERE run_id = ?",
+            "planner_decisions": "SELECT COUNT(*) FROM planner_decisions WHERE run_id = ?",
+            "planner_traces": "SELECT COUNT(*) FROM planner_traces WHERE run_id = ?",
+        }
+        with self._read() as conn:
+            version = int(conn.execute("PRAGMA user_version").fetchone()[0] or 0)
+            run_row = conn.execute(
+                "SELECT * FROM adaptive_runs WHERE id = ?", (run_id,)
+            ).fetchone()
+            counts = {
+                name: int(conn.execute(query, (run_id,)).fetchone()[0])
+                for name, query in count_queries.items()
+            }
+            counts["hypothesis_evidence"] = int(
+                conn.execute(
+                    """
+                    SELECT COUNT(*) FROM hypothesis_evidence he
+                    JOIN hypotheses h ON h.id = he.hypothesis_id
+                    WHERE h.run_id = ?
+                    """,
+                    (run_id,),
+                ).fetchone()[0]
+            )
+            fk_issues = [dict(row) for row in conn.execute("PRAGMA foreign_key_check").fetchall()]
+        return {
+            "schema_version": version,
+            "run": dict(run_row) if run_row else None,
+            "counts": counts,
+            "foreign_key_issues": fk_issues,
+        }
 
     # ------------------------------------------------------------------
     # Assets

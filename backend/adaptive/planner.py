@@ -1,0 +1,629 @@
+"""Deterministic Adaptive Planner for BreachSignal Phase 4.
+
+The planner chooses and persists candidate next actions. It never executes a
+collector in this phase.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from backend.adaptive.contracts import PlannerDecisionType, stable_adaptive_id
+from backend.collectors.cert_transparency import NAME as CT_COLLECTOR
+from backend.collectors.dns_hygiene import NAME as DNS_COLLECTOR
+from backend.collectors.github_live import NAME as GITHUB_COLLECTOR
+from backend.collectors.surface_osint import NAME as SURFACE_COLLECTOR
+from backend.collectors.urlscan import NAME as URLSCAN_COLLECTOR
+from backend.database import Database
+
+
+def _now() -> str:
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+@dataclass(frozen=True)
+class RuleCandidate:
+    rule_id: str
+    trigger: str
+    action_type: str
+    collector_name: str
+    target: str
+    hypothesis_id: str | None
+    target_entity_id: str | None
+    evidence_strength: float
+    novelty: float
+    expected_information_gain: float
+    execution_cost: float
+    policy_risk: float
+    policy_class: str = "LOCAL_SAFE"
+
+
+class RuleRegistry:
+    """Small, inspectable Phase 4 registry. Rules generate candidates only."""
+
+    RULE_IDS = (
+        "CT_NEW_SUBDOMAIN",
+        "TECHNOLOGY_NEW",
+        "DNS_QUERY_FAILURE",
+        "DNS_HYGIENE_GAP",
+        "EXTERNAL_SCAN_SIGNAL",
+        "SURFACE_CHANGE",
+        "REPEATED_NO_YIELD",
+    )
+    DNS_FAILURES = {"TIMEOUT", "QUERY_FAILED", "MALFORMED_RESPONSE"}
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def candidates(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        material_delta: dict[str, Any],
+        previous_signatures: set[str],
+    ) -> list[RuleCandidate]:
+        hypotheses = self.db.list_hypotheses_for_run(run_id)
+        snapshot = self.db.adaptive_graph_snapshot(run_id)
+        evidence_rows = self.db.adaptive_evidence_for_run(run_id)
+        no_delta = self._no_material_delta(material_delta)
+        generated: list[RuleCandidate] = []
+
+        for hypothesis in hypotheses:
+            state = str(hypothesis["status"])
+            if state in {"REJECTED", "SATURATED"}:
+                continue
+            hypothesis_type = str(hypothesis["hypothesis_type"])
+            natural_key = str(hypothesis["natural_key"])
+            confidence = float(hypothesis["confidence"])
+
+            if hypothesis_type == "NEW_SUBDOMAIN_REQUIRES_SURFACE_REVIEW":
+                entity_id = self._entity_id(snapshot, "DOMAIN", natural_key)
+                for action, collector, info_gain, cost in (
+                    ("SURFACE_RECHECK", SURFACE_COLLECTOR, 20.0, 8.0),
+                    ("DNS_RECHECK", DNS_COLLECTOR, 18.0, 5.0),
+                ):
+                    generated.append(
+                        RuleCandidate(
+                            rule_id="CT_NEW_SUBDOMAIN",
+                            trigger="new CT subdomain observed",
+                            action_type=action,
+                            collector_name=collector,
+                            target=natural_key,
+                            hypothesis_id=str(hypothesis["id"]),
+                            target_entity_id=entity_id,
+                            evidence_strength=confidence * 25.0,
+                            novelty=20.0 if not no_delta else 2.0,
+                            expected_information_gain=info_gain,
+                            execution_cost=cost,
+                            policy_risk=0.0,
+                        )
+                    )
+
+            elif hypothesis_type == "TECHNOLOGY_EXPOSURE_REQUIRES_CONTEXT":
+                entity_id = self._entity_id(snapshot, "TECHNOLOGY", natural_key)
+                generated.append(
+                    RuleCandidate(
+                        rule_id="TECHNOLOGY_NEW",
+                        trigger="technology evidence observed",
+                        action_type="SURFACE_RECHECK",
+                        collector_name=SURFACE_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=entity_id,
+                        evidence_strength=confidence * 25.0,
+                        novelty=16.0 if not no_delta else 2.0,
+                        expected_information_gain=12.0,
+                        execution_cost=8.0,
+                        policy_risk=0.0,
+                    )
+                )
+
+            elif hypothesis_type == "DNS_HYGIENE_GAP":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="DNS_HYGIENE_GAP",
+                        trigger="confirmed DNS hygiene gap",
+                        action_type="DNS_RECHECK",
+                        collector_name=DNS_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=15.0,
+                        execution_cost=5.0,
+                        policy_risk=0.0,
+                    )
+                )
+
+            elif hypothesis_type == "EXTERNAL_SCAN_SIGNAL_REQUIRES_CORRELATION":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="EXTERNAL_SCAN_SIGNAL",
+                        trigger="live external scan signal requires bounded correlation",
+                        action_type="EXTERNAL_SCAN_RECHECK",
+                        collector_name=URLSCAN_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=12.0 if not no_delta else 2.0,
+                        expected_information_gain=12.0,
+                        execution_cost=15.0,
+                        policy_risk=25.0,
+                    )
+                )
+
+            elif hypothesis_type == "SURFACE_CHANGE_REQUIRES_RETEST":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="SURFACE_CHANGE",
+                        trigger="material surface delta",
+                        action_type="SURFACE_RECHECK",
+                        collector_name=SURFACE_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0,
+                        expected_information_gain=18.0,
+                        execution_cost=8.0,
+                        policy_risk=0.0,
+                    )
+                )
+
+        for evidence in evidence_rows:
+            observation_type = str(evidence.get("observation_type", ""))
+            if not observation_type.startswith("DNS_"):
+                continue
+            try:
+                value = json.loads(str(evidence.get("observation_value_json") or "{}"))
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(value, dict):
+                continue
+            state = str(value.get("state", "")).upper()
+            if state not in self.DNS_FAILURES:
+                continue
+            generated.append(
+                RuleCandidate(
+                    rule_id="DNS_QUERY_FAILURE",
+                    trigger=f"DNS query failure state={state}",
+                    action_type="BOUNDED_DNS_RETRY",
+                    collector_name=DNS_COLLECTOR,
+                    target=target,
+                    hypothesis_id=None,
+                    target_entity_id=self._entity_id(snapshot, "DOMAIN", target),
+                    evidence_strength=12.5,
+                    novelty=20.0 if not no_delta else 2.0,
+                    expected_information_gain=18.0,
+                    execution_cost=5.0,
+                    policy_risk=0.0,
+                )
+            )
+
+        if no_delta and self._has_repeated_candidate(generated, previous_signatures):
+            generated.append(
+                RuleCandidate(
+                    rule_id="REPEATED_NO_YIELD",
+                    trigger="same material state and repeated candidate signature",
+                    action_type="SATURATION_REVIEW",
+                    collector_name="INTERNAL",
+                    target=target,
+                    hypothesis_id=None,
+                    target_entity_id=self._entity_id(snapshot, "DOMAIN", target),
+                    evidence_strength=10.0,
+                    novelty=0.0,
+                    expected_information_gain=0.0,
+                    execution_cost=0.0,
+                    policy_risk=0.0,
+                )
+            )
+
+        return self._dedupe(generated)
+
+    @staticmethod
+    def _entity_id(
+        snapshot: dict[str, Any], entity_type: str, natural_key: str
+    ) -> str | None:
+        for row in snapshot.get("entities", []):
+            if (
+                str(row.get("entity_type")) == entity_type
+                and str(row.get("natural_key")) == natural_key
+            ):
+                return str(row["id"])
+        return None
+
+    @staticmethod
+    def _no_material_delta(delta: dict[str, Any]) -> bool:
+        if not delta or bool(delta.get("is_first_run", False)):
+            return False
+        keys = (
+            "added_entities",
+            "removed_entities",
+            "added_relationships",
+            "removed_relationships",
+            "added_observations",
+            "removed_observations",
+            "changed_observations",
+        )
+        return not any(delta.get(key) for key in keys)
+
+    @staticmethod
+    def _signature(candidate: RuleCandidate) -> str:
+        return (
+            f"{candidate.action_type}|{candidate.collector_name}|{candidate.target}"
+        )
+
+    def _has_repeated_candidate(
+        self,
+        candidates: list[RuleCandidate],
+        previous_signatures: set[str],
+    ) -> bool:
+        return any(self._signature(candidate) in previous_signatures for candidate in candidates)
+
+    @staticmethod
+    def _dedupe(candidates: list[RuleCandidate]) -> list[RuleCandidate]:
+        unique: dict[str, RuleCandidate] = {}
+        for candidate in candidates:
+            key = (
+                f"{candidate.rule_id}|{candidate.action_type}|"
+                f"{candidate.collector_name}|{candidate.target}|"
+                f"{candidate.hypothesis_id or '-'}"
+            )
+            unique.setdefault(key, candidate)
+        return list(unique.values())
+
+
+class PlannerScoring:
+    """Bounded and inspectable priority scoring."""
+
+    CRITICALITY = {
+        "LOW": 5.0,
+        "MEDIUM": 10.0,
+        "HIGH": 15.0,
+        "CRITICAL": 20.0,
+    }
+
+    def score(
+        self,
+        candidate: RuleCandidate,
+        *,
+        criticality: str,
+        no_material_delta: bool,
+    ) -> tuple[float, dict[str, float]]:
+        components = {
+            "evidence_strength": self._bounded(candidate.evidence_strength, 0.0, 25.0),
+            "novelty": self._bounded(candidate.novelty, 0.0, 20.0),
+            "target_criticality": self.CRITICALITY.get(criticality.upper(), 10.0),
+            "expected_information_gain": self._bounded(
+                candidate.expected_information_gain, 0.0, 20.0
+            ),
+            "execution_cost": self._bounded(candidate.execution_cost, 0.0, 15.0),
+            "repetition_penalty": 20.0 if no_material_delta else 0.0,
+            "policy_risk": self._bounded(candidate.policy_risk, 0.0, 25.0),
+        }
+        score = (
+            components["evidence_strength"]
+            + components["novelty"]
+            + components["target_criticality"]
+            + components["expected_information_gain"]
+            - components["execution_cost"]
+            - components["repetition_penalty"]
+            - components["policy_risk"]
+        )
+        return round(self._bounded(score, 0.0, 100.0), 2), components
+
+    @staticmethod
+    def _bounded(value: float, minimum: float, maximum: float) -> float:
+        return max(minimum, min(maximum, float(value)))
+
+
+class PolicyGate:
+    """LOCAL_SAFE policy gate. It cannot execute anything."""
+
+    DEFAULT_ALLOWED = (
+        SURFACE_COLLECTOR,
+        DNS_COLLECTOR,
+        CT_COLLECTOR,
+        GITHUB_COLLECTOR,
+    )
+
+    def policy_for_run(self, run_id: str) -> dict[str, Any]:
+        now = _now()
+        return {
+            "id": stable_adaptive_id("policy", run_id, "phase4-local-safe"),
+            "run_id": run_id,
+            "name": "phase4-local-safe",
+            "profile": "LOCAL_SAFE",
+            "allowed_collectors": list(self.DEFAULT_ALLOWED),
+            "max_concurrency": 1,
+            "external_submission_allowed": False,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    def evaluate(
+        self,
+        candidate: RuleCandidate,
+        policy: dict[str, Any],
+    ) -> tuple[bool, str]:
+        if candidate.action_type == "SATURATION_REVIEW" and candidate.collector_name == "INTERNAL":
+            return True, "Internal saturation review is non-executing and LOCAL_SAFE."
+
+        if candidate.policy_class != "LOCAL_SAFE":
+            return False, "Candidate policy class is outside LOCAL_SAFE."
+
+        if candidate.collector_name == URLSCAN_COLLECTOR:
+            if not bool(policy.get("external_submission_allowed", False)):
+                return False, "External submission is disabled by LOCAL_SAFE policy."
+
+        allowed = {str(value) for value in policy.get("allowed_collectors", [])}
+        if candidate.collector_name not in allowed:
+            return False, "Collector is not present in the LOCAL_SAFE allowlist."
+
+        return True, "Candidate satisfies LOCAL_SAFE policy."
+
+
+class DeterministicPlanner:
+    SELECT_THRESHOLD = 50.0
+    DEFER_THRESHOLD = 30.0
+
+    def __init__(self, db: Database, actor: str = "SOC_AUTOMATION"):
+        self.db = db
+        self.actor = actor
+        self.registry = RuleRegistry(db)
+        self.scoring = PlannerScoring()
+        self.policy_gate = PolicyGate()
+
+    def plan_run(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        criticality: str,
+        material_delta: dict[str, Any],
+        iteration: int = 0,
+    ) -> list[dict[str, Any]]:
+        run = self.db.adaptive_graph_snapshot(run_id).get("run")
+        if not run:
+            raise ValueError("Unknown adaptive run")
+
+        previous_run_id = str(run.get("previous_run_id") or "")
+        previous_signatures = (
+            self.db.planner_candidate_signatures_for_run(previous_run_id)
+            if previous_run_id
+            else set()
+        )
+        no_delta = RuleRegistry._no_material_delta(material_delta)
+        candidates = self.registry.candidates(
+            run_id=run_id,
+            target=target,
+            material_delta=material_delta,
+            previous_signatures=previous_signatures,
+        )
+        policy = self.policy_gate.policy_for_run(run_id)
+
+        persisted_candidates: list[dict[str, Any]] = []
+        decisions: list[dict[str, Any]] = []
+        traces: list[dict[str, Any]] = []
+
+        for sequence, candidate in enumerate(candidates):
+            score, components = self.scoring.score(
+                candidate,
+                criticality=criticality,
+                no_material_delta=no_delta,
+            )
+            allowed, policy_reason = self.policy_gate.evaluate(candidate, policy)
+            decision, reason = self._decision(
+                candidate,
+                score=score,
+                policy_allowed=allowed,
+                policy_reason=policy_reason,
+            )
+            candidate_key = (
+                f"{candidate.rule_id}:{candidate.action_type}:"
+                f"{candidate.collector_name}:i{iteration}:{candidate.target}"
+            )
+            candidate_id = stable_adaptive_id("planner-candidate", run_id, candidate_key)
+            decision_id = stable_adaptive_id("planner-decision", run_id, candidate_id)
+            rationale = self._rationale(
+                candidate=candidate,
+                components=components,
+                score=score,
+                policy_reason=policy_reason,
+            )
+            now = _now()
+            persisted_candidates.append(
+                {
+                    "id": candidate_id,
+                    "run_id": run_id,
+                    "hypothesis_id": candidate.hypothesis_id,
+                    "target_entity_id": candidate.target_entity_id,
+                    "candidate_key": candidate_key,
+                    "action_type": candidate.action_type,
+                    "collector_name": candidate.collector_name,
+                    "priority": score,
+                    "rationale": rationale,
+                    "policy_class": candidate.policy_class,
+                    "status": "CANDIDATE",
+                    "created_at": now,
+                    "updated_at": now,
+                }
+            )
+            decisions.append(
+                {
+                    "id": decision_id,
+                    "run_id": run_id,
+                    "candidate_id": candidate_id,
+                    "policy_id": policy["id"],
+                    "decision": decision.value,
+                    "reason": reason,
+                    "score": score,
+                    "decided_at": now,
+                }
+            )
+            traces.append(
+                {
+                    "id": stable_adaptive_id(
+                        "planner-trace", run_id, str(iteration), str(sequence)
+                    ),
+                    "run_id": run_id,
+                    "decision_id": decision_id,
+                    "event_type": "PLANNER_DECISION",
+                    "sequence_no": (iteration * 1000) + sequence,
+                    "input_state": {
+                        "rule_id": candidate.rule_id,
+                        "iteration": iteration,
+                        "trigger": candidate.trigger,
+                        "target": candidate.target,
+                        "hypothesis_id": candidate.hypothesis_id,
+                        "criticality": criticality,
+                        "no_material_delta": no_delta,
+                        "score_components": components,
+                        "policy": {
+                            "profile": policy["profile"],
+                            "external_submission_allowed": policy[
+                                "external_submission_allowed"
+                            ],
+                            "allowed_collectors": policy["allowed_collectors"],
+                        },
+                    },
+                    "output_state": {
+                        "decision": decision.value,
+                        "priority": score,
+                        "policy_allowed": allowed,
+                        "collector_executed": False,
+                    },
+                    "rationale": rationale,
+                    "created_at": now,
+                }
+            )
+
+        self.db.persist_planner_plan(
+            {
+                "policy": policy,
+                "candidates": persisted_candidates,
+                "decisions": decisions,
+                "traces": traces,
+            }
+        )
+        for persisted_candidate, persisted_decision, persisted_trace in zip(
+            persisted_candidates, decisions, traces, strict=True
+        ):
+            input_state = persisted_trace["input_state"]
+            self.db.add_audit_log(
+                event_type="PLANNER_DECISION",
+                target_id=str(persisted_decision["id"]),
+                action_details=(
+                    f"run_id={run_id}; decision={persisted_decision['decision']}; "
+                    f"action={persisted_candidate['action_type']}; "
+                    f"collector={persisted_candidate['collector_name']}; "
+                    f"rule={input_state.get('rule_id', '')}; "
+                    f"score={float(persisted_decision['score']):.2f}; "
+                    f"policy={persisted_candidate['policy_class']}."
+                ),
+                analyst_id=self.actor,
+            )
+            if persisted_decision["decision"] == PlannerDecisionType.BLOCKED.value:
+                self.db.add_audit_log(
+                    event_type="POLICY_BLOCK",
+                    target_id=str(persisted_decision["id"]),
+                    action_details=(
+                        f"run_id={run_id}; action={persisted_candidate['action_type']}; "
+                        f"collector={persisted_candidate['collector_name']}; "
+                        f"policy={persisted_candidate['policy_class']}; "
+                        f"reason={persisted_decision['reason']}."
+                    ),
+                    analyst_id=self.actor,
+                )
+        current_ids = {str(item["id"]) for item in decisions}
+        return [
+            item
+            for item in self.summaries_for_run(run_id)
+            if str(item["id"]) in current_ids
+        ]
+
+    def summaries_for_run(self, run_id: str) -> list[dict[str, Any]]:
+        summaries: list[dict[str, Any]] = []
+        for row in self.db.planner_decisions_for_run(run_id):
+            raw_input = row.get("input_state_json", "{}")
+            try:
+                input_state = json.loads(raw_input) if isinstance(raw_input, str) else raw_input
+            except (TypeError, ValueError):
+                input_state = {}
+            if not isinstance(input_state, dict):
+                input_state = {}
+            summaries.append(
+                {
+                    "id": row["id"],
+                    "decision": row["decision"],
+                    "action": row["action_type"],
+                    "collector": row["collector_name"],
+                    "priority": round(float(row["priority"]), 2),
+                    "trigger": input_state.get("trigger", ""),
+                    "rule_id": input_state.get("rule_id", ""),
+                    "reason": row["reason"],
+                    "policy_result": (
+                        "PASS"
+                        if row["decision"] != PlannerDecisionType.BLOCKED.value
+                        else "BLOCKED"
+                    ),
+                    "status": row["candidate_status"],
+                }
+            )
+        return summaries
+
+    def _decision(
+        self,
+        candidate: RuleCandidate,
+        *,
+        score: float,
+        policy_allowed: bool,
+        policy_reason: str,
+    ) -> tuple[PlannerDecisionType, str]:
+        if not policy_allowed:
+            return PlannerDecisionType.BLOCKED, policy_reason
+        if candidate.action_type == "SATURATION_REVIEW":
+            return (
+                PlannerDecisionType.DEFERRED,
+                "Saturation is only a candidate in Phase 4; Phase 5 owns branch closure.",
+            )
+        if score >= self.SELECT_THRESHOLD:
+            return (
+                PlannerDecisionType.SELECTED,
+                "Priority meets the deterministic selection threshold; execution is deferred to Phase 5.",
+            )
+        if score >= self.DEFER_THRESHOLD:
+            return (
+                PlannerDecisionType.DEFERRED,
+                "Priority is below selection threshold but retains information value.",
+            )
+        return (
+            PlannerDecisionType.SKIPPED,
+            "Priority is below the deterministic defer threshold.",
+        )
+
+    @staticmethod
+    def _rationale(
+        *,
+        candidate: RuleCandidate,
+        components: dict[str, float],
+        score: float,
+        policy_reason: str,
+    ) -> str:
+        return (
+            f"rule={candidate.rule_id}; trigger={candidate.trigger}; "
+            f"score={score:.2f}; evidence_strength={components['evidence_strength']:.2f}; "
+            f"novelty={components['novelty']:.2f}; "
+            f"target_criticality={components['target_criticality']:.2f}; "
+            f"information_gain={components['expected_information_gain']:.2f}; "
+            f"execution_cost=-{components['execution_cost']:.2f}; "
+            f"repetition_penalty=-{components['repetition_penalty']:.2f}; "
+            f"policy_risk=-{components['policy_risk']:.2f}; "
+            f"policy={policy_reason}"
+        )

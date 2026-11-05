@@ -24,6 +24,8 @@ _ID_SEGMENT_PATTERNS = [
     re.compile(r"/iab/[^/]+"),
     re.compile(r"/admin/keys/[^/]+"),
     re.compile(r"/dlq/[^/]+"),
+    re.compile(r"/api/adaptive/runs/[^/]+"),
+    re.compile(r"/api/adaptive/entities/[^/]+"),
     re.compile(r"/api/[0-9a-fA-F]{8,}"),
 ]
 

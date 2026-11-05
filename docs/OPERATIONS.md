@@ -149,7 +149,7 @@ Remove-Item -Recurse -Force legacy
 ## 7. Schema migrations
 
 Migrations are additive and automatic at startup, driven by
-`PRAGMA user_version` (current schema version: 7). Before upgrading:
+`PRAGMA user_version` (current schema version: 8). Before upgrading:
 
 1. back up the database and audit log;
 2. stop the service;
@@ -230,7 +230,7 @@ None of these are included in 1.0.1. See
 
 Use [REMEDIATION_MAP.md](REMEDIATION_MAP.md) as the gate checklist. At minimum:
 
-- [ ] all 75 tests pass with coverage >= 80%;
+- [ ] all 115 tests pass with coverage >= 80%;
 - [ ] the Playwright browser smoke test passes;
 - [ ] demo mode is off;
 - [ ] only authorised domains are configured;
@@ -258,3 +258,88 @@ Use [REMEDIATION_MAP.md](REMEDIATION_MAP.md) as the gate checklist. At minimum:
 | Webhook failed | HTTPS requirement, `WEBHOOK_ALLOWED_HOSTS`, destination TLS, DLQ |
 | Audit invalid | Database/audit log edited or mismatched; restore a consistent pair |
 | UI shows no data | Enter the API key; check `/api/health` and browser console |
+
+
+## Adaptive Intelligence v1 — Phase 5 runtime bounds
+
+Adaptive execution is enabled by default for real `Settings` instances and is
+restricted to existing `LOCAL_SAFE` collectors.
+
+| Variable | Default | Purpose |
+|---|---:|---|
+| `ADAPTIVE_EXECUTION_ENABLED` | `true` | Enable the Phase 5 execution loop |
+| `ADAPTIVE_MAX_PLANNER_ITERATIONS` | `3` | Bound planner/recalculation cycles |
+| `ADAPTIVE_MAX_COLLECTOR_EXECUTIONS` | `4` | Bound collector calls per adaptive run |
+| `ADAPTIVE_MAX_RETRIES_PER_COLLECTOR` | `1` | Bound explicit retry actions |
+| `ADAPTIVE_RUN_TIMEOUT_SECONDS` | `45` | Total adaptive-loop deadline |
+| `ADAPTIVE_ACTION_TIMEOUT_SECONDS` | `10` | Per selected-action deadline |
+
+These are safety bounds rather than throughput tuning. Increasing them should
+be treated as an operational policy change. urlscan resubmission remains
+blocked by the Phase 4 `LOCAL_SAFE` policy and is not in the adaptive
+execution allowlist.
+
+
+## Adaptive Intelligence v1 — Phase 6 API and audit controls
+
+Adaptive read endpoints use the existing protected `/api` router. They inherit
+authentication, rate limiting, request IDs, security headers, and the existing
+single-instance authorization model. No dedicated adaptive-start endpoint is
+present: `POST /api/scan` remains the bounded, target-authorized execution
+entry point.
+
+Operational read bounds:
+
+- list endpoints cap `limit` at 200 and require non-negative offsets;
+- run IDs and entity IDs are path-validated;
+- target filters are normalized with the same domain validator used by scans;
+- unknown runs/entities return `404`;
+- raw collector payloads are not returned by adaptive observation APIs;
+- sensitive structured fields are redacted before response-model validation.
+
+Adaptive lifecycle actions append to the existing tamper-evident audit chain.
+Canonical event types are:
+
+- `ADAPTIVE_RUN_STARTED`
+- `PLANNER_DECISION`
+- `POLICY_BLOCK`
+- `HYPOTHESIS_STATE_CHANGED`
+- `ADAPTIVE_RUN_SATURATED`
+- `ADAPTIVE_RUN_COMPLETED`
+- `ADAPTIVE_RUN_FAILED`
+
+The audit event records IDs, bounded state/action metadata, policy result, and
+the authenticated actor propagated by the scan service. It does not copy raw
+collector payloads, credentials, API keys, tokens, or other secrets into the
+audit chain.
+
+For incident/restart verification, instantiate the database from the same
+SQLite file and use the adaptive read APIs or database readback. Adaptive state
+is reconstructed from committed rows; no in-memory planner object is required.
+
+
+## Adaptive Intelligence v1 — Frontend and release verification
+
+The `Adaptive Intelligence` workspace is a read-only operational view over
+committed SQLite state. It never starts a collector. Operators can select a
+stored run and inspect material changes, normalized evidence, hypotheses,
+planner decisions, policy blocks and the persisted stop/saturation reason.
+
+Release verification for Adaptive Intelligence v1 includes:
+
+- SQLite `integrity_check` and `foreign_key_check`;
+- v7 → v8 migration and idempotent migration coverage;
+- restart reconstruction of hypotheses, decisions and read APIs;
+- bounded loop, cancellation, duplicate suppression and saturation scenarios;
+- atomic rollback when an adaptive graph write violates referential integrity;
+- backup → verify → restore with adaptive runs, hypotheses and planner traces;
+- planner-trace checks that untrusted evidence text/secrets are not copied into
+  trace/rationale persistence;
+- bounded Prometheus labels for adaptive run/entity routes;
+- Chromium desktop/mobile, loading/error/empty, policy-block, saturation, XSS,
+  existing-tab regression and zero-console-warning/error gates;
+- blocking Ruff, MyPy, coverage, pip-audit, Bandit, secret scan, SBOM and
+  hardened container build in repository CI.
+
+The repository has no PWA manifest or service worker, so PWA validation is
+not applicable to this release.

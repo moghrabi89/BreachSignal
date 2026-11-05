@@ -120,6 +120,62 @@ async def run_collectors(
     return sorted([*manifest, *outcomes], key=lambda item: item.layer)
 
 
+ADAPTIVE_SAFE_COLLECTORS: dict[str, tuple[Collector, int]] = {
+    surface_osint.NAME: (surface_osint.collect, 1),
+    dns_hygiene.NAME: (dns_hygiene.collect, 1),
+    cert_transparency.NAME: (cert_transparency.collect, 2),
+    github_live.NAME: (github_live.collect, 3),
+}
+
+
+async def run_adaptive_collector(
+    collector_name: str,
+    domain: str,
+    settings: Settings,
+    *,
+    timeout_seconds: float | None = None,
+) -> CollectorOutcome:
+    """Execute one existing LOCAL_SAFE collector for an adaptive action."""
+    spec = ADAPTIVE_SAFE_COLLECTORS.get(collector_name)
+    if spec is None:
+        return CollectorOutcome(
+            name=collector_name,
+            layer=0,
+            status="error",
+            data_origin="NONE",
+            notes="Collector is outside the adaptive LOCAL_SAFE allowlist.",
+        )
+
+    collector, layer = spec
+    configured = float(getattr(settings, "scan_timeout_seconds", 20.0))
+    timeout = configured if timeout_seconds is None else min(configured, float(timeout_seconds))
+    started = time.perf_counter()
+    try:
+        return await asyncio.wait_for(collector(domain, settings), timeout=timeout)
+    except TimeoutError:
+        return CollectorOutcome(
+            name=collector_name,
+            layer=layer,
+            status="error",
+            data_origin="NONE",
+            notes=f"Adaptive collector exceeded the {timeout:.0f}s action timeout.",
+            duration_ms=(time.perf_counter() - started) * 1000,
+        )
+    except Exception as exc:  # pragma: no cover - defensive isolation
+        logger.exception(
+            "adaptive_collector_failed",
+            extra={"collector": collector_name, "layer": layer, "domain": domain},
+        )
+        return CollectorOutcome(
+            name=collector_name,
+            layer=layer,
+            status="error",
+            data_origin="NONE",
+            notes=f"Adaptive collector failed safely: {type(exc).__name__}",
+            duration_ms=(time.perf_counter() - started) * 1000,
+        )
+
+
 async def _run_demo(
     factory: Callable[[str], CollectorOutcome], domain: str, name: str, layer: int
 ) -> CollectorOutcome:

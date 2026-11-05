@@ -272,11 +272,70 @@ Response shape (abridged):
     {"layer": 1, "name": "Live Surface OSINT", "status": "skipped", "data_origin": "NONE"},
     {"layer": 3, "name": "Code & Paste Recon (simulated)", "status": "simulated", "data_origin": "SIMULATED"}
   ],
+  "adaptive_hypotheses": [
+    {
+      "state": "SUPPORTED",
+      "type": "NEW_SUBDOMAIN_REQUIRES_SURFACE_REVIEW",
+      "target": "example.com",
+      "entity": "api.example.com",
+      "confidence": 0.62,
+      "supporting_evidence_count": 1,
+      "contradicting_evidence_count": 0,
+      "last_update": "..."
+    }
+  ],
+  "planner_decisions": [
+    {
+      "decision": "SELECTED",
+      "action": "DNS_RECHECK",
+      "priority": 63.5,
+      "rule_id": "CT_NEW_SUBDOMAIN",
+      "trigger": "new CT subdomain api.example.com",
+      "policy_result": "PASS",
+      "status": "SELECTED"
+    }
+  ],
   "threats": [],
   "stealers": [],
   "iab_listings": []
 }
 ```
+
+`adaptive_hypotheses`, `planner_decisions`, and `adaptive_run` are
+additive summaries of the persisted adaptive cycle. Planner selection remains
+distinct from collector execution; the `adaptive_run.selected_actions` records
+the bounded Phase 5 executions that actually occurred.
+
+## Adaptive Intelligence read API
+
+Phase 6 exposes authenticated, read-only views over committed SQLite state:
+
+| Route | Purpose |
+|---|---|
+| `GET /api/adaptive/runs` | Paginated adaptive runs; optional `target` and `status` filters |
+| `GET /api/adaptive/runs/{run_id}` | Run metadata, persisted counts, schema version, FK-integrity status and material delta versus the prior run |
+| `GET /api/adaptive/runs/{run_id}/observations` | Paginated normalized observations |
+| `GET /api/adaptive/runs/{run_id}/hypotheses` | Paginated persisted hypotheses and evidence counts |
+| `GET /api/adaptive/runs/{run_id}/decisions` | Paginated planner decisions, policy result and safe execution state |
+| `GET /api/adaptive/entities/{entity_id}` | Canonical entity and evidence-derived relationships |
+
+All routes inherit the existing API-key/session authentication and rate limits.
+Adaptive run/entity identifiers are normalized to bounded metric path labels so
+Prometheus request metrics do not grow one label value per run or entity.
+Viewer keys may read them; no new write/start endpoint is introduced. The
+existing protected `POST /api/scan` remains the canonical way to start work,
+so target authorization and scan bounds cannot be bypassed through a second
+adaptive execution surface.
+
+List endpoints use `limit` (1..200) and `offset` (>=0). Run filtering accepts
+the canonical statuses `CREATED`, `RUNNING`, `COMPLETED`, `FAILED`, and
+`SATURATED`.
+
+The API intentionally does not expose raw collector blobs. `COLLECTOR_RAW`
+observation values are replaced with a redaction marker, and sensitive keys
+such as passwords, credentials, API keys, authorization values, cookies,
+tokens, secrets, and raw payload snippets are recursively redacted from other
+adaptive read models.
 
 ## Stealer logs
 

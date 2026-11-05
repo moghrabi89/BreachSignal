@@ -4,6 +4,25 @@ All notable changes to BreachSignal are documented here.
 
 ## [1.0.1] — 2026-11-05
 
+### Adaptive Intelligence v1
+
+- Added SQLite schema v8 adaptive state: runs, entities, relationships,
+  observations, evidence links, hypotheses, policies, planner candidates,
+  decisions and traces.
+- Added deterministic normalization, material delta, evidence-backed hypothesis
+  lifecycle, rule-based scoring and the default `LOCAL_SAFE` policy gate.
+- Added a bounded adaptive run loop over the existing safe collectors with
+  iteration/execution/retry/time limits, cancellation, duplicate suppression
+  and saturation.
+- Added authenticated read-only Adaptive Intelligence APIs and an explainable
+  browser workspace for changes, evidence, hypotheses, decisions and stop reason.
+- Hardened release boundaries with adaptive backup/restore verification,
+  transactional rollback coverage, bounded metric labels, planner-trace
+  secret isolation, mobile/XSS checks and existing-tab browser regression tests.
+- Adaptive Intelligence v1 remains deterministic and does not add an LLM,
+  offensive scanner family, multi-tenant runtime, broker, or external execution
+  beyond the existing explicitly configured collectors.
+
 ### Release closure and hardening
 
 - Repaired GitHub Actions SHA pins and validated the release workflow on `main`.

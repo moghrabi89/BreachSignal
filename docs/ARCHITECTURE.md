@@ -51,11 +51,20 @@ Request
 
 ## Persistence
 
-SQLite schema version **7** is the source of truth. Important tables include
+SQLite schema version **8** is the source of truth. Important tables include
 `assets`, `threats`, `stealers`, `iab_listings`, `scan_jobs`,
 `admin_users`, `sessions`, `login_attempts`, `api_keys`,
-`rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`,
-`dlq_tasks`, and `webhook_replay`.
+`rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`, `dlq_tasks`, and
+`webhook_replay`. Schema v8 also contains the active Adaptive Intelligence
+v1 state: `adaptive_runs`, `entities`, `relationships`, `observations`,
+`evidence_links`, `hypotheses`, `hypothesis_evidence`, `execution_policies`,
+`planner_candidates`, `planner_decisions`, and `planner_traces`.
+
+These additive tables back deterministic normalization, evidence graphs,
+hypotheses, planning, bounded execution, authenticated read models, restart
+reconstruction, and the explainable Adaptive Intelligence workspace. They do not
+replace the existing collector/risk tables or change the single-instance SQLite
+deployment contract.
 
 SQLite uses WAL, foreign keys, busy timeout and `BEGIN IMMEDIATE`. Lock
 acquisition is retried before entering the transaction body; the write context
@@ -74,7 +83,7 @@ DNS hygiene exposes explicit states such as `PRESENT`, `ABSENT_CONFIRMED`,
 ## Verification gates
 
 The `main` workflow validates Python 3.11/3.12/3.13, compile, Ruff lint,
-MyPy, 75 unit/behavioral tests with an 80% coverage gate, blocking
+MyPy, the unit/behavioral suite with an 80% coverage gate, blocking
 `pip-audit`, Bandit SAST, committed-secret checks, CycloneDX SBOM,
 Playwright/Chromium E2E, and the hardened container build.
 
@@ -83,3 +92,138 @@ Playwright/Chromium E2E, and the hardened container build.
 The supported model is one local node per company. Multi-node HA requires an
 explicit redesign (for example PostgreSQL plus a durable worker/broker layer);
 it is not part of 1.0.1.
+
+
+## Adaptive evidence foundation
+
+Phase 2 adds deterministic normalization above the existing collectors:
+
+```text
+CollectorOutcome
+  -> ObservationNormalizer
+  -> run-scoped Evidence Graph
+  -> SQLite v8 adaptive tables
+  -> EvidenceGraphService readback / material delta
+```
+
+The raw collector result is preserved, while specialized observations normalize
+only values actually returned by Surface OSINT, DNS Hygiene, Certificate
+Transparency, GitHub live findings, urlscan, and sanitized manual stealer
+ingest. Failures remain failures and simulated evidence remains explicitly
+`SIMULATED`.
+
+See [ADAPTIVE_INTELLIGENCE.md](ADAPTIVE_INTELLIGENCE.md) for identity,
+relationship, provenance, and material-delta rules. No public planner API or
+graph UI is active in Phase 2.
+
+
+## Canonical hypothesis state machine
+
+Phase 3 adds a deterministic hypothesis lifecycle above the evidence graph.
+Hypotheses are database-backed and can be reconstructed after restart from the
+`hypotheses`, `hypothesis_evidence`, `evidence_links`, and
+`observations` tables.
+
+```text
+OPEN
+  -> SUPPORTED
+  -> WEAKENED
+  -> CONTRADICTED
+  -> CONFIRMED
+  -> REJECTED
+  -> SATURATED
+
+SUPPORTED <-> WEAKENED <-> CONTRADICTED
+CONFIRMED -> WEAKENED | CONTRADICTED | REJECTED | SATURATED
+REJECTED  -> closed
+SATURATED -> closed
+closed + explicit new material evidence -> OPEN -> validated transition
+```
+
+Every support, weakening, contradiction, confirmation, rejection, or saturation
+event references an explicit evidence link. Duplicate evidence is idempotent.
+Contradicting evidence is retained in `hypothesis_evidence` even if later
+evidence changes the current state.
+
+Confidence is deterministic and explainable from the complete relation set:
+base `0.50`, support `+0.12`, weakening `-0.08`, contradiction `-0.20`,
+confirmation `+0.25`, and rejection `-0.30`, multiplied by evidence weight
+and clamped to `0.01..0.99`. Saturation changes state but does not inflate
+confidence.
+
+Automatic rules may create and support a hypothesis, but they never confirm
+one. Confirmation requires prior support plus distinct `LIVE` or `MANUAL`
+evidence; `SIMULATED` and `NONE` evidence cannot confirm a hypothesis. No
+LLM participates in Phase 3.
+
+
+## Deterministic adaptive planner
+
+Phase 4 adds a non-executing deterministic planner above the evidence graph and
+hypothesis engine:
+
+```text
+Evidence + Hypotheses + Material Delta
+  -> RuleRegistry
+  -> PlannerScoring
+  -> PolicyGate (LOCAL_SAFE)
+  -> Candidate
+  -> Decision
+  -> PlannerTrace
+  -> SQLite readback
+```
+
+The planner does not call collectors in Phase 4. `SELECTED` means only that an
+action is justified for the future adaptive run loop. `DEFERRED`, `SKIPPED`,
+and `BLOCKED` are first-class persisted decisions.
+
+Priority is bounded to `0..100` and is reconstructed from:
+
+```text
+evidence_strength
++ novelty
++ target_criticality
++ expected_information_gain
+- execution_cost
+- repetition_penalty
+- policy_risk
+```
+
+Every decision persists its rule trigger, score components, policy input,
+policy result, reason, and `collector_executed=false` trace. The default
+policy is `LOCAL_SAFE`, permits only the existing safe local/read collectors,
+and blocks external urlscan submission. No LLM participates in planning.
+
+
+## Adaptive Intelligence v1 runtime
+
+The historical phase sections above describe how the capability was introduced.
+The current integrated runtime is:
+
+```text
+existing collectors
+  -> ObservationNormalizer
+  -> EvidenceGraphService / material delta
+  -> HypothesisEngine
+  -> DeterministicPlanner
+  -> LOCAL_SAFE PolicyGate
+  -> AdaptiveRunService (bounded existing-collector execution)
+  -> saturation / close
+  -> SQLite commit + FK readback
+  -> authenticated read-only /api/adaptive views
+  -> explainable browser workspace
+```
+
+The adaptive loop is bounded by planner iterations, collector executions,
+per-collector retry count, total run timeout, per-action timeout, cancellation,
+scope checks and duplicate-action suppression. External urlscan resubmission is
+blocked under the default `LOCAL_SAFE` policy.
+
+Planner traces contain bounded rule/action/state metadata and do not copy raw
+collector payloads or untrusted evidence text. Request metrics normalize
+adaptive run/entity identifiers to bounded path labels. Online backup/verify/
+restore includes all adaptive tables because they are part of the same SQLite
+SSOT; release tests verify restored adaptive readback and FK integrity.
+
+There is no LLM in Adaptive Intelligence v1 and no new offensive scanner,
+broker, Postgres/Neon dependency, multi-tenant control plane, or PWA shell.

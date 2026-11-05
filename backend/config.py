@@ -116,6 +116,14 @@ class Settings:
     max_concurrent_scans: int = 2
     scan_queue_size: int = 50
 
+    # Adaptive Intelligence Phase 5 safety bounds.
+    adaptive_execution_enabled: bool = True
+    adaptive_max_planner_iterations: int = 3
+    adaptive_max_collector_executions: int = 4
+    adaptive_max_retries_per_collector: int = 1
+    adaptive_run_timeout_seconds: float = 45.0
+    adaptive_action_timeout_seconds: float = 10.0
+
     # Authentication
     require_api_key: bool = True
     api_key: str | None = None
@@ -263,6 +271,20 @@ def load_settings(overrides: dict[str, object] | None = None) -> Settings:
         verification_txt_prefix=_env("VERIFICATION_TXT_PREFIX", "_breachsignal") or "_breachsignal",
         max_concurrent_scans=_as_int("MAX_CONCURRENT_SCANS", 2, 1),
         scan_queue_size=_as_int("SCAN_QUEUE_SIZE", 50, 1),
+        adaptive_execution_enabled=_as_bool("ADAPTIVE_EXECUTION_ENABLED", True),
+        adaptive_max_planner_iterations=_as_int("ADAPTIVE_MAX_PLANNER_ITERATIONS", 3, 1),
+        adaptive_max_collector_executions=_as_int(
+            "ADAPTIVE_MAX_COLLECTOR_EXECUTIONS", 4, 1
+        ),
+        adaptive_max_retries_per_collector=_as_int(
+            "ADAPTIVE_MAX_RETRIES_PER_COLLECTOR", 1, 0
+        ),
+        adaptive_run_timeout_seconds=_as_float(
+            "ADAPTIVE_RUN_TIMEOUT_SECONDS", 45.0, 1.0
+        ),
+        adaptive_action_timeout_seconds=_as_float(
+            "ADAPTIVE_ACTION_TIMEOUT_SECONDS", 10.0, 1.0
+        ),
         require_api_key=require_api_key,
         api_key=api_key,
         generated_api_key=generated,
