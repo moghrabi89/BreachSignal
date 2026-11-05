@@ -669,7 +669,7 @@ class HypothesisEngine:
         if not delta or bool(delta.get("is_first_run", False)):
             return None
 
-        material = []
+        material: list[str] = []
         for key in (
             "added_entities",
             "removed_entities",
