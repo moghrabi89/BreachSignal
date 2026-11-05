@@ -16,6 +16,7 @@ from backend.adaptive import (
 )
 from backend.collectors.base import CollectorOutcome
 from backend.collectors.dns_hygiene import NAME as DNS_COLLECTOR
+from backend.collectors.hibp import NAME as HIBP_COLLECTOR
 from backend.collectors.surface_osint import NAME as SURFACE_COLLECTOR
 from backend.collectors.urlscan import NAME as URLSCAN_COLLECTOR
 from backend.database import Database
@@ -339,6 +340,123 @@ class PlannerScanIntegrationTests(unittest.TestCase):
                     for row in persisted
                 )
             )
+
+
+class PlannerHibpIntegrationTests(unittest.TestCase):
+    """Behavioral tests for HIBP Adaptive Planner governance and Policy Gate."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="breachsignal-planner-hibp-")
+        root = Path(self.tmp.name)
+        self.db_path = root / "test.db"
+        self.audit_path = root / "audit.jsonl"
+        self.db = Database(self.db_path, self.audit_path)
+        self.db.init()
+        self.graph = EvidenceGraphService(self.db)
+        self.normalizer = ObservationNormalizer()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_hibp_candidate_selected_when_material_breach_delta(self) -> None:
+        """When material breach delta is observed, HIBP candidate is generated and SELECTED."""
+        bundle = self.normalizer.normalize_outcomes(
+            target="example.com",
+            run_id="run-hibp-delta",
+            outcomes=[],
+        )
+        self.graph.commit(bundle)
+
+        material_delta = {
+            "is_first_run": False,
+            "breach_delta": True,
+            "added_entities": [],
+            "removed_entities": [],
+            "added_relationships": [],
+            "removed_relationships": [],
+            "added_observations": ["observation:hibp:finding"],
+            "removed_observations": [],
+            "changed_observations": [],
+        }
+        decisions = DeterministicPlanner(self.db).plan_run(
+            run_id="run-hibp-delta",
+            target="example.com",
+            criticality="HIGH",
+            material_delta=material_delta,
+        )
+        hibp_decision = next((r for r in decisions if r["collector"] == HIBP_COLLECTOR), None)
+        self.assertIsNotNone(hibp_decision)
+        self.assertEqual(hibp_decision["decision"], "SELECTED")
+        self.assertEqual(hibp_decision["action"], "BREACH_CHECK")
+        self.assertEqual(hibp_decision["rule_id"], "BREACH_INTELLIGENCE")
+
+    def test_hibp_candidate_skipped_when_recent_authoritative_and_no_material_delta(self) -> None:
+        """When authoritative HIBP result already exists and no delta, candidate is deprioritized/SKIPPED."""
+        authoritative_outcome = CollectorOutcome(
+            name=HIBP_COLLECTOR,
+            layer=4,
+            status="ok",
+            data_origin="LIVE",
+            details={
+                "breaches_status": "NO_RESULTS",
+                "breaches_authoritative": True,
+                "domain_search_status": "NO_RESULTS",
+                "domain_search_authoritative": True,
+            },
+        )
+        bundle = self.normalizer.normalize_outcomes(
+            target="example.com",
+            run_id="run-hibp-auth",
+            outcomes=[authoritative_outcome],
+        )
+        self.graph.commit(bundle)
+
+        no_delta = {
+            "is_first_run": False,
+            "added_entities": [],
+            "removed_entities": [],
+            "added_relationships": [],
+            "removed_relationships": [],
+            "added_observations": [],
+            "removed_observations": [],
+            "changed_observations": [],
+        }
+        decisions = DeterministicPlanner(self.db).plan_run(
+            run_id="run-hibp-auth",
+            target="example.com",
+            criticality="HIGH",
+            material_delta=no_delta,
+        )
+        hibp_decision = next((r for r in decisions if r["collector"] == HIBP_COLLECTOR), None)
+        if hibp_decision is not None:
+            self.assertEqual(hibp_decision["decision"], "SKIPPED")
+
+    def test_policy_blocked_hibp_candidate_does_not_execute(self) -> None:
+        """When Policy Gate allowlist excludes HIBP, candidate is rejected and must not execute."""
+        from backend.adaptive.planner import PolicyGate, RuleCandidate
+
+        gate = PolicyGate()
+        policy = gate.policy_for_run("run-hibp-policy")
+        policy["allowed_collectors"] = ["Live Surface OSINT (live)"]  # explicitly exclude HIBP
+
+        candidate = RuleCandidate(
+            rule_id="BREACH_INTELLIGENCE",
+            trigger="material breach delta observed",
+            action_type="BREACH_CHECK",
+            collector_name=HIBP_COLLECTOR,
+            target="example.com",
+            hypothesis_id=None,
+            target_entity_id=None,
+            evidence_strength=20.0,
+            novelty=18.0,
+            expected_information_gain=16.0,
+            execution_cost=5.0,
+            policy_risk=0.0,
+            policy_class="LOCAL_SAFE",
+        )
+        allowed, reason = gate.evaluate(candidate, policy)
+        self.assertFalse(allowed)
+        self.assertIn("not present in the LOCAL_SAFE allowlist", reason)
 
 
 if __name__ == "__main__":

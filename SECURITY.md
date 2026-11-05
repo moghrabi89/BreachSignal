@@ -1,11 +1,11 @@
-# Security Policy — BreachSignal 1.1.0
+# Security Policy — BreachSignal 1.1.1
 
 ## Supported version
 
-| Version | Status |
-|---|---|
-| 1.1.0 | Supported |
-| < 1.1.0 | Upgrade recommended |
+| Version | Status              |
+| ------- | ------------------- |
+| 1.1.1   | Supported           |
+| < 1.1.1 | Upgrade recommended |
 
 ## Core security invariants
 
@@ -16,17 +16,22 @@
 3. **Sessions:** HttpOnly/SameSite cookies, bounded lifetime, logout/invalidation,
    password change, login throttling and CSRF protection.
 4. **API keys:** high-entropy, hash-only storage, role-scoped, revocable and
-   rotatable; plaintext is shown only at creation.
+   rotatable; plaintext is shown only at creation. Outbound sensitive API keys
+   (such as `hibp-api-key` and `urlscan-api-key`) are never persisted in findings,
+   audit logs, error traces, exceptions, or redirects, and are scrubbed by `SafeSession`.
 5. **SSRF defence:** public-IP validation, validated-IP pinning, TLS hostname/SNI
    preservation and redirect revalidation.
-6. **Evidence integrity:** access/query failure is not reported as confirmed
-   absence; simulated evidence is clearly labelled.
+6. **Evidence integrity:** access/query failure is never reported as confirmed
+   absence (`QUERY_FAILED != NO_BREACHES`, `403 != CLEAN`, `429 != CLEAN`, `5xx != CLEAN`);
+   email exposure alone is mapped to `T1589.002` and does not imply password compromise (`T1589.001`);
+   simulated evidence is clearly labelled.
 7. **Audit integrity:** SHA-256 chain with optional external notarisation.
 8. **Database reliability:** WAL, bounded lock acquisition, persistent jobs,
    crash recovery, integrity checks and verified backup/restore.
 9. **Supply chain:** blocking `pip-audit`, Bandit SAST, secret checks, SBOM and
    GitHub Actions pinned to reviewed SHAs.
-10. **Adaptive execution:** deterministic `LOCAL_SAFE` planning, root/subdomain
+10. **Adaptive execution:** deterministic `LOCAL_SAFE` planning (including bounded HIBP
+    safe collection with novelty and repetition penalties), root/subdomain
     scope enforcement, bounded iteration/execution/retry/time limits, duplicate
     suppression and cancellation. Planner traces store bounded metadata rather
     than raw collector payloads or untrusted evidence text.

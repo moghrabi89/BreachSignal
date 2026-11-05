@@ -202,6 +202,7 @@ class ScanRequest(BaseModel):
     deep_scan_iab: bool = True
     urlscan_enabled: bool = False
     urlscan_public: bool = False
+    hibp_enabled: bool = True
     include_simulated: bool = False
 
     @field_validator("domain")

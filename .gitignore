@@ -39,4 +39,6 @@ playwright-report/
 # Release artifacts
 dist/
 build/
+.coverage
+.coverage.*
 *.egg-info/

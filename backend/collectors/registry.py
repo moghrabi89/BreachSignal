@@ -103,10 +103,15 @@ async def run_collectors(
         )
         manifest.append(_skipped("Code & Paste Recon (simulated)", 3, "Disabled by request"))
 
-    # Layer 4: stealers & breach intelligence. A live HIBP collector runs when configured;
-    # demo stealer data is added only in demo mode and only when explicitly requested.
-    if request.deep_scan_stealers:
+    # Layer 4: breach intelligence & stealers.
+    # Live HIBP collector runs independently when hibp_enabled is True.
+    if request.hibp_enabled:
         tasks.append(_run_safely(hibp.collect, hibp.NAME, 4, domain, settings))
+    else:
+        manifest.append(_skipped(hibp.NAME, 4, "Disabled by hibp_enabled=false"))
+
+    # Stealer log monitor (simulated) remains controlled by deep_scan_stealers.
+    if request.deep_scan_stealers:
         if settings.demo_mode and request.include_simulated:
             tasks.append(
                 _run_demo(demo.stealer_outcome, domain, "Stealer Log Monitor (simulated)", 4)
@@ -120,7 +125,6 @@ async def run_collectors(
                 )
             )
     else:
-        manifest.append(_skipped(hibp.NAME, 4, "Disabled by deep_scan_stealers=false"))
         manifest.append(_skipped("Stealer Log Monitor (simulated)", 4, "Disabled by request flag"))
 
     demo_layers = [
@@ -145,6 +149,7 @@ ADAPTIVE_SAFE_COLLECTORS: dict[str, tuple[Collector, int]] = {
     dns_hygiene.NAME: (dns_hygiene.collect, 1),
     cert_transparency.NAME: (cert_transparency.collect, 2),
     github_live.NAME: (github_live.collect, 3),
+    hibp.NAME: (hibp.collect, 4),
 }
 
 

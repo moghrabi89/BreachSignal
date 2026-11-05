@@ -1,4 +1,4 @@
-# API Reference — BreachSignal 1.1.0
+# API Reference — BreachSignal 1.1.1
 
 Base URL in local development: `http://127.0.0.1:8000`
 
@@ -99,7 +99,7 @@ Returns the caller identity and capabilities:
 ### `GET /api/health`
 
 ```json
-{"status": "ok", "service": "BreachSignal CTI Platform", "version": "1.1.0"}
+{"status": "ok", "service": "BreachSignal CTI Platform", "version": "1.1.1"}
 ```
 
 `GET /health` is an equivalent public alias for load balancers and preview
@@ -238,6 +238,7 @@ SOAR/IdP playbook.
   "deep_scan_teleint": true,
   "deep_scan_darknet": true,
   "deep_scan_iab": true,
+  "hibp_enabled": true,
   "include_simulated": true
 }
 ```
@@ -247,6 +248,11 @@ SOAR/IdP playbook.
   `.test`, and `.invalid` are accepted unless an operator explicitly enables
   real targets.
 - `deep_scan_surface=false` disables live DNS/TLS/HTTP and DNS hygiene.
+- `hibp_enabled=true` enables live Have I Been Pwned API v3 domain search (defaults to `true`).
+  If `HIBP_API_KEY` is not set, status is reported as `skipped` without failing the overall scan.
+  Evidence integrity is strictly enforced: `QUERY_FAILED != NO_BREACHES`, `403 != CLEAN`, `429 != CLEAN`, and `5xx != CLEAN`.
+  Only authoritative HTTP 200 (with breach list) or HTTP 404 (`NO_RESULTS`) constitute authoritative evidence.
+  MITRE ATT&CK mapping strictly distinguishes email-only exposures (`T1589.002`) from credential exposures (`T1589.001` only when password/hash data classes exist).
 - `include_simulated=false` disables every demo layer.
 - DNS hygiene (MX/SPF/DMARC/CAA) runs live at layer 1 whenever
   `deep_scan_surface=true`; no API key is required.

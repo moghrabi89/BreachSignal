@@ -1,6 +1,6 @@
-# BreachSignal 1.1.0 — منصة استخبارات تهديدات محلية موثوقة
+# BreachSignal 1.1.1 — منصة استخبارات تهديدات محلية موثوقة
 
-منصة CTI محلية بالكامل (FastAPI + SQLite + واجهة عربية) لربط الأصول بطبقات الرصد، وتقييم المخاطر بشكل قابل للتفسير، وتصدير النتائج بصيغة STIX 2.1. الإصدار 1.1.0 يضيف دعم استخبارات التسريبات الحية عبر Have I Been Pwned (HIBP) API v3 مع بنية **واحدة لكل شركة (Single-Instance)** ومسؤول محلي واحد وقاعدة بيانات SQLite ومفاتيح API وإدارة جلسات آمنة.
+منصة CTI محلية بالكامل (FastAPI + SQLite + واجهة عربية) لربط الأصول بطبقات الرصد، وتقييم المخاطر بشكل قابل للتفسير، وتصدير النتائج بصيغة STIX 2.1. الإصدار 1.1.1 يرفع موثوقية أدلة Have I Been Pwned (HIBP) API v3 عبر ضبط سلامة الأدلة (Evidence Integrity)، وفصل قدرة الفحص (hibp_enabled)، والتكامل التكيفي كـ Adaptive Safe Collector ضمن بنية **واحدة لكل شركة (Single-Instance)** ومسؤول محلي واحد وقاعدة بيانات SQLite ومفاتيح API وإدارة جلسات آمنة.
 
 > **تنبيه جوهري:** الطبقات المسماة «محاكاة» لا تزحف إلى Tor أو Telegram أو أسواق بيانات المسروقات. البيانات التي تنتجها **بيانات عرض تجريبي حتمية** وموسومة `SIMULATED` و`[DEMO]`، وليست دليلاً على اختراق. الطبقات الحية الوحيدة هي Surface OSINT وCertificate Transparency وGitHub Code Search (عند وجود توكن) وurlscan.io (عند التفعيل الصريح) وHave I Been Pwned (عند توفر المفتاح). التفاصيل في [مصفوفة القدرات](#مصفوفة-القدرات-الحقيقية).
 
@@ -80,7 +80,7 @@ Collector evidence
 | DNS hygiene (MX / SPF / DMARC / CAA) | **LIVE** | استعلام DNS-over-HTTPS مع تمييز الغياب المؤكد عن فشل الاستعلام |
 | urlscan.io (External Active Scan) | **LIVE شرطي** | إرسال الهدف خارجياً إلى urlscan.io عند التفعيل الصريح (`urlscan_enabled=true`)، والرؤية `unlisted` افتراضياً |
 | GitHub Code Search | **LIVE شرطي** | يعمل فقط عند ضبط `GITHUB_TOKEN`، وإلا يظهر `skipped` بوضوح |
-| Have I Been Pwned (HIBP) | **LIVE شرطي** | استعلام HIBP v3 لكشف اختراقات النطاق وعناوين البريد المسربة عند ضبط `HIBP_API_KEY`، وإلا `skipped` |
+| Have I Been Pwned (HIBP) | **LIVE شرطي** | استعلام HIBP v3 لكشف اختراقات النطاق وعناوين البريد المسربة مع فصل الفشل عن الخلو من التسريبات والتكامل مع Adaptive Planner عند ضبط `HIBP_API_KEY`، وإلا `skipped` |
 | Code & Paste Recon | **SIMULATED** | بيانات حتمية؛ لا يتم استدعاء GitHub/GitLab/Pastebin |
 | Stealer Log Monitor | **SIMULATED + إدخال يدوي حقيقي** | سجلات تجريبية؛ ويوجد محلل يدوي يخفي كلمات المرور ولا يخزنها |
 | TELEINT (Telegram/Discord) | **SIMULATED** | لا يوجد اتصال بأي API تراسل |
@@ -92,7 +92,7 @@ Collector evidence
 | التدقيق | **REAL + مرساة خارجية اختيارية** | سلسلة تجزئة SHA-256، التحقق من التلاعب، مرساة خارجية موقعة (اختيارية) |
 | الاستجابة (Remediation) | **REAL اختياري** | تسجيل افتراضي؛ أو Webhook عام موقّع إلى SOAR مع dry-run وDLQ |
 | التكاملات | **Webhook + DLQ** | إرسال محمي، توقيع HMAC، وقائمة إعادة محاولة |
-| الاختبار | **REAL** | 75 اختبار unittest + اختبارات سلوكية للمجمعات الحية (Mocked) |
+| الاختبار | **REAL** | 92 اختبار unittest + اختبارات سلوكية للمجمعات الحية وتكامل Adaptive Planner (Mocked) |
 | النشر | **REAL** | حاوية واحدة non-root، read-only، `cap_drop: ALL`، `no-new-privileges`، 127.0.0.1 |
 
 ---
@@ -257,7 +257,7 @@ python -m compileall -q backend tests
 python -m unittest discover -s tests -v
 ```
 
-الاختبارات (75 اختباراً) لا تتصل بمواقع حقيقية، وتستخدم `example.com` / `.example` / `.test` فقط، وتعطّل مجمعات الشبكة الحية داخل الفحص الآلي. تغطي المصادقة والجلسات والأدوار، CORS، CSP، SSRF، حدود الطلب والمعدل المشترك، سياسة العرض، DNS Hygiene، Surface Headers، Stealer URL، Threat Actor، STIX، TAXII، إخفاء كلمات المرور، HMAC، Webhook الاستجابة وDLQ، البذرة، والواجهة، والنسخ الاحتياطي.
+الاختبارات (92 اختباراً) لا تتصل بمواقع حقيقية، وتستخدم `example.com` / `.example` / `.test` فقط، وتعطّل مجمعات الشبكة الحية داخل الفحص الآلي. تغطي المصادقة والجلسات والأدوار، CORS، CSP، SSRF، حدود الطلب والمعدل المشترك، سياسة العرض، DNS Hygiene، Surface Headers، Stealer URL، Threat Actor، STIX، TAXII، إخفاء كلمات المرور، HMAC، Webhook الاستجابة وDLQ، البذرة، والواجهة، والنسخ الاحتياطي، وحالات HIBP المحددة بسلامة الأدلة، وتكامل HIBP التكيفي مع المخطط وبوابة السياسات.
 
 ### اختبار المتصفح (اختياري)
 
@@ -291,7 +291,7 @@ backend/
   engine/              المخاطر، NLP، STIX (مكتبة stix2)
   services/            خط أنابيب الفحص
 frontend/              واجهة عربية بلا أسرار أو معالجات inline
-tests/                 75 اختبار stdlib + اختبارات سلوكية للمجمعات
+tests/                 92 اختبار stdlib + اختبارات سلوكية للمجمعات وتكامل المخطط
 e2e/                   اختبار Playwright/Chromium اختياري
 docs/                  ARCHITECTURE / API / OPERATIONS / SECURITY / خريطة الاعتماد / التحجيم والثقة
 legacy/                بيانات النموذج القديم، غير مستخدمة
@@ -379,4 +379,4 @@ MIT — انظر [LICENSE](LICENSE).
 
 ## الإصدار
 
-**v1.1.0** — تكامل Have I Been Pwned API v3 لكشف اختراقات النطاق وعناوين البريد المسربة، مع تعزيز الأمان وتوسيع الاختبارات التلقائية.
+**v1.1.1** — سلامة أدلة Have I Been Pwned (HIBP Evidence Integrity)، فصل حالات الفشل عن الخلو من التسريبات (QUERY_FAILED != NO_BREACHES)، فصل قدرة الفحص (hibp_enabled)، تكامل Safe Collector مع Adaptive Intelligence، وتصحيح دلالات MITRE ATT&CK وSTIX 2.1.

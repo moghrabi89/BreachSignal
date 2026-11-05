@@ -1,4 +1,4 @@
-# Scale, Trust and External Integrations — BreachSignal 1.1.0
+# Scale, Trust and External Integrations — BreachSignal 1.1.1
 
 BreachSignal 1.0.1 is intentionally **single-company / single-instance /
 single-node**. One SQLite database is the source of truth.

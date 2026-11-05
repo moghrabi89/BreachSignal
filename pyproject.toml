@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "breachsignal-cti"
-version = "1.1.0"
+version = "1.1.1"
 description = "Auditable, honest cyber threat-intelligence platform with live OSINT and clearly labelled simulated layers."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -39,7 +39,7 @@ ignore = ["E501"]
 
 [tool.coverage.run]
 source = ["backend"]
-omit = ["backend/asgi.py", "backend/collectors/surface_osint.py", "backend/collectors/cert_transparency.py", "backend/collectors/dns_hygiene.py", "backend/collectors/github_live.py", "backend/collectors/urlscan.py", "backend/collectors/hibp.py"]
+omit = ["backend/asgi.py", "backend/collectors/surface_osint.py", "backend/collectors/cert_transparency.py", "backend/collectors/dns_hygiene.py", "backend/collectors/github_live.py", "backend/collectors/urlscan.py"]
 
 [tool.coverage.report]
 exclude_lines = ["pragma: no cover", "if __name__ == .__main__.:"]

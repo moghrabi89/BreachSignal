@@ -1,4 +1,4 @@
-# Operations Guide — BreachSignal 1.1.0
+# Operations Guide — BreachSignal 1.1.1
 
 ## 1. Prerequisites
 
@@ -27,32 +27,33 @@ Put it in `.env` as `BREACHSIGNAL_API_KEY=...`. Do not commit `.env`.
 
 ## 3. Configuration reference
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `ENVIRONMENT` | `development` | `development`, `staging`, or `production` |
-| `DEMO_MODE` | `false` | Enables simulated layers and the demo target policy |
-| `SEED_DEMO_DATA` | `false` | Loads three fictional `.example` / `.test` assets |
-| `ALLOW_REAL_TARGETS_IN_DEMO` | `false` | **Do not enable without written authorisation** |
-| `DEMO_TARGET_ALLOWLIST` | `example.com,example.net,example.org,.example,.test,.invalid` | Reserved target suffixes |
-| `BREACHSIGNAL_API_KEY` | generated in development | Bootstrap `admin` key; required in production, minimum 24 chars |
-| `REQUIRE_API_KEY` | `true` | Disable only for an isolated local experiment |
-| `ALLOWED_ORIGINS` | localhost:8000 | CORS allowlist; no `*` with auth |
-| `ALLOWED_HOSTS` | `*` in development | Must be explicit in production |
-| `RATE_LIMIT_PER_MINUTE` | `60` | Per-client-IP limit, shared through SQLite on one node |
-| `MAX_BODY_BYTES` | `1048576` | JSON body cap |
-| `TRUST_PROXY_HEADERS` | `false` | Use `X-Forwarded-For` only behind a sanitising proxy |
-| `METRICS_PUBLIC` | `false` | Keep `/metrics` authenticated |
-| `BREACHSIGNAL_DB_PATH` | `./breachsignal.db` | SQLite file |
-| `AUDIT_LOG_PATH` | `./audit.jsonl` | JSONL hash-chained audit log |
-| `SCAN_TIMEOUT_SECONDS` | `20` | Per-collector timeout |
-| `OUTBOUND_TIMEOUT_SECONDS` | `6` | Outbound request timeout |
-| `WEBHOOK_ALLOWED_HOSTS` | empty | Comma-separated allowlist; set in production |
-| `ALLOW_INSECURE_WEBHOOKS` | `false` | Keep false; HTTPS is required |
-| `WEBHOOK_SIGNING_SECRET` | empty | Enables HMAC verification on the receiver and signs remediation deliveries |
-| `AUDIT_ANCHOR_URL` | empty | External endpoint that receives the audit-chain head; add its host to `WEBHOOK_ALLOWED_HOSTS` if that list is set |
-| `AUDIT_ANCHOR_SECRET` | empty | HMAC key for audit-anchor requests; required with the URL |
-| `AUDIT_ANCHOR_TIMEOUT_SECONDS` | `10` | Timeout for anchor delivery |
-| `GITHUB_TOKEN` | empty | Enables live GitHub code search; otherwise skipped |
+| Variable                       | Default                                                       | Purpose                                                                                                           |
+| ------------------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `ENVIRONMENT`                  | `development`                                                 | `development`, `staging`, or `production`                                                                         |
+| `DEMO_MODE`                    | `false`                                                       | Enables simulated layers and the demo target policy                                                               |
+| `SEED_DEMO_DATA`               | `false`                                                       | Loads three fictional `.example` / `.test` assets                                                                 |
+| `ALLOW_REAL_TARGETS_IN_DEMO`   | `false`                                                       | **Do not enable without written authorisation**                                                                   |
+| `DEMO_TARGET_ALLOWLIST`        | `example.com,example.net,example.org,.example,.test,.invalid` | Reserved target suffixes                                                                                          |
+| `BREACHSIGNAL_API_KEY`         | generated in development                                      | Bootstrap `admin` key; required in production, minimum 24 chars                                                   |
+| `REQUIRE_API_KEY`              | `true`                                                        | Disable only for an isolated local experiment                                                                     |
+| `ALLOWED_ORIGINS`              | localhost:8000                                                | CORS allowlist; no `*` with auth                                                                                  |
+| `ALLOWED_HOSTS`                | `*` in development                                            | Must be explicit in production                                                                                    |
+| `RATE_LIMIT_PER_MINUTE`        | `60`                                                          | Per-client-IP limit, shared through SQLite on one node                                                            |
+| `MAX_BODY_BYTES`               | `1048576`                                                     | JSON body cap                                                                                                     |
+| `TRUST_PROXY_HEADERS`          | `false`                                                       | Use `X-Forwarded-For` only behind a sanitising proxy                                                              |
+| `METRICS_PUBLIC`               | `false`                                                       | Keep `/metrics` authenticated                                                                                     |
+| `BREACHSIGNAL_DB_PATH`         | `./breachsignal.db`                                           | SQLite file                                                                                                       |
+| `AUDIT_LOG_PATH`               | `./audit.jsonl`                                               | JSONL hash-chained audit log                                                                                      |
+| `SCAN_TIMEOUT_SECONDS`         | `20`                                                          | Per-collector timeout                                                                                             |
+| `OUTBOUND_TIMEOUT_SECONDS`     | `6`                                                           | Outbound request timeout                                                                                          |
+| `WEBHOOK_ALLOWED_HOSTS`        | empty                                                         | Comma-separated allowlist; set in production                                                                      |
+| `ALLOW_INSECURE_WEBHOOKS`      | `false`                                                       | Keep false; HTTPS is required                                                                                     |
+| `WEBHOOK_SIGNING_SECRET`       | empty                                                         | Enables HMAC verification on the receiver and signs remediation deliveries                                        |
+| `AUDIT_ANCHOR_URL`             | empty                                                         | External endpoint that receives the audit-chain head; add its host to `WEBHOOK_ALLOWED_HOSTS` if that list is set |
+| `AUDIT_ANCHOR_SECRET`          | empty                                                         | HMAC key for audit-anchor requests; required with the URL                                                         |
+| `AUDIT_ANCHOR_TIMEOUT_SECONDS` | `10`                                                          | Timeout for anchor delivery                                                                                       |
+| `GITHUB_TOKEN`                 | empty                                                         | Enables live GitHub code search; otherwise skipped                                                                |
+| `HIBP_API_KEY`                 | empty                                                         | Enables live Have I Been Pwned API v3 domain search; otherwise skipped                                            |
 
 `DEMO_TARGET_ALLOWLIST` entries starting with `.` match suffixes; other entries
 match the exact domain or a subdomain.
@@ -107,12 +108,12 @@ Only set `TRUST_PROXY_HEADERS=true` if the proxy removes client-supplied
 
 ## 5. Health and monitoring
 
-| Endpoint | Use |
-|---|---|
-| `GET /api/health` (alias `/health`) | Liveness; no key |
-| `GET /api/health/ready` | SQLite readiness; no key |
-| `GET /metrics` | Prometheus; key required by default |
-| `GET /api/audit/verify` | Audit-chain integrity |
+| Endpoint                            | Use                                 |
+| ----------------------------------- | ----------------------------------- |
+| `GET /api/health` (alias `/health`) | Liveness; no key                    |
+| `GET /api/health/ready`             | SQLite readiness; no key            |
+| `GET /metrics`                      | Prometheus; key required by default |
+| `GET /api/audit/verify`             | Audit-chain integrity               |
 
 Suggested alerts:
 
@@ -246,39 +247,37 @@ Use [REMEDIATION_MAP.md](REMEDIATION_MAP.md) as the gate checklist. At minimum:
 
 ## 13. Troubleshooting
 
-| Symptom | Check |
-|---|---|
-| `401` | Header name/value; query-string keys are intentionally ignored |
-| `403` on scan | Demo target policy; use a reserved domain or authorised config |
-| `429` | `RATE_LIMIT_PER_MINUTE`; `Retry-After` |
-| `413` | `MAX_BODY_BYTES`; reduce payload |
-| `database is locked` persists | Disk health, long transactions, WAL files, one writer |
+| Symptom                           | Check                                                              |
+| --------------------------------- | ------------------------------------------------------------------ |
+| `401`                             | Header name/value; query-string keys are intentionally ignored     |
+| `403` on scan                     | Demo target policy; use a reserved domain or authorised config     |
+| `429`                             | `RATE_LIMIT_PER_MINUTE`; `Retry-After`                             |
+| `413`                             | `MAX_BODY_BYTES`; reduce payload                                   |
+| `database is locked` persists     | Disk health, long transactions, WAL files, one writer              |
 | Live scan returns 0 live findings | Outbound network, DNS, `deep_scan_surface`, `SCAN_TIMEOUT_SECONDS` |
-| GitHub layer skipped | `GITHUB_TOKEN` not set |
-| Webhook failed | HTTPS requirement, `WEBHOOK_ALLOWED_HOSTS`, destination TLS, DLQ |
-| Audit invalid | Database/audit log edited or mismatched; restore a consistent pair |
-| UI shows no data | Enter the API key; check `/api/health` and browser console |
-
+| GitHub layer skipped              | `GITHUB_TOKEN` not set                                             |
+| Webhook failed                    | HTTPS requirement, `WEBHOOK_ALLOWED_HOSTS`, destination TLS, DLQ   |
+| Audit invalid                     | Database/audit log edited or mismatched; restore a consistent pair |
+| UI shows no data                  | Enter the API key; check `/api/health` and browser console         |
 
 ## Adaptive Intelligence v1 — Phase 5 runtime bounds
 
 Adaptive execution is enabled by default for real `Settings` instances and is
 restricted to existing `LOCAL_SAFE` collectors.
 
-| Variable | Default | Purpose |
-|---|---:|---|
-| `ADAPTIVE_EXECUTION_ENABLED` | `true` | Enable the Phase 5 execution loop |
-| `ADAPTIVE_MAX_PLANNER_ITERATIONS` | `3` | Bound planner/recalculation cycles |
-| `ADAPTIVE_MAX_COLLECTOR_EXECUTIONS` | `4` | Bound collector calls per adaptive run |
-| `ADAPTIVE_MAX_RETRIES_PER_COLLECTOR` | `1` | Bound explicit retry actions |
-| `ADAPTIVE_RUN_TIMEOUT_SECONDS` | `45` | Total adaptive-loop deadline |
-| `ADAPTIVE_ACTION_TIMEOUT_SECONDS` | `10` | Per selected-action deadline |
+| Variable                             | Default | Purpose                                |
+| ------------------------------------ | ------: | -------------------------------------- |
+| `ADAPTIVE_EXECUTION_ENABLED`         |  `true` | Enable the Phase 5 execution loop      |
+| `ADAPTIVE_MAX_PLANNER_ITERATIONS`    |     `3` | Bound planner/recalculation cycles     |
+| `ADAPTIVE_MAX_COLLECTOR_EXECUTIONS`  |     `4` | Bound collector calls per adaptive run |
+| `ADAPTIVE_MAX_RETRIES_PER_COLLECTOR` |     `1` | Bound explicit retry actions           |
+| `ADAPTIVE_RUN_TIMEOUT_SECONDS`       |    `45` | Total adaptive-loop deadline           |
+| `ADAPTIVE_ACTION_TIMEOUT_SECONDS`    |    `10` | Per selected-action deadline           |
 
 These are safety bounds rather than throughput tuning. Increasing them should
 be treated as an operational policy change. urlscan resubmission remains
 blocked by the Phase 4 `LOCAL_SAFE` policy and is not in the adaptive
 execution allowlist.
-
 
 ## Adaptive Intelligence v1 — Phase 6 API and audit controls
 
@@ -316,7 +315,6 @@ audit chain.
 For incident/restart verification, instantiate the database from the same
 SQLite file and use the adaptive read APIs or database readback. Adaptive state
 is reconstructed from committed rows; no in-memory planner object is required.
-
 
 ## Adaptive Intelligence v1 — Frontend and release verification
 

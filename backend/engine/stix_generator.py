@@ -106,21 +106,49 @@ class STIX21BundleGenerator:
             origin = str(threat.get("data_origin", "SIMULATED")).upper()
             indicator_id = _make_id("indicator", threat_id, pattern)
 
+            source = threat.get("source")
+            metadata = threat.get("metadata") or {}
+            has_credential_evidence = bool(
+                metadata.get("has_credential_evidence", False)
+            ) or (source == "Stealer Log (RedLine/Vidar/Lumma)")
+
+            if not has_credential_evidence and source == "Data Breach (Have I Been Pwned)":
+                data_classes = metadata.get("data_classes") or []
+                for dc in data_classes:
+                    if any(
+                        token in str(dc).lower()
+                        for token in ("password", "hash", "secret", "credential")
+                    ):
+                        has_credential_evidence = True
+                        break
+
+            if source == "Stealer Log (RedLine/Vidar/Lumma)":
+                indicator_types = ["compromised-credentials"]
+                finding_labels = ["credential-exposure"]
+            elif source == "Data Breach (Have I Been Pwned)":
+                if has_credential_evidence:
+                    indicator_types = ["compromised-credentials"]
+                    finding_labels = ["credential-exposure", "data-breach"]
+                else:
+                    indicator_types = ["compromised"]
+                    finding_labels = ["email-exposure", "data-breach"]
+            else:
+                indicator_types = ["malicious-activity"]
+                finding_labels = ["threat-indicator"]
+
+            stix_labels = [*finding_labels, ("demo-data" if origin == "SIMULATED" else "production-data")]
+
             indicator = Indicator(
                 id=indicator_id,
                 name=f"[{threat.get('severity', 'HIGH')}] {threat.get('title', 'Threat finding')}",
                 description=str(threat.get("summary", "")),
-                indicator_types=[
-                    "compromised-credentials"
-                    if threat.get("source") in ("Stealer Log (RedLine/Vidar/Lumma)", "Data Breach (Have I Been Pwned)")
-                    else "malicious-activity"
-                ],
+                indicator_types=indicator_types,
                 pattern=pattern,
                 pattern_type="stix",
                 pattern_version="2.1",
                 valid_from=str(threat.get("timestamp", now)),
                 confidence=int(round(float(threat.get("confidence", 0.5)) * 100)),
-                labels=["demo-data"] if origin == "SIMULATED" else ["production-data"],
+                labels=stix_labels,
                 object_marking_refs=[marking_id],
                 created_by_ref=identity_id,
                 created=now,

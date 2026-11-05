@@ -2,6 +2,28 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.1.1] — 2026-11-05
+
+### BreachSignal v1.1.1 — HIBP Evidence Integrity & Adaptive Integration
+- **Evidence Integrity in HIBP**:
+  - Fixed domain search and breaches query semantics to strictly distinguish between `NO_RESULTS`, `UNVERIFIED`, `FORBIDDEN`, `RATE_LIMITED`, `QUERY_FAILED`, `SERVICE_UNAVAILABLE`, and `SUCCESS`.
+  - Enforced the invariant: `QUERY_FAILED != NO_BREACHES`, `403 != CLEAN`, `429 != CLEAN`, `5xx != CLEAN`.
+  - Authoritative clean results ("no breaches found") are only reported when verified absence is confirmed.
+  - Persisted structured status details (`breaches_status`, `breaches_authoritative`, `domain_search_status`, `domain_search_authoritative`) in collector details.
+- **Decoupled HIBP from Stealer Log**:
+  - Added dedicated `hibp_enabled: bool = True` capability on `ScanRequest`, freeing HIBP from sole dependency on `deep_scan_stealers`.
+- **Adaptive Intelligence Governance**:
+  - Registered `Have I Been Pwned (live)` in `ADAPTIVE_SAFE_COLLECTORS` as a governed `LOCAL_SAFE` collector.
+  - Added `BREACH_INTELLIGENCE` candidate rule in `RuleRegistry` with novelty scoring and repetition penalties to eliminate redundant repetitive executions during adaptive iterations.
+  - Enforced Policy Gate allowlist checks.
+- **MITRE ATT&CK Precision**:
+  - Restored evidence-based semantics: Email exposure mapped to `T1589.002` (Gather Victim Identity Information: Email Addresses), reserving `T1589.001` (Credentials) strictly for cases with verifiable password/hash data classes. Replaced inappropriate `T1552.001`.
+- **STIX 2.1 Semantics**:
+  - Updated indicator types: Email-only findings export as `compromised` with labels `["email-exposure", "data-breach"]`, avoiding false claims of compromised credentials.
+- **Quality & Coverage**:
+  - Removed `hibp.py` from coverage omission; achieved 98% direct unit test coverage on HIBP collector.
+  - Expanded behavioral test suites with 14 deterministic tests covering all error codes, MITRE mappings, planner candidate selection, repetition skipping, and policy gate blocks.
+
 ## [1.1.0] — 2026-11-05
 
 ### Added

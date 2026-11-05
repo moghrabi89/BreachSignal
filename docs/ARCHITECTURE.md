@@ -1,4 +1,4 @@
-# Architecture — BreachSignal 1.1.0
+# Architecture — BreachSignal 1.1.1
 
 ## Deployment contract
 
@@ -79,6 +79,11 @@ SHA-256 hashes; restore refuses an invalid backup.
 Collectors distinguish a confirmed negative result from query/access failure.
 DNS hygiene exposes explicit states such as `PRESENT`, `ABSENT_CONFIRMED`,
 `NXDOMAIN`, `NOANSWER`, `TIMEOUT`, and `QUERY_FAILED`.
+Similarly, the Have I Been Pwned (HIBP) collector enforces evidence integrity:
+`QUERY_FAILED != NO_BREACHES`, `403 != CLEAN`, `429 != CLEAN`, and `5xx != CLEAN`.
+It preserves fine-grained status metadata (`SUCCESS`, `NO_RESULTS`, `UNVERIFIED`, `FORBIDDEN`,
+`RATE_LIMITED`, `QUERY_FAILED`, `SERVICE_UNAVAILABLE`) and records authoritativeness flags
+to ensure unverified or failed queries are never conflated with confirmed clean domain state.
 
 ## Verification gates
 
@@ -191,8 +196,10 @@ evidence_strength
 
 Every decision persists its rule trigger, score components, policy input,
 policy result, reason, and `collector_executed=false` trace. The default
-policy is `LOCAL_SAFE`, permits only the existing safe local/read collectors,
-and blocks external urlscan submission. No LLM participates in planning.
+policy is `LOCAL_SAFE`, permits the existing safe local/read collectors (including
+the governed HIBP collector), and blocks external urlscan submission.
+The planner uses novelty gating and repetition penalties to avoid redundant HIBP
+or surface executions when no new material delta is observed. No LLM participates in planning.
 
 
 ## Adaptive Intelligence v1 runtime

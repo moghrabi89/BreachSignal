@@ -561,15 +561,28 @@
     const demo = Boolean(quality.simulated);
     const errors = Array.isArray(result.errors) ? result.errors : [];
     const layerRows = (result.layers || [])
-      .map((layer) => `
+      .map((layer) => {
+        let statusBadgeClass = "badge";
+        const st = String(layer.status || "").toLowerCase();
+        if (st === "error" || st === "failed") statusBadgeClass = "badge badge-crimson";
+        else if (st === "skipped") statusBadgeClass = "badge badge-amber";
+        else if (st === "simulated") statusBadgeClass = "badge badge-cyan";
+        else if (st === "live" || st === "success") statusBadgeClass = "badge badge-emerald";
+
+        const domainStatus = layer.details && layer.details.domain_search_status
+          ? ` <span class="badge ${layer.details.domain_search_status === 'CLEAN' ? 'badge-emerald' : layer.details.domain_search_status === 'UNVERIFIED' || layer.details.domain_search_status === 'RATE_LIMITED' ? 'badge-amber' : 'badge-crimson'}">${esc(layer.details.domain_search_status)}</span>`
+          : "";
+
+        return `
         <tr>
           <td>${fmtNumber(layer.layer)}</td>
           <td>${esc(layer.name)}</td>
-          <td><span class="badge">${esc(layer.status)}</span></td>
+          <td><span class="${statusBadgeClass}">${esc(layer.status)}</span>${domainStatus}</td>
           <td>${originBadge(layer.data_origin)}</td>
           <td>${fmtNumber(layer.findings_count)}</td>
           <td>${esc(layer.notes || "")}</td>
-        </tr>`)
+        </tr>`;
+      })
       .join("");
 
     const hypotheses = Array.isArray(result.adaptive_hypotheses)
@@ -731,7 +744,12 @@
       const response = await apiFetch("/api/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain, deep_scan_surface: true, include_simulated: true }),
+        body: JSON.stringify({
+          domain,
+          deep_scan_surface: true,
+          hibp_enabled: true,
+          include_simulated: true,
+        }),
       });
       if (!response.ok) throw new Error(await readError(response));
       const result = await response.json();

@@ -15,6 +15,7 @@ from backend.adaptive.contracts import PlannerDecisionType, stable_adaptive_id
 from backend.collectors.cert_transparency import NAME as CT_COLLECTOR
 from backend.collectors.dns_hygiene import NAME as DNS_COLLECTOR
 from backend.collectors.github_live import NAME as GITHUB_COLLECTOR
+from backend.collectors.hibp import NAME as HIBP_COLLECTOR
 from backend.collectors.surface_osint import NAME as SURFACE_COLLECTOR
 from backend.collectors.urlscan import NAME as URLSCAN_COLLECTOR
 from backend.database import Database
@@ -52,6 +53,7 @@ class RuleRegistry:
         "EXTERNAL_SCAN_SIGNAL",
         "SURFACE_CHANGE",
         "REPEATED_NO_YIELD",
+        "BREACH_INTELLIGENCE",
     )
     DNS_FAILURES = {"TIMEOUT", "QUERY_FAILED", "MALFORMED_RESPONSE"}
 
@@ -206,6 +208,61 @@ class RuleRegistry:
                 )
             )
 
+        has_breach_delta = False
+        hibp_stale_or_failed = False
+        hibp_recent_authoritative = False
+
+        for item in material_delta.get("added_entities", []):
+            if "breach" in str(item).lower():
+                has_breach_delta = True
+        for item in material_delta.get("added_observations", []):
+            if "breach" in str(item).lower() or "hibp" in str(item).lower():
+                has_breach_delta = True
+        if material_delta.get("breach_delta") or material_delta.get("trigger") == "HIBP":
+            has_breach_delta = True
+
+        for evidence in evidence_rows:
+            collector = str(evidence.get("collector", ""))
+            if collector == HIBP_COLLECTOR or "hibp" in collector.lower():
+                try:
+                    val = json.loads(str(evidence.get("observation_value_json") or "{}"))
+                    details = val.get("details", {}) if isinstance(val, dict) else {}
+                    if details.get("breaches_authoritative") is True:
+                        hibp_recent_authoritative = True
+                    b_status = str(details.get("breaches_status", "")).upper()
+                    ds_status = str(details.get("domain_search_status", "")).upper()
+                    if (
+                        b_status in {"RATE_LIMITED", "QUERY_FAILED", "SERVICE_UNAVAILABLE"}
+                        or ds_status in {"RATE_LIMITED", "QUERY_FAILED", "SERVICE_UNAVAILABLE"}
+                    ):
+                        hibp_stale_or_failed = True
+                except (TypeError, ValueError):
+                    pass
+
+        if has_breach_delta or hibp_stale_or_failed:
+            is_redundant = hibp_recent_authoritative and no_delta
+            generated.append(
+                RuleCandidate(
+                    rule_id="BREACH_INTELLIGENCE",
+                    trigger=(
+                        "stale or failed HIBP state requires bounded refresh"
+                        if hibp_stale_or_failed
+                        else "material breach delta observed"
+                    ),
+                    action_type="BREACH_CHECK",
+                    collector_name=HIBP_COLLECTOR,
+                    target=target,
+                    hypothesis_id=None,
+                    target_entity_id=self._entity_id(snapshot, "DOMAIN", target),
+                    evidence_strength=20.0 if not is_redundant else 5.0,
+                    novelty=18.0 if not is_redundant else 2.0,
+                    expected_information_gain=16.0 if not is_redundant else 4.0,
+                    execution_cost=5.0,
+                    policy_risk=0.0,
+                    policy_class="LOCAL_SAFE",
+                )
+            )
+
         if no_delta and self._has_repeated_candidate(generated, previous_signatures):
             generated.append(
                 RuleCandidate(
@@ -331,6 +388,7 @@ class PolicyGate:
         DNS_COLLECTOR,
         CT_COLLECTOR,
         GITHUB_COLLECTOR,
+        HIBP_COLLECTOR,
     )
 
     def policy_for_run(self, run_id: str) -> dict[str, Any]:
