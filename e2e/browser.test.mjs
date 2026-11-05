@@ -182,8 +182,15 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     }
     await route.continue();
   });
+  const delayedResponse = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/adaptive/runs?limit=50&offset=0") &&
+      response.status() === 200
+  );
   await page.click("#btn-refresh-adaptive");
   await page.waitForSelector(".adaptive-state.loading");
+  await delayedResponse;
+  await page.waitForSelector(".adaptive-state.empty");
   await page.unroute(runsPattern);
 
   await page.route(runsPattern, async (route) => {
