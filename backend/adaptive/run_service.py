@@ -94,19 +94,20 @@ class AdaptiveRunService:
             raise ValueError("Adaptive run target does not match requested target")
 
         previous_run_id = str(run.get("previous_run_id") or "") or None
+        bounds = {
+            "max_planner_iterations": self.limits.max_planner_iterations,
+            "max_collector_executions": self.limits.max_collector_executions,
+            "max_retries_per_collector": self.limits.max_retries_per_collector,
+            "run_timeout_seconds": self.limits.run_timeout_seconds,
+            "action_timeout_seconds": self.limits.action_timeout_seconds,
+        }
         self.db.update_adaptive_run_state(
             run_id,
             status="RUNNING",
             provenance_update={
                 "adaptive_loop": {
                     "version": self.VERSION,
-                    "bounds": {
-                        "max_planner_iterations": self.limits.max_planner_iterations,
-                        "max_collector_executions": self.limits.max_collector_executions,
-                        "max_retries_per_collector": self.limits.max_retries_per_collector,
-                        "run_timeout_seconds": self.limits.run_timeout_seconds,
-                        "action_timeout_seconds": self.limits.action_timeout_seconds,
-                    },
+                    "bounds": bounds,
                 }
             },
         )
@@ -295,6 +296,10 @@ class AdaptiveRunService:
                 run_id,
                 status=terminal_status,
                 provenance_update={
+                    "adaptive_loop": {
+                        "version": self.VERSION,
+                        "bounds": bounds,
+                    },
                     "adaptive_loop_result": {
                         "iterations": iterations,
                         "collector_executions": executions,

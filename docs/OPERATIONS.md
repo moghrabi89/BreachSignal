@@ -258,3 +258,23 @@ Use [REMEDIATION_MAP.md](REMEDIATION_MAP.md) as the gate checklist. At minimum:
 | Webhook failed | HTTPS requirement, `WEBHOOK_ALLOWED_HOSTS`, destination TLS, DLQ |
 | Audit invalid | Database/audit log edited or mismatched; restore a consistent pair |
 | UI shows no data | Enter the API key; check `/api/health` and browser console |
+
+
+## Adaptive Intelligence v1 — Phase 5 runtime bounds
+
+Adaptive execution is enabled by default for real `Settings` instances and is
+restricted to existing `LOCAL_SAFE` collectors.
+
+| Variable | Default | Purpose |
+|---|---:|---|
+| `ADAPTIVE_EXECUTION_ENABLED` | `true` | Enable the Phase 5 execution loop |
+| `ADAPTIVE_MAX_PLANNER_ITERATIONS` | `3` | Bound planner/recalculation cycles |
+| `ADAPTIVE_MAX_COLLECTOR_EXECUTIONS` | `4` | Bound collector calls per adaptive run |
+| `ADAPTIVE_MAX_RETRIES_PER_COLLECTOR` | `1` | Bound explicit retry actions |
+| `ADAPTIVE_RUN_TIMEOUT_SECONDS` | `45` | Total adaptive-loop deadline |
+| `ADAPTIVE_ACTION_TIMEOUT_SECONDS` | `10` | Per selected-action deadline |
+
+These are safety bounds rather than throughput tuning. Increasing them should
+be treated as an operational policy change. urlscan resubmission remains
+blocked by the Phase 4 `LOCAL_SAFE` policy and is not in the adaptive
+execution allowlist.

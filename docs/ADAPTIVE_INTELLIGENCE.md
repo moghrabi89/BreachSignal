@@ -134,3 +134,68 @@ Canonical decisions are `SELECTED`, `DEFERRED`, `SKIPPED`, and
 
 A selected candidate remains non-executing in Phase 4. Phase 5 is the first
 phase allowed to consume selected actions in an adaptive run loop.
+
+
+## Phase 5 adaptive run loop
+
+Phase 5 is the first phase that may consume a `SELECTED` planner decision.
+It still does not add scanners. `AdaptiveRunService` can call only the current
+`LOCAL_SAFE` collector allowlist and verifies that every candidate target is
+the authorized root domain or one of its subdomains.
+
+The persisted lifecycle is:
+
+```text
+initial collector evidence
+  -> normalize / graph commit
+  -> material delta
+  -> hypothesis refresh
+  -> deterministic plan
+  -> LOCAL_SAFE selected action
+  -> bounded collector execution
+  -> normalize action evidence
+  -> material-yield check
+  -> hypothesis / planner recalculation
+  -> duplicate/retry/no-yield saturation
+  -> commit / FK readback / close
+```
+
+Each planner iteration receives its own deterministic candidate/decision
+identity and trace sequence. Collector execution is recorded separately from
+the planner decision, including whether the collector actually ran, its status,
+whether it yielded material evidence, and a result reference.
+
+### Safety bounds
+
+The loop is bounded by maximum planner iterations, maximum collector executions
+per run, maximum bounded retries per collector, a total run timeout, a
+per-action timeout, duplicate-action suppression, cancellation checks,
+root-domain scope enforcement, and the `LOCAL_SAFE` allowlist.
+
+A policy-blocked planner decision is never converted into execution.
+
+### Delta and action-scoped evidence
+
+Focused adaptive rechecks can produce evidence that baseline collectors do not
+necessarily recollect on the next scan. New action-only artifacts are tagged
+`adaptive_action=true`. They remain available to the current run, hypotheses,
+traces, and material-yield checks, but are excluded from cross-run removal
+detection so an unexecuted focused recheck does not create a false removed
+delta on the next unchanged run.
+
+Existing records that are rechecked preserve baseline provenance and remain
+part of cross-run comparison.
+
+### Saturation and restart
+
+A run becomes `SATURATED` when useful work is exhausted: unchanged material
+state, duplicate suppression, retry exhaustion, repeated no-yield execution,
+or no executable open branch. Hard execution/time bounds also stop the loop.
+
+All evidence, hypotheses, decisions, policies, and execution traces are
+persisted in SQLite. Final closure performs a foreign-key readback. A
+subsequent run uses the persisted previous run as its explicit delta baseline;
+no in-memory state is required.
+
+The existing scan response adds a compact `adaptive_run` summary. Dedicated
+adaptive read/control APIs remain Phase 6 work.

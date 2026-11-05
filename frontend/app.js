@@ -588,6 +588,9 @@
         </tr>`)
       .join("");
 
+    const adaptiveRun = result.adaptive_run && typeof result.adaptive_run === "object"
+      ? result.adaptive_run
+      : {};
     const plannerDecisions = Array.isArray(result.planner_decisions)
       ? result.planner_decisions
       : [];
@@ -643,8 +646,7 @@
             <tbody>${layerRows}</tbody>
           </table>
         </div>
-        <div class="adaptive-hypotheses-panel">
-          <div class="panel-header">
+        ${adaptiveRun.run_id\n          ? `<div class="adaptive-hypotheses-panel">\n              <div class="panel-header">\n                <div>\n                  <span class="panel-tag">ADAPTIVE_RUN</span>\n                  <h4>دورة التنفيذ التكيفية</h4>\n                </div>\n                <span class="badge">${esc(adaptiveRun.status || "—")}</span>\n              </div>\n              <div class="scan-summary-grid">\n                <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(adaptiveRun.iterations)}</span><span class="scan-metric-label">Iterations</span></div>\n                <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(adaptiveRun.collector_executions)}</span><span class="scan-metric-label">إجراءات منفذة</span></div>\n                <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(adaptiveRun.new_observations)}</span><span class="scan-metric-label">دلتا مادية</span></div>\n                <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(adaptiveRun.open_hypotheses)}</span><span class="scan-metric-label">فرضيات مفتوحة</span></div>\n              </div>\n              <p class="scan-footnote">سبب التوقف: ${esc(adaptiveRun.stop_reason || adaptiveRun.saturation_reason || "—")}</p>\n            </div>`\n          : ""}\n        <div class="adaptive-hypotheses-panel">\n          <div class="panel-header">
             <div>
               <span class="panel-tag">ADAPTIVE_HYPOTHESES</span>
               <h4>فرضيات مبنية على الأدلة</h4>

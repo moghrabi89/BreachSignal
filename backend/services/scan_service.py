@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from backend.adaptive import (
+    AdaptiveRunService,
     DeterministicPlanner,
     EvidenceGraphService,
     HypothesisEngine,
@@ -235,6 +236,7 @@ async def run_scan(
 
     adaptive_hypotheses: list[dict[str, Any]] = []
     planner_decisions: list[dict[str, Any]] = []
+    adaptive_run: dict[str, Any] = {}
     try:
         graph = EvidenceGraphService(db)
         previous_run = graph.latest_run_for_target(domain)
@@ -247,17 +249,28 @@ async def run_scan(
         )
         adaptive_readback = graph.commit(bundle)
         material_delta = graph.material_delta_since_prior_run(domain, adaptive_run_id)
-        adaptive_hypotheses = HypothesisEngine(db).generate_for_run(
-            run_id=adaptive_run_id,
-            target=domain,
-            material_delta=material_delta,
-        )
-        planner_decisions = DeterministicPlanner(db).plan_run(
-            run_id=adaptive_run_id,
-            target=domain,
-            criticality=scan_request.criticality.value,
-            material_delta=material_delta,
-        )
+        if bool(getattr(settings, "adaptive_execution_enabled", False)):
+            adaptive_run = await AdaptiveRunService(db, settings).continue_run(
+                run_id=adaptive_run_id,
+                target=domain,
+                criticality=scan_request.criticality.value,
+                request=scan_request,
+                material_delta=material_delta,
+            )
+            adaptive_hypotheses = list(adaptive_run["hypotheses"])
+            planner_decisions = list(adaptive_run["planner_decisions"])
+        else:
+            adaptive_hypotheses = HypothesisEngine(db).generate_for_run(
+                run_id=adaptive_run_id,
+                target=domain,
+                material_delta=material_delta,
+            )
+            planner_decisions = DeterministicPlanner(db).plan_run(
+                run_id=adaptive_run_id,
+                target=domain,
+                criticality=scan_request.criticality.value,
+                material_delta=material_delta,
+            )
         logger.info(
             "adaptive_evidence_committed",
             extra={
@@ -268,6 +281,10 @@ async def run_scan(
                 "observations": adaptive_readback["counts"]["observations"],
                 "hypotheses": len(adaptive_hypotheses),
                 "planner_decisions": len(planner_decisions),
+                "adaptive_iterations": int(adaptive_run.get("iterations", 0)),
+                "adaptive_executions": int(
+                    adaptive_run.get("collector_executions", 0)
+                ),
                 "material_delta": sum(
                     len(material_delta.get(key, []))
                     for key in (
@@ -346,6 +363,7 @@ async def run_scan(
         "initial_access": iab,
         "adaptive_hypotheses": adaptive_hypotheses,
         "planner_decisions": planner_decisions,
+        "adaptive_run": adaptive_run,
         "errors": errors,
     }
     logger.info(
