@@ -1,0 +1,729 @@
+"""Deterministic hypothesis lifecycle for Adaptive Intelligence v1 Phase 3."""
+
+from __future__ import annotations
+
+import json
+from enum import StrEnum
+from typing import Any
+
+from backend.adaptive.contracts import HypothesisStatus, HypothesisType, stable_adaptive_id
+from backend.database import Database
+
+
+class HypothesisTransitionError(ValueError):
+    """Raised when a requested hypothesis transition violates the state machine."""
+
+
+class EvidenceRelation(StrEnum):
+    SUPPORTS = "SUPPORTS"
+    WEAKENS = "WEAKENS"
+    CONTRADICTS = "CONTRADICTS"
+    CONFIRMS = "CONFIRMS"
+    REJECTS = "REJECTS"
+    SATURATES = "SATURATES"
+
+
+class HypothesisEngine:
+    BASE_CONFIDENCE = 0.50
+    CLOSED_STATES = {HypothesisStatus.REJECTED.value, HypothesisStatus.SATURATED.value}
+    LIVE_OR_MANUAL = {"LIVE", "MANUAL"}
+    CONFIDENCE_EFFECT = {
+        EvidenceRelation.SUPPORTS.value: 0.12,
+        EvidenceRelation.WEAKENS.value: -0.08,
+        EvidenceRelation.CONTRADICTS.value: -0.20,
+        EvidenceRelation.CONFIRMS.value: 0.25,
+        EvidenceRelation.REJECTS.value: -0.30,
+        EvidenceRelation.SATURATES.value: 0.0,
+    }
+    VALID_TRANSITIONS = {
+        HypothesisStatus.OPEN.value: {
+            HypothesisStatus.OPEN.value,
+            HypothesisStatus.SUPPORTED.value,
+            HypothesisStatus.WEAKENED.value,
+            HypothesisStatus.CONTRADICTED.value,
+            HypothesisStatus.CONFIRMED.value,
+            HypothesisStatus.REJECTED.value,
+            HypothesisStatus.SATURATED.value,
+        },
+        HypothesisStatus.SUPPORTED.value: {
+            HypothesisStatus.SUPPORTED.value,
+            HypothesisStatus.WEAKENED.value,
+            HypothesisStatus.CONTRADICTED.value,
+            HypothesisStatus.CONFIRMED.value,
+            HypothesisStatus.REJECTED.value,
+            HypothesisStatus.SATURATED.value,
+        },
+        HypothesisStatus.WEAKENED.value: {
+            HypothesisStatus.WEAKENED.value,
+            HypothesisStatus.SUPPORTED.value,
+            HypothesisStatus.CONTRADICTED.value,
+            HypothesisStatus.CONFIRMED.value,
+            HypothesisStatus.REJECTED.value,
+            HypothesisStatus.SATURATED.value,
+        },
+        HypothesisStatus.CONTRADICTED.value: {
+            HypothesisStatus.CONTRADICTED.value,
+            HypothesisStatus.WEAKENED.value,
+            HypothesisStatus.SUPPORTED.value,
+            HypothesisStatus.CONFIRMED.value,
+            HypothesisStatus.REJECTED.value,
+            HypothesisStatus.SATURATED.value,
+        },
+        HypothesisStatus.CONFIRMED.value: {
+            HypothesisStatus.CONFIRMED.value,
+            HypothesisStatus.WEAKENED.value,
+            HypothesisStatus.CONTRADICTED.value,
+            HypothesisStatus.REJECTED.value,
+            HypothesisStatus.SATURATED.value,
+        },
+        HypothesisStatus.REJECTED.value: {HypothesisStatus.REJECTED.value},
+        HypothesisStatus.SATURATED.value: {HypothesisStatus.SATURATED.value},
+    }
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def create_hypothesis(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        hypothesis_type: HypothesisType | str,
+        natural_key: str,
+        statement: str,
+    ) -> dict[str, Any]:
+        hypothesis_type_value = str(hypothesis_type)
+        if isinstance(hypothesis_type, HypothesisType):
+            hypothesis_type_value = hypothesis_type.value
+        hypothesis_id = stable_adaptive_id(
+            "hypothesis",
+            run_id,
+            hypothesis_type_value,
+            natural_key,
+        )
+        return self.db.create_hypothesis_record(
+            {
+                "id": hypothesis_id,
+                "run_id": run_id,
+                "target": target,
+                "hypothesis_type": hypothesis_type_value,
+                "natural_key": natural_key,
+                "statement": statement,
+                "status": HypothesisStatus.OPEN.value,
+                "confidence": self.BASE_CONFIDENCE,
+                "rationale": "Created from deterministic Phase 3 rule; awaiting evidence.",
+            }
+        )
+
+    def support_hypothesis(
+        self,
+        hypothesis_id: str,
+        evidence_link_id: str,
+        *,
+        weight: float = 1.0,
+        reason: str = "Evidence supports the hypothesis.",
+        material_new_evidence: bool = False,
+    ) -> dict[str, Any]:
+        return self._apply_evidence(
+            hypothesis_id,
+            evidence_link_id,
+            EvidenceRelation.SUPPORTS,
+            HypothesisStatus.SUPPORTED,
+            weight=weight,
+            reason=reason,
+            material_new_evidence=material_new_evidence,
+        )
+
+    def weaken_hypothesis(
+        self,
+        hypothesis_id: str,
+        evidence_link_id: str,
+        *,
+        weight: float = 1.0,
+        reason: str = "Evidence weakens the hypothesis.",
+        material_new_evidence: bool = False,
+    ) -> dict[str, Any]:
+        return self._apply_evidence(
+            hypothesis_id,
+            evidence_link_id,
+            EvidenceRelation.WEAKENS,
+            HypothesisStatus.WEAKENED,
+            weight=weight,
+            reason=reason,
+            material_new_evidence=material_new_evidence,
+        )
+
+    def contradict_hypothesis(
+        self,
+        hypothesis_id: str,
+        evidence_link_id: str,
+        *,
+        weight: float = 1.0,
+        reason: str = "Evidence contradicts the hypothesis.",
+        material_new_evidence: bool = False,
+    ) -> dict[str, Any]:
+        return self._apply_evidence(
+            hypothesis_id,
+            evidence_link_id,
+            EvidenceRelation.CONTRADICTS,
+            HypothesisStatus.CONTRADICTED,
+            weight=weight,
+            reason=reason,
+            material_new_evidence=material_new_evidence,
+        )
+
+    def confirm_hypothesis(
+        self,
+        hypothesis_id: str,
+        evidence_link_id: str,
+        *,
+        weight: float = 1.0,
+        reason: str = "Independent evidence confirms the hypothesis.",
+    ) -> dict[str, Any]:
+        current = self._require_hypothesis(hypothesis_id)
+        if str(current["status"]) in self.CLOSED_STATES:
+            raise HypothesisTransitionError(
+                "Rejected or saturated hypotheses must be reopened by new material evidence first"
+            )
+
+        evidence = self._require_evidence(hypothesis_id, evidence_link_id)
+        origin = self._evidence_origin(evidence)
+        if origin not in self.LIVE_OR_MANUAL:
+            raise HypothesisTransitionError(
+                "SIMULATED/NONE evidence cannot confirm a hypothesis"
+            )
+
+        existing = self.db.hypothesis_evidence_rows(hypothesis_id)
+        supports = {
+            str(row["evidence_link_id"])
+            for row in existing
+            if str(row["relationship_type"]) == EvidenceRelation.SUPPORTS.value
+        }
+        if not supports:
+            raise HypothesisTransitionError(
+                "Confirmation requires prior supporting evidence"
+            )
+        if evidence_link_id in supports:
+            raise HypothesisTransitionError(
+                "Confirmation requires evidence distinct from the supporting evidence"
+            )
+
+        return self._apply_evidence(
+            hypothesis_id,
+            evidence_link_id,
+            EvidenceRelation.CONFIRMS,
+            HypothesisStatus.CONFIRMED,
+            weight=weight,
+            reason=reason,
+        )
+
+    def reject_hypothesis(
+        self,
+        hypothesis_id: str,
+        evidence_link_id: str,
+        *,
+        weight: float = 1.0,
+        reason: str = "Evidence rejects the hypothesis.",
+    ) -> dict[str, Any]:
+        return self._apply_evidence(
+            hypothesis_id,
+            evidence_link_id,
+            EvidenceRelation.REJECTS,
+            HypothesisStatus.REJECTED,
+            weight=weight,
+            reason=reason,
+        )
+
+    def saturate_hypothesis(
+        self,
+        hypothesis_id: str,
+        evidence_link_id: str,
+        *,
+        reason: str = "No justified additional evidence action remains.",
+    ) -> dict[str, Any]:
+        return self._apply_evidence(
+            hypothesis_id,
+            evidence_link_id,
+            EvidenceRelation.SATURATES,
+            HypothesisStatus.SATURATED,
+            weight=1.0,
+            reason=reason,
+        )
+
+    def generate_for_run(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        material_delta: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        snapshot = self.db.adaptive_graph_snapshot(run_id)
+        if not snapshot.get("run"):
+            raise ValueError("Unknown adaptive run")
+        evidence_rows = self.db.adaptive_evidence_for_run(run_id)
+        delta = material_delta or {}
+        created: list[dict[str, Any]] = []
+
+        created.extend(
+            self._generate_new_subdomain_hypotheses(
+                run_id=run_id,
+                target=target,
+                snapshot=snapshot,
+                evidence_rows=evidence_rows,
+                delta=delta,
+            )
+        )
+        created.extend(
+            self._generate_technology_hypotheses(
+                run_id=run_id,
+                target=target,
+                snapshot=snapshot,
+                evidence_rows=evidence_rows,
+            )
+        )
+        created.extend(
+            self._generate_dns_hypotheses(
+                run_id=run_id,
+                target=target,
+                evidence_rows=evidence_rows,
+            )
+        )
+        created.extend(
+            self._generate_external_scan_hypotheses(
+                run_id=run_id,
+                target=target,
+                evidence_rows=evidence_rows,
+            )
+        )
+        surface_change = self._generate_surface_change_hypothesis(
+            run_id=run_id,
+            target=target,
+            evidence_rows=evidence_rows,
+            delta=delta,
+        )
+        if surface_change:
+            created.append(surface_change)
+
+        # Return a canonical database readback rather than in-memory objects.
+        return self.summaries_for_run(run_id)
+
+    def summaries_for_run(self, run_id: str) -> list[dict[str, Any]]:
+        summaries: list[dict[str, Any]] = []
+        for row in self.db.list_hypotheses_for_run(run_id):
+            summaries.append(
+                {
+                    "id": row["id"],
+                    "state": row["status"],
+                    "type": row["hypothesis_type"],
+                    "target": row["target"],
+                    "entity": row["natural_key"],
+                    "confidence": round(float(row["confidence"]), 4),
+                    "supporting_evidence_count": int(row["supporting_evidence_count"]),
+                    "contradicting_evidence_count": int(row["contradicting_evidence_count"]),
+                    "weakening_evidence_count": int(row["weakening_evidence_count"]),
+                    "last_update": row["updated_at"],
+                    "rationale": row["rationale"],
+                }
+            )
+        return summaries
+
+    def _apply_evidence(
+        self,
+        hypothesis_id: str,
+        evidence_link_id: str,
+        relation: EvidenceRelation,
+        target_status: HypothesisStatus,
+        *,
+        weight: float,
+        reason: str,
+        material_new_evidence: bool = False,
+    ) -> dict[str, Any]:
+        if weight <= 0:
+            raise ValueError("Evidence weight must be positive")
+
+        current = self._require_hypothesis(hypothesis_id)
+        current_status = str(current["status"])
+        if current_status in self.CLOSED_STATES:
+            if not material_new_evidence:
+                raise HypothesisTransitionError(
+                    "Rejected or saturated hypotheses are closed without explicit new material evidence"
+                )
+            current = self.db.update_hypothesis_state(
+                hypothesis_id,
+                status=HypothesisStatus.OPEN.value,
+                confidence=float(current["confidence"]),
+                rationale=(
+                    f"Reopened by explicit new material evidence {evidence_link_id}; "
+                    f"previous state={current_status}."
+                ),
+            )
+            current_status = HypothesisStatus.OPEN.value
+
+        self._require_evidence(hypothesis_id, evidence_link_id)
+
+        if (
+            current_status == HypothesisStatus.CONFIRMED.value
+            and target_status == HypothesisStatus.SUPPORTED
+        ):
+            target_status = HypothesisStatus.CONFIRMED
+
+        allowed = self.VALID_TRANSITIONS.get(current_status, set())
+        if target_status.value not in allowed:
+            raise HypothesisTransitionError(
+                f"Invalid hypothesis transition {current_status} -> {target_status.value}"
+            )
+
+        inserted = self.db.add_hypothesis_evidence(
+            hypothesis_id,
+            evidence_link_id,
+            relation.value,
+            weight,
+        )
+        if not inserted:
+            # Duplicate evidence is idempotent and must not rewrite state.
+            return self._summary(hypothesis_id)
+
+        confidence, explanation = self._recalculate_confidence(hypothesis_id)
+        self.db.update_hypothesis_state(
+            hypothesis_id,
+            status=target_status.value,
+            confidence=confidence,
+            rationale=f"{reason} {explanation}",
+        )
+        return self._summary(hypothesis_id)
+
+    def _recalculate_confidence(self, hypothesis_id: str) -> tuple[float, str]:
+        rows = self.db.hypothesis_evidence_rows(hypothesis_id)
+        score = self.BASE_CONFIDENCE
+        terms: list[str] = [f"base={self.BASE_CONFIDENCE:.2f}"]
+        for relation in EvidenceRelation:
+            relation_rows = [
+                row for row in rows if str(row["relationship_type"]) == relation.value
+            ]
+            if not relation_rows:
+                continue
+            effect = self.CONFIDENCE_EFFECT[relation.value]
+            weighted = sum(float(row["weight"]) for row in relation_rows)
+            delta = effect * weighted
+            score += delta
+            terms.append(
+                f"{relation.value}={len(relation_rows)} weight={weighted:.2f} delta={delta:+.2f}"
+            )
+        score = max(0.01, min(0.99, score))
+        return score, "Confidence: " + "; ".join(terms) + f"; result={score:.2f}."
+
+    def _summary(self, hypothesis_id: str) -> dict[str, Any]:
+        hypothesis = self._require_hypothesis(hypothesis_id)
+        rows = self.db.hypothesis_evidence_rows(hypothesis_id)
+        supporting = sum(
+            1
+            for row in rows
+            if str(row["relationship_type"])
+            in {EvidenceRelation.SUPPORTS.value, EvidenceRelation.CONFIRMS.value}
+        )
+        contradicting = sum(
+            1
+            for row in rows
+            if str(row["relationship_type"])
+            in {EvidenceRelation.CONTRADICTS.value, EvidenceRelation.REJECTS.value}
+        )
+        weakening = sum(
+            1
+            for row in rows
+            if str(row["relationship_type"]) == EvidenceRelation.WEAKENS.value
+        )
+        return {
+            "id": hypothesis["id"],
+            "state": hypothesis["status"],
+            "type": hypothesis["hypothesis_type"],
+            "target": hypothesis["target"],
+            "entity": hypothesis["natural_key"],
+            "confidence": round(float(hypothesis["confidence"]), 4),
+            "supporting_evidence_count": supporting,
+            "contradicting_evidence_count": contradicting,
+            "weakening_evidence_count": weakening,
+            "last_update": hypothesis["updated_at"],
+            "rationale": hypothesis["rationale"],
+        }
+
+    def _require_hypothesis(self, hypothesis_id: str) -> dict[str, Any]:
+        hypothesis = self.db.get_hypothesis(hypothesis_id)
+        if not hypothesis:
+            raise ValueError("Unknown hypothesis")
+        return hypothesis
+
+    def _require_evidence(
+        self, hypothesis_id: str, evidence_link_id: str
+    ) -> dict[str, Any]:
+        hypothesis = self._require_hypothesis(hypothesis_id)
+        rows = self.db.adaptive_evidence_for_run(str(hypothesis["run_id"]))
+        evidence = next(
+            (row for row in rows if str(row["id"]) == evidence_link_id),
+            None,
+        )
+        if not evidence:
+            raise ValueError("Evidence link does not belong to the hypothesis run")
+        return evidence
+
+    @staticmethod
+    def _evidence_origin(evidence: dict[str, Any]) -> str:
+        for key in ("observation_provenance_json", "evidence_provenance_json"):
+            raw = evidence.get(key, "{}")
+            try:
+                payload = json.loads(raw) if isinstance(raw, str) else raw
+            except (TypeError, ValueError):
+                payload = {}
+            if isinstance(payload, dict) and payload.get("data_origin"):
+                return str(payload["data_origin"]).upper()
+        return "NONE"
+
+    def _generate_new_subdomain_hypotheses(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        snapshot: dict[str, Any],
+        evidence_rows: list[dict[str, Any]],
+        delta: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        added = set(delta.get("added_entities", []))
+        first_run = bool(delta.get("is_first_run", False))
+        results: list[dict[str, Any]] = []
+        for entity in snapshot.get("entities", []):
+            if entity.get("entity_type") != "DOMAIN":
+                continue
+            name = str(entity.get("natural_key", ""))
+            if not name or name == target:
+                continue
+            token = f"DOMAIN:{name}"
+            if not first_run and token not in added:
+                continue
+            evidence = self._first_evidence(
+                evidence_rows,
+                observation_type="CT_DOMAIN",
+                natural_key=f"ct-domain:{name}",
+                allowed_origins={"LIVE"},
+            )
+            if not evidence:
+                continue
+            hypothesis = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.NEW_SUBDOMAIN_REQUIRES_SURFACE_REVIEW,
+                natural_key=name,
+                statement=(
+                    f"Certificate Transparency disclosed {name}; verify whether the "
+                    "subdomain is expected and requires surface review."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypothesis["id"]),
+                    str(evidence["id"]),
+                    reason="Live CT evidence disclosed the subdomain.",
+                )
+            )
+        return results
+
+    def _generate_technology_hypotheses(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        snapshot: dict[str, Any],
+        evidence_rows: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        for entity in snapshot.get("entities", []):
+            if entity.get("entity_type") != "TECHNOLOGY":
+                continue
+            technology = str(entity.get("natural_key", "")).strip()
+            if not technology:
+                continue
+            evidence = next(
+                (
+                    row
+                    for row in evidence_rows
+                    if str(row.get("observation_type")) == "COLLECTOR_RAW"
+                    and self._evidence_origin(row) == "LIVE"
+                    and technology in str(row.get("observation_value_json", ""))
+                ),
+                None,
+            )
+            if not evidence:
+                continue
+            hypothesis = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.TECHNOLOGY_EXPOSURE_REQUIRES_CONTEXT,
+                natural_key=technology,
+                statement=(
+                    f"Observed technology exposure '{technology}' requires context "
+                    "before it can be treated as a security concern."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypothesis["id"]),
+                    str(evidence["id"]),
+                    reason="Live collector output exposed a technology identifier.",
+                )
+            )
+        return results
+
+    def _generate_dns_hypotheses(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        evidence_rows: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        for evidence in evidence_rows:
+            observation_type = str(evidence.get("observation_type", ""))
+            if not observation_type.startswith("DNS_"):
+                continue
+            if self._evidence_origin(evidence) != "LIVE":
+                continue
+            try:
+                value = json.loads(str(evidence.get("observation_value_json") or "{}"))
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(value, dict):
+                continue
+            state = str(value.get("state", "")).upper()
+            if state not in {"ABSENT_CONFIRMED", "NOANSWER"}:
+                continue
+            record_type = str(value.get("record_type") or observation_type.removeprefix("DNS_"))
+            natural_key = f"{record_type.lower()}:{target}"
+            hypothesis = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.DNS_HYGIENE_GAP,
+                natural_key=natural_key,
+                statement=(
+                    f"DNS hygiene evidence indicates no {record_type} record was "
+                    "observed; review whether this is intentional."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypothesis["id"]),
+                    str(evidence["id"]),
+                    reason=f"Live DNS evidence reported state={state} for {record_type}.",
+                )
+            )
+        return results
+
+    def _generate_external_scan_hypotheses(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        evidence_rows: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        for evidence in evidence_rows:
+            if not str(evidence.get("collector", "")).startswith("urlscan.io"):
+                continue
+            if str(evidence.get("observation_type")) != "FINDING":
+                continue
+            if self._evidence_origin(evidence) != "LIVE":
+                continue
+            natural_key = str(evidence.get("observation_natural_key", "urlscan"))
+            hypothesis = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.EXTERNAL_SCAN_SIGNAL_REQUIRES_CORRELATION,
+                natural_key=natural_key,
+                statement=(
+                    "An opt-in external scan produced a signal that requires "
+                    "correlation with other evidence before conclusion."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypothesis["id"]),
+                    str(evidence["id"]),
+                    reason="Live urlscan finding requires correlation.",
+                )
+            )
+        return results
+
+    def _generate_surface_change_hypothesis(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        evidence_rows: list[dict[str, Any]],
+        delta: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        if not delta or bool(delta.get("is_first_run", False)):
+            return None
+
+        material = []
+        for key in (
+            "added_entities",
+            "removed_entities",
+            "added_relationships",
+            "removed_relationships",
+            "changed_observations",
+        ):
+            material.extend(str(item) for item in delta.get(key, []))
+        surface_tokens = ("IP:", "ENDPOINT:", "TECHNOLOGY:", "CERTIFICATE:", "RESOLVES_TO")
+        relevant = [item for item in material if any(token in item for token in surface_tokens)]
+        if not relevant:
+            return None
+
+        evidence = next(
+            (
+                row
+                for row in evidence_rows
+                if str(row.get("observation_type")) == "COLLECTOR_RAW"
+                and str(row.get("collector", "")).startswith("Live Surface OSINT")
+                and self._evidence_origin(row) == "LIVE"
+            ),
+            None,
+        )
+        if not evidence:
+            evidence = next(
+                (row for row in evidence_rows if self._evidence_origin(row) == "LIVE"),
+                None,
+            )
+        if not evidence:
+            return None
+
+        hypothesis = self.create_hypothesis(
+            run_id=run_id,
+            target=target,
+            hypothesis_type=HypothesisType.SURFACE_CHANGE_REQUIRES_RETEST,
+            natural_key=f"surface-change:{run_id}",
+            statement=(
+                "Material surface evidence changed relative to the prior adaptive run; "
+                "a bounded retest should be considered before conclusion."
+            ),
+        )
+        return self.support_hypothesis(
+            str(hypothesis["id"]),
+            str(evidence["id"]),
+            reason=f"Material surface delta detected ({len(relevant)} change(s)).",
+        )
+
+    def _first_evidence(
+        self,
+        rows: list[dict[str, Any]],
+        *,
+        observation_type: str,
+        natural_key: str,
+        allowed_origins: set[str],
+    ) -> dict[str, Any] | None:
+        return next(
+            (
+                row
+                for row in rows
+                if str(row.get("observation_type")) == observation_type
+                and str(row.get("observation_natural_key")) == natural_key
+                and self._evidence_origin(row) in allowed_origins
+            ),
+            None,
+        )

@@ -1364,6 +1364,210 @@ class Database:
             "observations": observations,
         }
 
+    def adaptive_evidence_for_run(self, run_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    el.id,
+                    el.run_id,
+                    el.observation_id,
+                    el.entity_id,
+                    el.evidence_type,
+                    el.artifact_ref,
+                    el.provenance_json AS evidence_provenance_json,
+                    el.created_at,
+                    o.collector,
+                    o.observation_type,
+                    o.natural_key AS observation_natural_key,
+                    o.value_json AS observation_value_json,
+                    o.provenance_json AS observation_provenance_json,
+                    e.entity_type,
+                    e.natural_key AS entity_natural_key
+                FROM evidence_links el
+                JOIN observations o ON o.id = el.observation_id
+                LEFT JOIN entities e ON e.id = el.entity_id
+                WHERE el.run_id = ?
+                ORDER BY o.collector, o.observation_type, o.natural_key, el.id
+                """,
+                (run_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_hypothesis_record(self, hypothesis: dict[str, Any]) -> dict[str, Any]:
+        now = str(hypothesis.get("updated_at") or _utc_now())
+        created_at = str(hypothesis.get("created_at") or now)
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO hypotheses (
+                    id, run_id, target, hypothesis_type, natural_key,
+                    statement, status, confidence, rationale,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(run_id, hypothesis_type, natural_key) DO UPDATE SET
+                    statement = excluded.statement,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    hypothesis["id"],
+                    hypothesis["run_id"],
+                    hypothesis["target"],
+                    hypothesis["hypothesis_type"],
+                    hypothesis["natural_key"],
+                    hypothesis["statement"],
+                    hypothesis.get("status", "OPEN"),
+                    float(hypothesis.get("confidence", 0.5)),
+                    hypothesis.get("rationale", ""),
+                    created_at,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                """
+                SELECT * FROM hypotheses
+                WHERE run_id = ? AND hypothesis_type = ? AND natural_key = ?
+                """,
+                (
+                    hypothesis["run_id"],
+                    hypothesis["hypothesis_type"],
+                    hypothesis["natural_key"],
+                ),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def get_hypothesis(self, hypothesis_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM hypotheses WHERE id = ?",
+                (hypothesis_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def add_hypothesis_evidence(
+        self,
+        hypothesis_id: str,
+        evidence_link_id: str,
+        relationship_type: str,
+        weight: float,
+    ) -> bool:
+        with self._write() as conn:
+            hypothesis = conn.execute(
+                "SELECT run_id FROM hypotheses WHERE id = ?",
+                (hypothesis_id,),
+            ).fetchone()
+            if not hypothesis:
+                raise ValueError("Unknown hypothesis")
+            evidence = conn.execute(
+                "SELECT run_id FROM evidence_links WHERE id = ?",
+                (evidence_link_id,),
+            ).fetchone()
+            if not evidence:
+                raise ValueError("Unknown evidence link")
+            if str(hypothesis["run_id"]) != str(evidence["run_id"]):
+                raise ValueError("Hypothesis and evidence must belong to the same adaptive run")
+
+            cursor = conn.execute(
+                """
+                INSERT OR IGNORE INTO hypothesis_evidence (
+                    hypothesis_id, evidence_link_id, relationship_type, weight, created_at
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    hypothesis_id,
+                    evidence_link_id,
+                    relationship_type,
+                    float(weight),
+                    _utc_now(),
+                ),
+            )
+        return bool(cursor.rowcount)
+
+    def update_hypothesis_state(
+        self,
+        hypothesis_id: str,
+        *,
+        status: str,
+        confidence: float,
+        rationale: str,
+    ) -> dict[str, Any]:
+        with self._write() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE hypotheses
+                SET status = ?, confidence = ?, rationale = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (status, float(confidence), rationale, _utc_now(), hypothesis_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Unknown hypothesis")
+            row = conn.execute(
+                "SELECT * FROM hypotheses WHERE id = ?",
+                (hypothesis_id,),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def hypothesis_evidence_rows(self, hypothesis_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    he.hypothesis_id,
+                    he.evidence_link_id,
+                    he.relationship_type,
+                    he.weight,
+                    he.created_at,
+                    el.evidence_type,
+                    el.artifact_ref,
+                    el.provenance_json AS evidence_provenance_json,
+                    o.collector,
+                    o.observation_type,
+                    o.natural_key AS observation_natural_key,
+                    o.value_json AS observation_value_json,
+                    o.provenance_json AS observation_provenance_json
+                FROM hypothesis_evidence he
+                JOIN evidence_links el ON el.id = he.evidence_link_id
+                JOIN observations o ON o.id = el.observation_id
+                WHERE he.hypothesis_id = ?
+                ORDER BY he.created_at, he.evidence_link_id, he.relationship_type
+                """,
+                (hypothesis_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_hypotheses_for_run(self, run_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    h.*,
+                    (
+                        SELECT COUNT(*)
+                        FROM hypothesis_evidence he
+                        WHERE he.hypothesis_id = h.id
+                          AND he.relationship_type IN ('SUPPORTS', 'CONFIRMS')
+                    ) AS supporting_evidence_count,
+                    (
+                        SELECT COUNT(*)
+                        FROM hypothesis_evidence he
+                        WHERE he.hypothesis_id = h.id
+                          AND he.relationship_type IN ('CONTRADICTS', 'REJECTS')
+                    ) AS contradicting_evidence_count,
+                    (
+                        SELECT COUNT(*)
+                        FROM hypothesis_evidence he
+                        WHERE he.hypothesis_id = h.id
+                          AND he.relationship_type = 'WEAKENS'
+                    ) AS weakening_evidence_count
+                FROM hypotheses h
+                WHERE h.run_id = ?
+                ORDER BY h.hypothesis_type, h.natural_key, h.id
+                """,
+                (run_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def adaptive_readback(self, run_id: str) -> dict[str, Any]:
         count_queries = {
             "entities": "SELECT COUNT(*) FROM entities WHERE run_id = ?",

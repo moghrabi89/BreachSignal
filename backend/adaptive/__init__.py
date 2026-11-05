@@ -8,6 +8,7 @@ from backend.adaptive.contracts import (
     ExecutionPolicy,
     Hypothesis,
     HypothesisStatus,
+    HypothesisType,
     Observation,
     PlannerCandidate,
     PlannerDecision,
@@ -17,6 +18,11 @@ from backend.adaptive.contracts import (
     stable_adaptive_id,
 )
 from backend.adaptive.graph import EvidenceGraphService
+from backend.adaptive.hypotheses import (
+    EvidenceRelation,
+    HypothesisEngine,
+    HypothesisTransitionError,
+)
 from backend.adaptive.normalizer import EvidenceBundle, ObservationNormalizer
 
 __all__ = [
@@ -29,6 +35,10 @@ __all__ = [
     "ExecutionPolicy",
     "Hypothesis",
     "HypothesisStatus",
+    "HypothesisType",
+    "HypothesisEngine",
+    "HypothesisTransitionError",
+    "EvidenceRelation",
     "Observation",
     "ObservationNormalizer",
     "PlannerCandidate",
