@@ -1375,11 +1375,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not run:
             raise HTTPException(status_code=404, detail="Adaptive run not found")
         readback = db.adaptive_readback(run_id)
+        material_delta = EvidenceGraphService(db).material_delta_since_prior_run(
+            str(run["target"]),
+            run_id,
+        )
         return {
             "run": adaptive_run_payload(run),
             "counts": readback["counts"],
             "schema_version": readback["schema_version"],
             "integrity_ok": not bool(readback["foreign_key_issues"]),
+            "material_delta": material_delta,
         }
 
     @api.get(

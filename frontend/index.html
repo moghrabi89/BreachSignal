@@ -38,6 +38,10 @@
             <span class="nav-icon" aria-hidden="true">⚡</span>
             <span class="nav-text">فاحص النطاقات (7 طبقات)</span>
           </button>
+          <button class="nav-item-btn" id="tab-btn-adaptive" data-target="tab-adaptive" data-title="الذكاء التكيفي">
+            <span class="nav-icon" aria-hidden="true">🧠</span>
+            <span class="nav-text">الذكاء التكيفي</span>
+          </button>
           <button class="nav-item-btn" id="tab-btn-alerts" data-target="tab-alerts" data-title="إدارة الإنذارات">
             <span class="nav-icon" aria-hidden="true">🚨</span>
             <span class="nav-text">إدارة الإنذارات</span>
@@ -283,6 +287,37 @@
             </div>
           </div>
           <div class="scan-results-container" id="scan-results-container"></div>
+        </section>
+
+        <section class="tab-pane" id="tab-adaptive">
+          <div class="adaptive-intelligence-layout">
+            <div class="cyber-panel adaptive-hero-panel glow-border">
+              <div class="panel-header adaptive-hero-header">
+                <div>
+                  <span class="panel-tag">ADAPTIVE_INTELLIGENCE</span>
+                  <h2>الذكاء التكيفي القابل للتدقيق</h2>
+                  <p>افهم ما تغيّر، وما الذي تشتبه به المنصة، ولماذا اختارت إجراءً، وما الدليل، ولماذا توقفت الدورة.</p>
+                </div>
+                <button class="btn-cyber-outline" id="btn-refresh-adaptive" type="button">تحديث</button>
+              </div>
+              <div class="adaptive-concept-grid" aria-label="دليل قراءة الذكاء التكيفي">
+                <div class="adaptive-concept-card evidence"><strong>الدليل</strong><span>معلومة مرصودة ومثبتة في SQLite مع أصل LIVE أو SIMULATED.</span></div>
+                <div class="adaptive-concept-card hypothesis"><strong>الفرضية</strong><span>استنتاج قابل للتقوية أو الإضعاف؛ ليس finding مؤكداً.</span></div>
+                <div class="adaptive-concept-card decision"><strong>قرار المخطط</strong><span>إجراء مختار أو متخطى أو محجوب وفق الدليل والسياسة.</span></div>
+                <div class="adaptive-concept-card finding"><strong>Finding مؤكد</strong><span>نتيجة محرك المخاطر في تبويب الإنذارات؛ لا تساوي الفرضية تلقائياً.</span></div>
+              </div>
+            </div>
+            <div class="cyber-panel adaptive-toolbar">
+              <div class="adaptive-run-picker">
+                <label for="adaptive-run-select">الدورة المعروضة</label>
+                <select id="adaptive-run-select" class="cyber-select"><option value="">لا توجد دورات بعد</option></select>
+              </div>
+              <div class="adaptive-toolbar-note">قراءة فقط من الحالة الملتزمة في SQLite — لا يتم تشغيل collectors من هذه الصفحة.</div>
+            </div>
+            <div id="adaptive-intelligence-content" class="adaptive-intelligence-content" aria-live="polite">
+              <div class="adaptive-state empty"><strong>لا توجد بيانات تكيفية محملة بعد.</strong><span>سيتم تحميل أحدث دورة عند فتح التبويب.</span></div>
+            </div>
+          </div>
         </section>
 
         <section class="tab-pane" id="tab-alerts">
@@ -559,5 +594,6 @@
   </noscript>
 
   <script src="/static/app.js"></script>
+  <script src="/static/adaptive.js"></script>
 </body>
 </html>

@@ -1778,3 +1778,47 @@ body {
 .planner-decision {
   white-space: nowrap;
 }
+
+
+/* Adaptive Intelligence Phase 7 */
+.adaptive-intelligence-layout{display:flex;flex-direction:column;gap:1rem;min-width:0}
+.adaptive-hero-header{align-items:flex-start;gap:1rem}
+.adaptive-hero-header p{max-width:820px;color:var(--text-muted);font-size:.88rem;line-height:1.8;margin-top:.45rem}
+.adaptive-concept-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem;margin-top:1rem}
+.adaptive-concept-card{min-width:0;border:1px solid var(--border-subtle);border-radius:var(--radius-sm);background:rgba(4,7,16,.55);padding:.8rem;display:flex;flex-direction:column;gap:.35rem}
+.adaptive-concept-card strong{color:#fff;font-size:.85rem}
+.adaptive-concept-card span{color:var(--text-muted);font-size:.74rem;line-height:1.65}
+.adaptive-concept-card.evidence{border-top:2px solid var(--neon-emerald)}
+.adaptive-concept-card.hypothesis{border-top:2px solid var(--neon-amber)}
+.adaptive-concept-card.decision{border-top:2px solid var(--neon-cyan)}
+.adaptive-concept-card.finding{border-top:2px solid var(--neon-crimson)}
+.adaptive-toolbar{display:flex;align-items:end;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.adaptive-run-picker{min-width:min(100%,430px);display:flex;flex-direction:column;gap:.35rem}
+.adaptive-run-picker label,.adaptive-toolbar-note{color:var(--text-muted);font-size:.76rem}
+.adaptive-run-picker select{width:100%}
+.adaptive-intelligence-content{display:flex;flex-direction:column;gap:1rem;min-width:0}
+.adaptive-state{min-height:180px;border:1px dashed var(--border-subtle);border-radius:var(--radius-md);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.45rem;text-align:center;color:var(--text-muted);background:rgba(4,7,16,.35);padding:2rem 1rem}
+.adaptive-state strong{color:var(--text-main)}
+.adaptive-state.loading{border-color:var(--border-bright)}
+.adaptive-state.error{border-color:var(--border-crimson);color:var(--neon-crimson)}
+.adaptive-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}
+.adaptive-summary-card{border:1px solid var(--border-subtle);border-radius:var(--radius-sm);background:rgba(4,7,16,.65);padding:.9rem;min-width:0;display:flex;flex-direction:column;gap:.3rem}
+.adaptive-summary-card span,.adaptive-summary-card small{color:var(--text-muted);font-size:.73rem}
+.adaptive-summary-card strong{color:var(--neon-cyan);font-family:var(--font-code);font-size:1.05rem;overflow-wrap:anywhere}
+.adaptive-section .panel-header{margin-bottom:.85rem}
+.adaptive-delta-card{border:1px solid var(--border-subtle);border-radius:var(--radius-sm);padding:.75rem;margin-bottom:.65rem;background:rgba(4,7,16,.45)}
+.adaptive-delta-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.5rem}
+.adaptive-delta-card ul{margin:0;padding-right:1.2rem;color:var(--text-muted);font-family:var(--font-code);font-size:.76rem;overflow-wrap:anywhere}
+.adaptive-inline-empty{border:1px dashed var(--border-subtle);border-radius:var(--radius-sm);padding:1rem;color:var(--text-muted);text-align:center;font-size:.82rem}
+.adaptive-table-shell{max-width:100%;overflow-x:auto}
+.adaptive-table-shell .cyber-table{min-width:760px}
+.decision-blocked td{background:rgba(255,170,0,.04)}
+.adaptive-decision-blocked,.adaptive-status-contradicted,.adaptive-status-rejected{color:var(--neon-amber)}
+.adaptive-decision-selected,.adaptive-status-supported,.adaptive-status-confirmed{color:var(--neon-emerald)}
+.adaptive-decision-skipped,.adaptive-decision-deferred,.adaptive-status-saturated{color:var(--text-muted)}
+.adaptive-stop-panel{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(240px,.6fr);gap:1rem;align-items:start}
+.adaptive-stop-panel p{color:var(--text-main);line-height:1.8}
+.adaptive-stop-meta{display:flex;flex-direction:column;gap:.4rem;color:var(--text-muted);font-size:.76rem;overflow-wrap:anywhere}
+.adaptive-stop-meta strong{color:var(--text-main)}
+@media(max-width:900px){.adaptive-concept-grid,.adaptive-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.adaptive-stop-panel{grid-template-columns:1fr}}
+@media(max-width:560px){.adaptive-concept-grid,.adaptive-summary-grid{grid-template-columns:1fr}.adaptive-hero-header,.adaptive-toolbar{align-items:stretch}.adaptive-run-picker{min-width:0;width:100%}.adaptive-intelligence-layout .cyber-panel{padding:1rem}}

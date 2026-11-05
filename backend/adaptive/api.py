@@ -37,6 +37,7 @@ class AdaptiveRunDetail(BaseModel):
     counts: dict[str, int]
     schema_version: int = Field(ge=1)
     integrity_ok: bool
+    material_delta: dict[str, Any]
 
 
 class AdaptiveEntityDetail(BaseModel):
