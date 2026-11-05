@@ -30,6 +30,7 @@ from backend.adaptive.planner import (
     PolicyGate,
     RuleRegistry,
 )
+from backend.adaptive.run_service import AdaptiveRunLimits, AdaptiveRunService
 
 __all__ = [
     "AdaptiveRun",
