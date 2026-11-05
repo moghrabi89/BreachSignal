@@ -1568,6 +1568,211 @@ class Database:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def persist_planner_plan(self, plan: dict[str, Any]) -> None:
+        policy = plan["policy"]
+        candidates = list(plan.get("candidates", []))
+        decisions = list(plan.get("decisions", []))
+        traces = list(plan.get("traces", []))
+
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO execution_policies (
+                    id, run_id, name, profile, allowed_collectors_json,
+                    max_concurrency, external_submission_allowed,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(run_id, name) DO UPDATE SET
+                    profile = excluded.profile,
+                    allowed_collectors_json = excluded.allowed_collectors_json,
+                    max_concurrency = excluded.max_concurrency,
+                    external_submission_allowed = excluded.external_submission_allowed,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    policy["id"],
+                    policy["run_id"],
+                    policy["name"],
+                    policy.get("profile", "LOCAL_SAFE"),
+                    json.dumps(
+                        policy.get("allowed_collectors", []),
+                        ensure_ascii=False,
+                        sort_keys=True,
+                    ),
+                    int(policy.get("max_concurrency", 1)),
+                    1 if policy.get("external_submission_allowed", False) else 0,
+                    policy.get("created_at", _utc_now()),
+                    policy.get("updated_at", _utc_now()),
+                ),
+            )
+
+            for candidate in candidates:
+                conn.execute(
+                    """
+                    INSERT INTO planner_candidates (
+                        id, run_id, hypothesis_id, target_entity_id, candidate_key,
+                        action_type, collector_name, priority, rationale,
+                        policy_class, status, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id, candidate_key) DO UPDATE SET
+                        hypothesis_id = excluded.hypothesis_id,
+                        target_entity_id = excluded.target_entity_id,
+                        action_type = excluded.action_type,
+                        collector_name = excluded.collector_name,
+                        priority = excluded.priority,
+                        rationale = excluded.rationale,
+                        policy_class = excluded.policy_class,
+                        status = excluded.status,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        candidate["id"],
+                        candidate["run_id"],
+                        candidate.get("hypothesis_id"),
+                        candidate.get("target_entity_id"),
+                        candidate["candidate_key"],
+                        candidate["action_type"],
+                        candidate["collector_name"],
+                        float(candidate["priority"]),
+                        candidate.get("rationale", ""),
+                        candidate.get("policy_class", "LOCAL_SAFE"),
+                        candidate.get("status", "CANDIDATE"),
+                        candidate.get("created_at", _utc_now()),
+                        candidate.get("updated_at", _utc_now()),
+                    ),
+                )
+
+            for decision in decisions:
+                conn.execute(
+                    """
+                    INSERT INTO planner_decisions (
+                        id, run_id, candidate_id, policy_id, decision,
+                        reason, score, decided_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id, candidate_id) DO UPDATE SET
+                        policy_id = excluded.policy_id,
+                        decision = excluded.decision,
+                        reason = excluded.reason,
+                        score = excluded.score,
+                        decided_at = excluded.decided_at
+                    """,
+                    (
+                        decision["id"],
+                        decision["run_id"],
+                        decision["candidate_id"],
+                        decision.get("policy_id"),
+                        decision["decision"],
+                        decision.get("reason", ""),
+                        float(decision.get("score", 0.0)),
+                        decision.get("decided_at", _utc_now()),
+                    ),
+                )
+
+            decision_by_candidate = {
+                str(row["candidate_id"]): str(row["decision"])
+                for row in decisions
+            }
+            for candidate in candidates:
+                decision = decision_by_candidate.get(str(candidate["id"]))
+                if decision:
+                    conn.execute(
+                        """
+                        UPDATE planner_candidates
+                        SET status = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (decision, _utc_now(), candidate["id"]),
+                    )
+
+            for trace in traces:
+                conn.execute(
+                    """
+                    INSERT INTO planner_traces (
+                        id, run_id, decision_id, event_type, sequence_no,
+                        input_state_json, output_state_json, rationale, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id, sequence_no) DO UPDATE SET
+                        decision_id = excluded.decision_id,
+                        event_type = excluded.event_type,
+                        input_state_json = excluded.input_state_json,
+                        output_state_json = excluded.output_state_json,
+                        rationale = excluded.rationale
+                    """,
+                    (
+                        trace["id"],
+                        trace["run_id"],
+                        trace.get("decision_id"),
+                        trace["event_type"],
+                        int(trace["sequence_no"]),
+                        json.dumps(
+                            trace.get("input_state", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        json.dumps(
+                            trace.get("output_state", {}),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        trace.get("rationale", ""),
+                        trace.get("created_at", _utc_now()),
+                    ),
+                )
+
+    def planner_decisions_for_run(self, run_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    d.id,
+                    d.run_id,
+                    d.decision,
+                    d.reason,
+                    d.score,
+                    d.decided_at,
+                    c.id AS candidate_id,
+                    c.candidate_key,
+                    c.action_type,
+                    c.collector_name,
+                    c.priority,
+                    c.rationale AS candidate_rationale,
+                    c.policy_class,
+                    c.status AS candidate_status,
+                    c.hypothesis_id,
+                    c.target_entity_id,
+                    p.name AS policy_name,
+                    p.profile AS policy_profile,
+                    p.external_submission_allowed,
+                    t.input_state_json,
+                    t.output_state_json,
+                    t.rationale AS trace_rationale
+                FROM planner_decisions d
+                JOIN planner_candidates c ON c.id = d.candidate_id
+                LEFT JOIN execution_policies p ON p.id = d.policy_id
+                LEFT JOIN planner_traces t ON t.decision_id = d.id
+                WHERE d.run_id = ?
+                ORDER BY d.score DESC, c.candidate_key, d.id
+                """,
+                (run_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def planner_candidate_signatures_for_run(self, run_id: str) -> set[str]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT action_type, collector_name, candidate_key
+                FROM planner_candidates
+                WHERE run_id = ?
+                ORDER BY candidate_key
+                """,
+                (run_id,),
+            ).fetchall()
+        return {
+            f"{row['action_type']}|{row['collector_name']}|{row['candidate_key'].split(':', 1)[-1]}"
+            for row in rows
+        }
+
     def adaptive_readback(self, run_id: str) -> dict[str, Any]:
         count_queries = {
             "entities": "SELECT COUNT(*) FROM entities WHERE run_id = ?",

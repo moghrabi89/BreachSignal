@@ -24,6 +24,12 @@ from backend.adaptive.hypotheses import (
     HypothesisTransitionError,
 )
 from backend.adaptive.normalizer import EvidenceBundle, ObservationNormalizer
+from backend.adaptive.planner import (
+    DeterministicPlanner,
+    PlannerScoring,
+    PolicyGate,
+    RuleRegistry,
+)
 
 __all__ = [
     "AdaptiveRun",
@@ -41,6 +47,10 @@ __all__ = [
     "EvidenceRelation",
     "Observation",
     "ObservationNormalizer",
+    "DeterministicPlanner",
+    "PlannerScoring",
+    "PolicyGate",
+    "RuleRegistry",
     "PlannerCandidate",
     "PlannerDecision",
     "PlannerDecisionType",

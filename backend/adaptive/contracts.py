@@ -65,6 +65,13 @@ class HypothesisType(StrEnum):
 
 
 class PlannerDecisionType(StrEnum):
+    SELECTED = "SELECTED"
+    DEFERRED = "DEFERRED"
+    SKIPPED = "SKIPPED"
+    BLOCKED = "BLOCKED"
+
+    # Legacy aliases retained for compatibility with the dormant Phase 1
+    # contract names. Phase 4 emits only the four canonical values above.
     EXECUTE = "EXECUTE"
     SKIP = "SKIP"
     DEFER = "DEFER"
