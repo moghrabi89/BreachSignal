@@ -1049,29 +1049,25 @@ class Database:
         return dict(row) if row else {}
 
     def adaptive_readback(self, run_id: str) -> dict[str, Any]:
-        run_scoped_tables = (
-            "entities",
-            "relationships",
-            "observations",
-            "evidence_links",
-            "hypotheses",
-            "execution_policies",
-            "planner_candidates",
-            "planner_decisions",
-            "planner_traces",
-        )
+        count_queries = {
+            "entities": "SELECT COUNT(*) FROM entities WHERE run_id = ?",
+            "relationships": "SELECT COUNT(*) FROM relationships WHERE run_id = ?",
+            "observations": "SELECT COUNT(*) FROM observations WHERE run_id = ?",
+            "evidence_links": "SELECT COUNT(*) FROM evidence_links WHERE run_id = ?",
+            "hypotheses": "SELECT COUNT(*) FROM hypotheses WHERE run_id = ?",
+            "execution_policies": "SELECT COUNT(*) FROM execution_policies WHERE run_id = ?",
+            "planner_candidates": "SELECT COUNT(*) FROM planner_candidates WHERE run_id = ?",
+            "planner_decisions": "SELECT COUNT(*) FROM planner_decisions WHERE run_id = ?",
+            "planner_traces": "SELECT COUNT(*) FROM planner_traces WHERE run_id = ?",
+        }
         with self._read() as conn:
             version = int(conn.execute("PRAGMA user_version").fetchone()[0] or 0)
             run_row = conn.execute(
                 "SELECT * FROM adaptive_runs WHERE id = ?", (run_id,)
             ).fetchone()
             counts = {
-                table: int(
-                    conn.execute(
-                        f"SELECT COUNT(*) FROM {table} WHERE run_id = ?", (run_id,)
-                    ).fetchone()[0]
-                )
-                for table in run_scoped_tables
+                name: int(conn.execute(query, (run_id,)).fetchone()[0])
+                for name, query in count_queries.items()
             }
             counts["hypothesis_evidence"] = int(
                 conn.execute(
