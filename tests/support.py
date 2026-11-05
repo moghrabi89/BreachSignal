@@ -73,7 +73,7 @@ class TestServer:
                 host="127.0.0.1",
                 port=0,
                 log_config=None,
-                log_level="CRITICAL",
+                log_level="critical",
                 access_log=False,
             )
         )

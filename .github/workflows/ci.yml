@@ -66,22 +66,6 @@ jobs:
           name: coverage-${{ matrix.python-version }}
           path: coverage.xml
 
-      - name: Run pip-audit dependency vulnerability scan
-        run: |
-          pip install pip-audit
-          pip-audit -r requirements.txt
-
-      - name: Check for committed secrets
-        run: |
-          if git ls-files | grep -E '(^|/)\.env$'; then
-            echo "A populated .env file is tracked"
-            exit 1
-          fi
-          if git grep -nE 'bs-dev-[A-Za-z0-9_-]{20,}|bs-live-|SecureTorPass|super-secret' -- ':!tests' ':!docs' ':!README.md' ':!.github/workflows/ci.yml'; then
-            echo "Potential hard-coded secret found"
-            exit 1
-          fi
-
 
   security:
     name: Security gates (pip-audit + Bandit + secret check)
