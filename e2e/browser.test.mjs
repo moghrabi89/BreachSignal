@@ -39,6 +39,23 @@ async function waitForHealth(timeoutMs = 30_000) {
   throw new Error("Server did not become healthy");
 }
 
+async function waitForExit(server, timeoutMs) {
+  if (!server || server.exitCode !== null) return true;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      server.off("exit", onExit);
+      resolve(value);
+    };
+    const onExit = () => finish(true);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    server.once("exit", onExit);
+  });
+}
+
 async function stopServer(server) {
   if (!server || server.exitCode !== null) return;
   if (process.platform === "win32") {
@@ -49,9 +66,17 @@ async function stopServer(server) {
       killer.on("exit", resolve);
       killer.on("error", resolve);
     });
+    await waitForExit(server, 5_000);
     return;
   }
+
   server.kill("SIGTERM");
+  if (await waitForExit(server, 5_000)) return;
+
+  if (server.exitCode === null) {
+    server.kill("SIGKILL");
+    await waitForExit(server, 5_000);
+  }
 }
 
 test("browser smoke: auth, identity, SSE and asset write", async (t) => {
@@ -77,14 +102,15 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     stdio: "ignore",
   });
 
+  let browser;
   t.after(async () => {
+    if (browser) await browser.close();
     await stopServer(server);
     await rm(temp, { recursive: true, force: true });
   });
 
   await waitForHealth();
-  const browser = await chromium.launch();
-  t.after(async () => browser.close());
+  browser = await chromium.launch();
   const context = await browser.newContext();
   const page = await context.newPage();
   const consoleErrors = [];
