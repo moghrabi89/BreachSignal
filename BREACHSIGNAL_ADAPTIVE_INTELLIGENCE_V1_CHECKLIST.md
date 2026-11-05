@@ -2,19 +2,35 @@
 
 **Branch:** `feature/breachsignal-adaptive-intelligence-v1`  
 **Base:** `main`  
-**Status:** NOT_STARTED
+**Status:** PASS
 
 ---
 
 ## Persisted State
 
-- Base main SHA: `TBD`
-- Feature branch SHA: `TBD`
-- Current phase: `Phase 0`
-- Last completed phase: `None`
-- CI: `TBD`
-- Coverage: `TBD`
-- Warnings: `TBD`
+- Base main SHA: `046c146d62aa5c99d7018d5ada35731e74fa374c`
+- Feature branch SHA at Phase 0 acceptance: `da5c49eb6655867b7bfd69abf46a5e19f87eba66`
+- Current phase: `Phase 1 — NOT_STARTED`
+- Last completed phase: `Phase 0`
+- CI: `PASS — GitHub Actions run 42037994676 (7/7 jobs)`
+- Coverage: `80% — 75 tests`
+- Warnings: `0 validation/product warnings`
+
+### Phase 0 Baseline Snapshot
+
+- Release: `1.0.1`
+- SQLite schema version: `7`
+- Execution model: Local-first / Single-company / Single-instance / Single-admin / SQLite / FastAPI / Docker
+- API surface: health/readiness/config; stats/findings; scan; stealer ingest/revoke; IAB; assets; STIX/TAXII read APIs; local admin/session/API-key administration; audit anchoring; backup/verify/restore.
+- Existing collectors: Surface OSINT, DNS Hygiene, Certificate Transparency, GitHub live, urlscan, manual stealer ingest; deterministic simulated/demo collectors remain explicitly labelled and gated.
+- Frontend navigation: Domain Scanner, Alerts, Stealer Logs, IAB, Assets, Integrations, Executive Report.
+- Baseline test count: `75`
+- Coverage gate: `>= 80%`
+- CI jobs: Python 3.11, Python 3.12, Python 3.13, Security gates, SBOM, Browser E2E (Chromium), Container build.
+- Base `main` CI: `PASS — run 41993989895`
+- Phase 0 CI: `PASS — run 42037994676`
+- Docker build: `PASS` in authoritative CI.
+- Product behavior changes in Phase 0: `None`.
 
 ---
 
@@ -22,7 +38,7 @@
 
 | Phase | Name | Status | Commit(s) | Local Checks | CI | Warnings | Notes |
 |---|---|---|---|---|---|---|---|
-| 0 | Baseline, Governance & Execution Freeze | NOT_STARTED | — | — | — | — | — |
+| 0 | Baseline, Governance & Execution Freeze | PASS | `da5c49e` | PASS — governance/readback | PASS — 42037994676 | 0 | First commit contains only canonical plan/checklist; no product behavior changed |
 | 1 | Adaptive Contracts & SQLite Schema | NOT_STARTED | — | — | — | — | — |
 | 2 | Observation Normalizer & Evidence Graph | NOT_STARTED | — | — | — | — | — |
 | 3 | Hypothesis Engine | NOT_STARTED | — | — | — | — | — |
@@ -36,22 +52,22 @@
 
 ## Mandatory Quality Gates
 
-- [ ] All compatible tests pass.
-- [ ] Repository CI for the phase is green before marking `PASS`.
-- [ ] Zero warnings in the supported execution path.
-- [ ] Ruff clean.
-- [ ] MyPy clean.
-- [ ] Coverage threshold not reduced.
-- [ ] Security gates pass.
-- [ ] No valid test disabled to obtain green status.
-- [ ] Incompatible tests documented with reason/environment/equivalent evidence.
-- [ ] Existing BreachSignal security invariants preserved.
-- [ ] SQLite integrity/readback passes.
-- [ ] Docker/container build passes where supported.
-- [ ] Browser E2E passes where supported.
-- [ ] Documentation synchronized with implementation.
-- [ ] No secret/config leakage.
-- [ ] Checklist updated before phase closure.
+- [x] All compatible tests pass.
+- [x] Repository CI for the phase is green before marking `PASS`.
+- [x] Zero validation/product warnings in the supported execution path.
+- [x] Ruff clean.
+- [x] MyPy clean.
+- [x] Coverage threshold not reduced.
+- [x] Security gates pass.
+- [x] No valid test disabled to obtain green status.
+- [x] Incompatible tests documented with reason/environment/equivalent evidence.
+- [x] Existing BreachSignal security invariants preserved.
+- [x] SQLite integrity/readback passes.
+- [x] Docker/container build passes where supported.
+- [x] Browser E2E passes where supported.
+- [x] Documentation synchronized with implementation.
+- [x] No secret/config leakage.
+- [x] Checklist updated before phase closure.
 
 ---
 
@@ -59,34 +75,36 @@
 
 | Check | Status | Reason | Required Environment | Equivalent Evidence |
 |---|---|---|---|---|
-| TBD | TBD | TBD | TBD | TBD |
+| Local Docker build | ENV_LIMITED | Docker CLI is unavailable in the executor environment | Docker-capable runner | Authoritative CI `Container build` PASS in run 42037994676 |
+| Full local browser E2E | ENV_LIMITED | Repository browser runtime is not provisioned in the connector executor | Playwright + Chromium runner | Authoritative CI `Browser E2E (Chromium)` PASS in run 42037994676 |
+| Full local repository suite | ENV_LIMITED | Execution is performed through the connected GitHub repository rather than a local repository checkout | Repository checkout with project dependencies | Authoritative CI ran the full compatible matrix and PASSed 7/7 jobs |
 
 ---
 
-## Phase Closure Template
+## Phase Closures
 
-### Phase X — NAME
+### Phase 0 — Baseline, Governance & Execution Freeze
 
-- Status:
-- Commit SHA(s):
-- Files changed:
-- Local tests:
-- CI:
-- Coverage:
-- Warnings:
-- Security checks:
-- Docker:
-- Browser E2E:
-- Incompatible checks:
-- Acceptance gate:
-- Known limitations:
-- Next phase:
+- Status: `PASS`
+- Commit SHA(s): `da5c49eb6655867b7bfd69abf46a5e19f87eba66`
+- Files changed: `BREACHSIGNAL_ADAPTIVE_INTELLIGENCE_V1_EXECUTION_PLAN.md`, `BREACHSIGNAL_ADAPTIVE_INTELLIGENCE_V1_CHECKLIST.md`
+- Local tests: governance/content/readback checks PASS; environment-limited repository checks delegated to authoritative CI
+- CI: `PASS — run 42037994676 — 7/7 jobs`
+- Coverage: `80% — 75 tests`
+- Warnings: `0 validation/product warnings`; GitHub runner emitted only its standard `git init` default-branch hint
+- Security checks: `PASS — pip-audit + Bandit + secret check`
+- Docker: `PASS — CI Container build`
+- Browser E2E: `PASS — Chromium`
+- Incompatible checks: documented above with equivalent CI evidence
+- Acceptance gate: `PASS`
+- Known limitations: local executor does not provide Docker or a materialized repository browser environment; authoritative CI is the phase success gate by policy
+- Next phase: `Phase 1 — Adaptive Contracts & SQLite Schema`
 
 ---
 
 ## Final Merge Gate
 
-- [ ] Phase 0 PASS
+- [x] Phase 0 PASS
 - [ ] Phase 1 PASS
 - [ ] Phase 2 PASS
 - [ ] Phase 3 PASS
