@@ -149,7 +149,7 @@ Remove-Item -Recurse -Force legacy
 ## 7. Schema migrations
 
 Migrations are additive and automatic at startup, driven by
-`PRAGMA user_version` (current schema version: 7). Before upgrading:
+`PRAGMA user_version` (current schema version: 8). Before upgrading:
 
 1. back up the database and audit log;
 2. stop the service;
@@ -230,7 +230,7 @@ None of these are included in 1.0.1. See
 
 Use [REMEDIATION_MAP.md](REMEDIATION_MAP.md) as the gate checklist. At minimum:
 
-- [ ] all 75 tests pass with coverage >= 80%;
+- [ ] all 82 tests pass with coverage >= 80%;
 - [ ] the Playwright browser smoke test passes;
 - [ ] demo mode is off;
 - [ ] only authorised domains are configured;

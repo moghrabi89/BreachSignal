@@ -51,11 +51,19 @@ Request
 
 ## Persistence
 
-SQLite schema version **7** is the source of truth. Important tables include
+SQLite schema version **8** is the source of truth. Important tables include
 `assets`, `threats`, `stealers`, `iab_listings`, `scan_jobs`,
 `admin_users`, `sessions`, `login_attempts`, `api_keys`,
-`rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`,
-`dlq_tasks`, and `webhook_replay`.
+`rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`, `dlq_tasks`, and
+`webhook_replay`. Schema v8 also adds the dormant Adaptive Intelligence
+foundation: `adaptive_runs`, `entities`, `relationships`, `observations`,
+`evidence_links`, `hypotheses`, `hypothesis_evidence`, `execution_policies`,
+`planner_candidates`, `planner_decisions`, and `planner_traces`.
+
+The adaptive tables are additive only: Phase 1 does not schedule collectors,
+run a planner, or expose a new public API. Stable deterministic IDs and foreign
+keys make later evidence/hypothesis state auditable without changing v1.0.x
+collector behavior.
 
 SQLite uses WAL, foreign keys, busy timeout and `BEGIN IMMEDIATE`. Lock
 acquisition is retried before entering the transaction body; the write context
@@ -74,7 +82,7 @@ DNS hygiene exposes explicit states such as `PRESENT`, `ABSENT_CONFIRMED`,
 ## Verification gates
 
 The `main` workflow validates Python 3.11/3.12/3.13, compile, Ruff lint,
-MyPy, 75 unit/behavioral tests with an 80% coverage gate, blocking
+MyPy, the unit/behavioral suite with an 80% coverage gate, blocking
 `pip-audit`, Bandit SAST, committed-secret checks, CycloneDX SBOM,
 Playwright/Chromium E2E, and the hardened container build.
 
