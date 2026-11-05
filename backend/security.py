@@ -136,6 +136,7 @@ def safe_request(  # pragma: no cover - requires external network
         "x-breachsignal-signature",
         "x-breachsignal-timestamp",
         "x-breachsignal-nonce",
+        "hibp-api-key",
     }
     current_origin: tuple[str, str, int] | None = None
 

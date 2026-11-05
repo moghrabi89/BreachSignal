@@ -14,6 +14,7 @@ import unittest
 from unittest import mock
 
 from backend.collectors.dns_hygiene import collect as dns_collect
+from backend.collectors.hibp import collect as hibp_collect
 from backend.collectors.stealer_ingest import parse_stealer_text
 from backend.collectors.surface_osint import collect as surface_collect
 from backend.collectors.urlscan import collect as urlscan_collect
@@ -276,6 +277,148 @@ class UrlscanTests(unittest.TestCase):
         req = ScanRequest(domain="example.com", urlscan_enabled=True)
         outcome = asyncio.run(urlscan_collect("example.com", self.settings, req))
         self.assertEqual(outcome.status, "error")
+
+
+class HibpTests(unittest.TestCase):
+    """Behavioral tests for Have I Been Pwned API v3 integration."""
+
+    def setUp(self):
+        self.settings = load_settings(
+            {"hibp_api_key": "test-hibp-key", "outbound_timeout_seconds": 2.0}
+        )
+
+    def test_skipped_when_no_api_key(self):
+        """No HIBP API key configured → skipped status with NONE origin."""
+        settings = load_settings({"hibp_api_key": None, "outbound_timeout_seconds": 2.0})
+        outcome = asyncio.run(hibp_collect("example.com", settings))
+        self.assertEqual(outcome.status, "skipped")
+        self.assertEqual(outcome.data_origin, "NONE")
+        self.assertIn("not configured", outcome.notes)
+
+    @mock.patch("backend.collectors.hibp.safe_request")
+    def test_rate_limited_429(self, mock_sr):
+        """429 from HIBP → error status with rate limit detail."""
+        mock_sr.return_value = {
+            "status": 429,
+            "headers": {},
+            "text": "rate limited",
+            "url": "",
+            "ip": "104.16.1.1",
+        }
+        outcome = asyncio.run(hibp_collect("example.com", self.settings))
+        self.assertEqual(outcome.status, "error")
+        self.assertEqual(outcome.data_origin, "LIVE")
+        self.assertIn("rate limit", outcome.notes.lower())
+
+    @mock.patch("backend.collectors.hibp.safe_request")
+    def test_unauthorized_401(self, mock_sr):
+        """401 from HIBP → error status indicating invalid key."""
+        mock_sr.return_value = {
+            "status": 401,
+            "headers": {},
+            "text": "Unauthorized",
+            "url": "",
+            "ip": "104.16.1.1",
+        }
+        outcome = asyncio.run(hibp_collect("example.com", self.settings))
+        self.assertEqual(outcome.status, "error")
+        self.assertIn("401", outcome.notes)
+
+    @mock.patch("backend.collectors.hibp.safe_request")
+    def test_successful_domain_breach_detection(self, mock_sr):
+        """Domain breach detected via /breaches?domain → finding created with HIGH severity."""
+        mock_breach = {
+            "status": 200,
+            "headers": {},
+            "text": json.dumps([
+                {
+                    "Name": "ExampleCorp",
+                    "Title": "Example Corp Breach",
+                    "Domain": "example.com",
+                    "BreachDate": "2024-01-15",
+                    "PwnCount": 250000,
+                    "DataClasses": ["Email addresses", "Passwords", "Usernames"],
+                    "IsVerified": True,
+                    "IsSensitive": False,
+                }
+            ]),
+            "url": "https://haveibeenpwned.com/api/v3/breaches?domain=example.com",
+            "ip": "104.16.1.1",
+        }
+        mock_domain_search = {
+            "status": 403,  # unverified on dashboard; handled gracefully
+            "headers": {},
+            "text": "Forbidden",
+            "url": "https://haveibeenpwned.com/api/v3/breacheddomain/example.com",
+            "ip": "104.16.1.1",
+        }
+        mock_sr.side_effect = [mock_breach, mock_domain_search]
+
+        outcome = asyncio.run(hibp_collect("example.com", self.settings))
+
+        self.assertEqual(outcome.status, "ok")
+        self.assertEqual(outcome.data_origin, "LIVE")
+        self.assertEqual(len(outcome.findings), 1)
+        finding = outcome.findings[0]
+        self.assertEqual(finding["severity"], "HIGH")
+        self.assertEqual(finding["source"], "Data Breach (Have I Been Pwned)")
+        self.assertIn("Example Corp Breach", finding["title"])
+        self.assertEqual(finding["target_domain"], "example.com")
+        self.assertTrue(finding["metadata"]["is_verified"])
+        self.assertEqual(finding["metadata"]["pwn_count"], 250000)
+
+    @mock.patch("backend.collectors.hibp.safe_request")
+    def test_successful_domain_search_aliases(self, mock_sr):
+        """Breached corporate email addresses detected via Domain Search."""
+        mock_breach = {
+            "status": 200,
+            "headers": {},
+            "text": "[]",
+            "url": "https://haveibeenpwned.com/api/v3/breaches?domain=example.com",
+            "ip": "104.16.1.1",
+        }
+        mock_domain_search = {
+            "status": 200,
+            "headers": {},
+            "text": json.dumps({"alice": ["BreachA", "BreachB"], "bob": ["BreachC"]}),
+            "url": "https://haveibeenpwned.com/api/v3/breacheddomain/example.com",
+            "ip": "104.16.1.1",
+        }
+        mock_sr.side_effect = [mock_breach, mock_domain_search]
+
+        outcome = asyncio.run(hibp_collect("example.com", self.settings))
+
+        self.assertEqual(outcome.status, "ok")
+        self.assertEqual(len(outcome.findings), 2)
+        titles = [f["title"] for f in outcome.findings]
+        self.assertTrue(any("alice@example.com" in t for t in titles))
+        self.assertTrue(any("bob@example.com" in t for t in titles))
+        self.assertEqual(outcome.findings[0]["source"], "Data Breach (Have I Been Pwned)")
+
+    @mock.patch("backend.collectors.hibp.safe_request")
+    def test_clean_no_breaches(self, mock_sr):
+        """Clean domain with 0 breaches and 404 domain search → ok status, 0 findings."""
+        mock_breach = {
+            "status": 200,
+            "headers": {},
+            "text": "[]",
+            "url": "https://haveibeenpwned.com/api/v3/breaches?domain=example.com",
+            "ip": "104.16.1.1",
+        }
+        mock_domain_search = {
+            "status": 404,
+            "headers": {},
+            "text": "Not found",
+            "url": "https://haveibeenpwned.com/api/v3/breacheddomain/example.com",
+            "ip": "104.16.1.1",
+        }
+        mock_sr.side_effect = [mock_breach, mock_domain_search]
+
+        outcome = asyncio.run(hibp_collect("example.com", self.settings))
+
+        self.assertEqual(outcome.status, "ok")
+        self.assertEqual(len(outcome.findings), 0)
+        self.assertIn("no breaches found", outcome.notes.lower())
 
 
 if __name__ == "__main__":

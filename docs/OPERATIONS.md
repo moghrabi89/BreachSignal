@@ -1,4 +1,4 @@
-# Operations Guide — BreachSignal 1.0.1
+# Operations Guide — BreachSignal 1.1.0
 
 ## 1. Prerequisites
 

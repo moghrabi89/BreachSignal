@@ -12,6 +12,7 @@ from backend.collectors import (
     demo,
     dns_hygiene,
     github_live,
+    hibp,
     surface_osint,
     urlscan,
 )
@@ -102,8 +103,27 @@ async def run_collectors(
         )
         manifest.append(_skipped("Code & Paste Recon (simulated)", 3, "Disabled by request"))
 
+    # Layer 4: stealers & breach intelligence. A live HIBP collector runs when configured;
+    # demo stealer data is added only in demo mode and only when explicitly requested.
+    if request.deep_scan_stealers:
+        tasks.append(_run_safely(hibp.collect, hibp.NAME, 4, domain, settings))
+        if settings.demo_mode and request.include_simulated:
+            tasks.append(
+                _run_demo(demo.stealer_outcome, domain, "Stealer Log Monitor (simulated)", 4)
+            )
+        else:
+            manifest.append(
+                _skipped(
+                    "Stealer Log Monitor (simulated)",
+                    4,
+                    "Simulated collector disabled (DEMO_MODE=false)",
+                )
+            )
+    else:
+        manifest.append(_skipped(hibp.NAME, 4, "Disabled by deep_scan_stealers=false"))
+        manifest.append(_skipped("Stealer Log Monitor (simulated)", 4, "Disabled by request flag"))
+
     demo_layers = [
-        (request.deep_scan_stealers, 4, "Stealer Log Monitor (simulated)", demo.stealer_outcome),
         (request.deep_scan_teleint, 5, "TELEINT Monitor (simulated)", demo.teleint_findings),
         (request.deep_scan_darknet, 6, "Darknet Crawler (simulated)", demo.tor_findings),
         (request.deep_scan_iab, 7, "Initial Access Broker Tracker (simulated)", demo.iab_outcome),

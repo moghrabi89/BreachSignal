@@ -64,6 +64,7 @@ class ThreatSource(StrEnum):
     PASTE_SITE = "Paste Site (Pastebin/Ghostbin)"
     EXPOSED_BUCKET = "Exposed Bucket (S3/Azure Blob)"
     CARDING_DUMP = "Carding & Financial Dump"
+    DATA_BREACH = "Data Breach (Have I Been Pwned)"
 
 
 class DataOrigin(StrEnum):

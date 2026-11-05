@@ -20,6 +20,7 @@ class ThreatRiskScorer:
         ThreatSource.INITIAL_ACCESS_BROKER.value: 1.00,
         ThreatSource.STEALER_LOG.value: 0.95,
         ThreatSource.CARDING_DUMP.value: 0.90,
+        ThreatSource.DATA_BREACH.value: 0.90,
         ThreatSource.DARKNET_FORUM.value: 0.85,
         ThreatSource.TELEINT.value: 0.80,
         ThreatSource.CODE_REPO.value: 0.80,

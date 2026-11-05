@@ -86,7 +86,7 @@ def _as_list(name: str, default: Iterable[str] = ()) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "BreachSignal CTI Platform"
-    version: str = "1.0.1"
+    version: str = "1.1.0"
     environment: str = "development"
     host: str = "127.0.0.1"
     port: int = 8000
@@ -251,7 +251,7 @@ def load_settings(overrides: dict[str, object] | None = None) -> Settings:
 
     settings = Settings(
         app_name=_env("APP_NAME", "BreachSignal CTI Platform") or "BreachSignal CTI Platform",
-        version=_env("APP_VERSION", "1.0.1") or "1.0.1",
+        version=_env("APP_VERSION", "1.1.0") or "1.1.0",
         environment=environment,
         host=_env("HOST", "127.0.0.1") or "127.0.0.1",
         port=_as_int("PORT", 8000, 1),

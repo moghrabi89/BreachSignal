@@ -2,6 +2,17 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.1.0] — 2026-11-05
+
+### Added
+- **Have I Been Pwned (HIBP) API v3 Integration**:
+  - Live collector [`backend/collectors/hibp.py`](backend/collectors/hibp.py) supporting public domain breaches (`/api/v3/breaches?domain={domain}`) and corporate account breaches via Domain Search (`/api/v3/breacheddomain/{domain}`).
+  - Added `ThreatSource.DATA_BREACH` ("Data Breach (Have I Been Pwned)") to models and risk engine with source weight `0.90`.
+  - Added STIX 2.1 mapping to `compromised-credentials` indicator types.
+  - Added sensitive header stripping for `hibp-api-key` in `safe_request` outbound security primitives.
+  - Added source filter `Data Breach (HIBP)` to Arabic web UI.
+  - Added 6 behavioral unit tests covering unconfigured key skipping, rate limits, invalid keys, domain breaches, and corporate alias detection. All 125 tests passing.
+
 ## [1.0.1] — 2026-11-05
 
 ### Adaptive Intelligence v1

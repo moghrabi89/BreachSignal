@@ -112,7 +112,7 @@ class STIX21BundleGenerator:
                 description=str(threat.get("summary", "")),
                 indicator_types=[
                     "compromised-credentials"
-                    if threat.get("source") == "Stealer Log (RedLine/Vidar/Lumma)"
+                    if threat.get("source") in ("Stealer Log (RedLine/Vidar/Lumma)", "Data Breach (Have I Been Pwned)")
                     else "malicious-activity"
                 ],
                 pattern=pattern,
