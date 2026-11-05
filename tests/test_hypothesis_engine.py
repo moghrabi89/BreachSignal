@@ -444,7 +444,15 @@ class ScanHypothesisIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(hypotheses[0]["state"], "SUPPORTED")
             self.assertEqual(hypotheses[0]["supporting_evidence_count"], 1)
-            self.assertNotIn("planner_decisions", result)
+
+            # Phase 4 adds read-only planner decisions to the existing scan
+            # response, but selected actions are not executed until Phase 5.
+            decisions = result["planner_decisions"]
+            self.assertEqual(
+                {row["action"] for row in decisions},
+                {"SURFACE_RECHECK", "DNS_RECHECK"},
+            )
+            self.assertTrue(all(row["decision"] == "SELECTED" for row in decisions))
 
 
 if __name__ == "__main__":
