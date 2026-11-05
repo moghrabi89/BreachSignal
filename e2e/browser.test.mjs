@@ -195,16 +195,16 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
 
   await page.route(runsPattern, async (route) => {
     await route.fulfill({
-      status: 500,
+      status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ detail: "fixture API error" }),
+      body: "{invalid-json",
     });
   });
   await page.click("#btn-refresh-adaptive");
   await page.waitForSelector(".adaptive-state.error");
   assert.match(
     await page.textContent("#adaptive-intelligence-content"),
-    /fixture API error/
+    /تعذر تحميل الذكاء التكيفي/
   );
   await page.unroute(runsPattern);
 
