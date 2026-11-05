@@ -10,10 +10,10 @@
 
 - Base main SHA: `046c146d62aa5c99d7018d5ada35731e74fa374c`
 - Feature branch SHA at Phase 0 acceptance: `da5c49eb6655867b7bfd69abf46a5e19f87eba66`
-- Current phase: `Phase 4 — NOT_STARTED`
-- Last completed phase: `Phase 3`
-- CI: `PASS — GitHub Actions run 42051971081 (7/7 jobs)`
-- Coverage: `83% — 100 tests`
+- Current phase: `Phase 5 — NOT_STARTED`
+- Last completed phase: `Phase 4`
+- CI: `PASS — GitHub Actions run 42055201581 (7/7 jobs)`
+- Coverage: `83% — 106 tests`
 - Warnings: `0 validation/product warnings`
 
 ### Phase 0 Baseline Snapshot
@@ -42,7 +42,7 @@
 | 1 | Adaptive Contracts & SQLite Schema | PASS | `5ab861b`, `07b7e94`, `12e1834` | PASS — schema/readback tests | PASS — 42045820546 | 0 actionable | Schema v8, typed contracts, deterministic IDs; collector behavior unchanged |
 | 2 | Observation Normalizer & Evidence Graph | PASS | `8692852`, `84872b6`, `da4ca0f` | PASS — deterministic normalization/readback | PASS — 42048707793 | 0 actionable | Existing collectors normalized; no planner/API/UI activation |
 | 3 | Hypothesis Engine | PASS | `6bd01f7`, `f98abb4`, `df0710e` | PASS — lifecycle/rules/restart | PASS — 42051971081 | 0 actionable | Deterministic evidence-backed state machine; compact read-only UI; no planner/LLM |
-| 4 | Deterministic Adaptive Planner | NOT_STARTED | — | — | — | — | — |
+| 4 | Deterministic Adaptive Planner | PASS | `b860fd9`, `1587df1`, `41dd9aa` | PASS — scenarios A–D/readback | PASS — 42055201581 | 0 actionable | Deterministic RuleRegistry + scoring + LOCAL_SAFE policy; decisions persist; no collector execution |
 | 5 | Adaptive Run Loop, Delta & Saturation | NOT_STARTED | — | — | — | — | — |
 | 6 | Backend API & Operational Controls | NOT_STARTED | — | — | — | — | — |
 | 7 | Frontend Adaptive Intelligence UX | NOT_STARTED | — | — | — | — | — |
@@ -177,6 +177,37 @@
 - Known limitations: hypotheses do not select or execute actions in Phase 3; deterministic planner work begins only in Phase 4
 - Next phase: `Phase 4 — Deterministic Adaptive Planner`
 
+
+### Phase 4 — Deterministic Adaptive Planner
+
+- Status: `PASS`
+- Commit SHA(s): `b860fd9dd3e1b2175d3b20fa45dce405cb690bb6`, `1587df10ab1d56c37ed758fd4dcfa0729d51694f`, `41dd9aa05c37af1191a378be5356172f38bb9e92`
+- Components: `RuleRegistry`, `PlannerScoring`, `PolicyGate`, `DeterministicPlanner`
+- Decisions: `SELECTED`, `DEFERRED`, `SKIPPED`, `BLOCKED`
+- Persistence: execution policy, every candidate, decision, and planner trace stored in SQLite with deterministic IDs
+- Scoring: bounded `0..100` from evidence strength + novelty + target criticality + expected information gain - execution cost - repetition penalty - policy risk
+- Policy: default `LOCAL_SAFE`; Surface/DNS/CT/GitHub allowlisted; external urlscan resubmission blocked by default
+- Traceability: rule ID, trigger, score components, policy input/result, reason, and `collector_executed=false` persisted for every decision
+- Scenario A: new CT subdomain selects only Surface + DNS candidates
+- Scenario B: unchanged repeated state loses priority and emits deferred saturation-review candidate
+- Scenario C: DNS timeout/query failure selects bounded retry and never creates a false absence conclusion
+- Scenario D: policy-blocked external candidate persists as `BLOCKED` and collector is never executed
+- Determinism: materially different evidence produces materially different persisted plans
+- Frontend: compact read-only Planner Decisions panel added to existing scan result
+- Public API family: no dedicated Adaptive API added; existing scan response receives additive `planner_decisions` summary only
+- Collector execution: `NONE` in Phase 4; selected actions are reserved for Phase 5 adaptive loop
+- LLM: `NONE`
+- CI: `PASS — run 42055201581 — 7/7 jobs`
+- Tests: `106 PASS` on Python 3.11/3.12/3.13
+- Coverage: `83%` (gate remains >= 80%)
+- Security checks: `PASS — pip-audit + Bandit + secret check`
+- Docker: `PASS — Container build`
+- Browser E2E: `PASS — Chromium`
+- Warnings: `0 actionable validation/product warnings`
+- Acceptance gate: `PASS`
+- Known limitations: Phase 4 chooses and persists next actions but intentionally does not execute them; adaptive execution/delta/saturation begins in Phase 5
+- Next phase: `Phase 5 — Adaptive Run Loop, Delta & Saturation`
+
 ---
 
 ## Final Merge Gate
@@ -185,7 +216,7 @@
 - [x] Phase 1 PASS
 - [x] Phase 2 PASS
 - [x] Phase 3 PASS
-- [ ] Phase 4 PASS
+- [x] Phase 4 PASS
 - [ ] Phase 5 PASS
 - [ ] Phase 6 PASS
 - [ ] Phase 7 PASS
