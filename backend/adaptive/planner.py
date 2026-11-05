@@ -189,7 +189,6 @@ class RuleRegistry:
             state = str(value.get("state", "")).upper()
             if state not in self.DNS_FAILURES:
                 continue
-            record_type = str(value.get("record_type") or observation_type.removeprefix("DNS_"))
             generated.append(
                 RuleCandidate(
                     rule_id="DNS_QUERY_FAILURE",
