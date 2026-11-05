@@ -318,34 +318,44 @@ class Database:
 
     @contextmanager
     def _write(self) -> Iterator[sqlite3.Connection]:
-        last_error: Exception | None = None
+        """Open one write transaction, retrying only lock acquisition.
+
+        The context manager must yield exactly once. Errors raised by the
+        transaction body are rolled back and propagated; they are never
+        retried by yielding a second time.
+        """
+        conn: sqlite3.Connection | None = None
+        last_error: sqlite3.OperationalError | None = None
         for attempt in range(4):
-            conn = self._connect()
+            candidate = self._connect()
             try:
-                conn.execute("BEGIN IMMEDIATE")
-                yield conn
-                conn.execute("COMMIT")
-                return
+                candidate.execute("BEGIN IMMEDIATE")
+                conn = candidate
+                break
             except sqlite3.OperationalError as exc:
-                try:
-                    conn.execute("ROLLBACK")
-                except sqlite3.Error:
-                    pass
+                candidate.close()
                 last_error = exc
                 if "locked" in str(exc).lower() and attempt < 3:
                     time.sleep(0.05 * (2**attempt))
                     continue
                 raise
-            except Exception:
-                try:
-                    conn.execute("ROLLBACK")
-                except sqlite3.Error:
-                    pass
-                raise
-            finally:
-                conn.close()
-        if last_error is not None:
-            raise last_error
+
+        if conn is None:
+            if last_error is not None:
+                raise last_error
+            raise RuntimeError("Unable to open SQLite write transaction")
+
+        try:
+            yield conn
+            conn.execute("COMMIT")
+        except Exception:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            conn.close()
 
     @contextmanager
     def _read(self) -> Iterator[sqlite3.Connection]:
@@ -2017,9 +2027,13 @@ class Database:
         from backend.config import load_settings
         settings = load_settings()
 
-        # Checkpoint WAL before backup for consistency
-        with self._write() as conn:
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        # Checkpoint WAL before backup for consistency. A checkpoint must
+        # run outside an explicit write transaction to avoid SQLITE_LOCKED.
+        checkpoint_conn = self._connect()
+        try:
+            checkpoint_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            checkpoint_conn.close()
 
         # Backup the SQLite database using SQLite's online backup API
         source = sqlite3.connect(str(self.path))
