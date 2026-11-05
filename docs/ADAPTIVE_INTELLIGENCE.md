@@ -118,3 +118,19 @@ Phase 6.
 No new collector is introduced. No hypothesis triggers execution, no planner
 decision is made, no adaptive public API family is added, and no LLM is used.
 The compact hypothesis table is read-only.
+
+
+## Phase 4 planner
+
+The deterministic planner converts evidence state into candidate next actions;
+it does not execute them. It uses three explicit components:
+
+- `RuleRegistry`: emits only candidates justified by known evidence/rules;
+- `PlannerScoring`: computes a bounded, inspectable priority;
+- `PolicyGate`: enforces `LOCAL_SAFE` before selection.
+
+Canonical decisions are `SELECTED`, `DEFERRED`, `SKIPPED`, and
+`BLOCKED`. All candidates, decisions, policies, and traces are persisted.
+
+A selected candidate remains non-executing in Phase 4. Phase 5 is the first
+phase allowed to consume selected actions in an adaptive run loop.

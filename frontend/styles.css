@@ -1762,3 +1762,19 @@ body {
 .hypothesis-state {
   white-space: nowrap;
 }
+
+
+/* Adaptive Intelligence Phase 4: read-only deterministic planner panel */
+.adaptive-planner-panel {
+  margin-top: 1rem;
+}
+.adaptive-planner-panel .panel-header {
+  margin-bottom: 0.75rem;
+}
+.planner-table small {
+  opacity: 0.78;
+  overflow-wrap: anywhere;
+}
+.planner-decision {
+  white-space: nowrap;
+}

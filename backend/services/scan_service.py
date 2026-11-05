@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from backend.adaptive import (
+    DeterministicPlanner,
     EvidenceGraphService,
     HypothesisEngine,
     ObservationNormalizer,
@@ -233,6 +234,7 @@ async def run_scan(
     db.persist_scan_atomic(asset, findings, stealers, iab)
 
     adaptive_hypotheses: list[dict[str, Any]] = []
+    planner_decisions: list[dict[str, Any]] = []
     try:
         graph = EvidenceGraphService(db)
         previous_run = graph.latest_run_for_target(domain)
@@ -250,6 +252,12 @@ async def run_scan(
             target=domain,
             material_delta=material_delta,
         )
+        planner_decisions = DeterministicPlanner(db).plan_run(
+            run_id=adaptive_run_id,
+            target=domain,
+            criticality=scan_request.criticality.value,
+            material_delta=material_delta,
+        )
         logger.info(
             "adaptive_evidence_committed",
             extra={
@@ -259,6 +267,7 @@ async def run_scan(
                 "relationships": adaptive_readback["counts"]["relationships"],
                 "observations": adaptive_readback["counts"]["observations"],
                 "hypotheses": len(adaptive_hypotheses),
+                "planner_decisions": len(planner_decisions),
                 "material_delta": sum(
                     len(material_delta.get(key, []))
                     for key in (
@@ -336,6 +345,7 @@ async def run_scan(
         "stealer_credentials": stealers,
         "initial_access": iab,
         "adaptive_hypotheses": adaptive_hypotheses,
+        "planner_decisions": planner_decisions,
         "errors": errors,
     }
     logger.info(

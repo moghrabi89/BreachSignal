@@ -588,6 +588,22 @@
         </tr>`)
       .join("");
 
+    const plannerDecisions = Array.isArray(result.planner_decisions)
+      ? result.planner_decisions
+      : [];
+    const plannerRows = plannerDecisions
+      .map((decision) => `
+        <tr>
+          <td><span class="badge planner-decision planner-${esc(String(decision.decision || "").toLowerCase())}">${esc(decision.decision || "—")}</span></td>
+          <td>${esc(decision.action || "—")}<br><small>${esc(decision.collector || "—")}</small></td>
+          <td>${fmtNumber(decision.priority)}</td>
+          <td>${esc(decision.rule_id || "—")}<br><small>${esc(decision.trigger || "—")}</small></td>
+          <td>${esc(decision.reason || "—")}</td>
+          <td>${esc(decision.policy_result || "—")}</td>
+          <td>${esc(decision.status || "—")}</td>
+        </tr>`)
+      .join("");
+
     const surfaceRows = [
       ["DNS", dns.status || "—"],
       ["IP", dns.ip || "—"],
@@ -648,6 +664,28 @@
                 </table>
               </div>`
             : `<p class="scan-footnote">لم تُنشأ فرضيات من الأدلة الحالية. هذا لا يعني عدم وجود مخاطر؛ بل يعني أن قواعد Phase 3 لم تجد إشارة مبررة.</p>`}
+        </div>
+        <div class="adaptive-planner-panel">
+          <div class="panel-header">
+            <div>
+              <span class="panel-tag">PLANNER_DECISIONS</span>
+              <h4>قرارات المخطط الحتمي</h4>
+            </div>
+            <span class="badge">${fmtNumber(plannerDecisions.length)}</span>
+          </div>
+          ${plannerDecisions.length
+            ? `<div class="table-responsive">
+                <table class="cyber-table planner-table">
+                  <thead>
+                    <tr>
+                      <th>القرار</th><th>الإجراء</th><th>الأولوية</th>
+                      <th>المحفز</th><th>السبب</th><th>السياسة</th><th>الحالة</th>
+                    </tr>
+                  </thead>
+                  <tbody>${plannerRows}</tbody>
+                </table>
+              </div>`
+            : `<p class="scan-footnote">لا توجد إجراءات تالية مبررة من الأدلة الحالية. Phase 4 لا ينفّذ collectors تلقائيًا.</p>`}
         </div>
         ${errors.length ? `<div class="data-quality-note warning">أخطاء: ${esc(errors.join(", "))}</div>` : ""}
         <p class="scan-footnote">الدرجات محسوبة بواسطة محرك المخاطر من الحقول الفعلية. لا تُعد النتائج المحاكاة دليلاً على اختراق.</p>

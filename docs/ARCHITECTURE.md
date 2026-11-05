@@ -154,3 +154,41 @@ Automatic rules may create and support a hypothesis, but they never confirm
 one. Confirmation requires prior support plus distinct `LIVE` or `MANUAL`
 evidence; `SIMULATED` and `NONE` evidence cannot confirm a hypothesis. No
 LLM participates in Phase 3.
+
+
+## Deterministic adaptive planner
+
+Phase 4 adds a non-executing deterministic planner above the evidence graph and
+hypothesis engine:
+
+```text
+Evidence + Hypotheses + Material Delta
+  -> RuleRegistry
+  -> PlannerScoring
+  -> PolicyGate (LOCAL_SAFE)
+  -> Candidate
+  -> Decision
+  -> PlannerTrace
+  -> SQLite readback
+```
+
+The planner does not call collectors in Phase 4. `SELECTED` means only that an
+action is justified for the future adaptive run loop. `DEFERRED`, `SKIPPED`,
+and `BLOCKED` are first-class persisted decisions.
+
+Priority is bounded to `0..100` and is reconstructed from:
+
+```text
+evidence_strength
++ novelty
++ target_criticality
++ expected_information_gain
+- execution_cost
+- repetition_penalty
+- policy_risk
+```
+
+Every decision persists its rule trigger, score components, policy input,
+policy result, reason, and `collector_executed=false` trace. The default
+policy is `LOCAL_SAFE`, permits only the existing safe local/read collectors,
+and blocks external urlscan submission. No LLM participates in planning.

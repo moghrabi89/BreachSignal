@@ -1769,7 +1769,7 @@ class Database:
                 (run_id,),
             ).fetchall()
         return {
-            f"{row['action_type']}|{row['collector_name']}|{row['candidate_key'].split(':', 1)[-1]}"
+            f"{row['action_type']}|{row['collector_name']}|{row['candidate_key'].rsplit(':', 1)[-1]}"
             for row in rows
         }
 
