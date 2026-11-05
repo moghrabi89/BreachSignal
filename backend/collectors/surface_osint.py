@@ -59,11 +59,11 @@ def _probe_http(domain: str, timeout: float) -> dict[str, Any]:
                 "http_status": response["status"],
                 "hsts_active": "strict-transport-security" in headers,
                 "csp_active": "content-security-policy" in headers,
-                "x_frame_options": headers.get("x-frame-options", "NOT_SET"),
-                "x_content_type_options": headers.get("x-content-type-options", "NOT_SET"),
-                "server_banner": headers.get("server", "MASKED"),
-                "referrer_policy": headers.get("referrer-policy", "NOT_SET"),
-                "permissions_policy": headers.get("permissions-policy", "NOT_SET"),
+                "x_frame_options": headers.get("x-frame-options"),
+                "x_content_type_options": headers.get("x-content-type-options"),
+                "server_banner": headers.get("server"),
+                "referrer_policy": headers.get("referrer-policy"),
+                "permissions_policy": headers.get("permissions-policy"),
                 "body_preview": response["text"][:512],
             }
         except SafeRequestError as exc:
@@ -247,8 +247,8 @@ def _build_findings(
             )
         )
 
-    banner = str(http.get("server_banner") or "MASKED")
-    if banner not in {"MASKED", "NOT_SET", ""}:
+    banner = http.get("server_banner")
+    if banner is not None and banner != "":
         findings.append(
             build_finding(
                 prefix="surface",

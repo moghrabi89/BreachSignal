@@ -21,7 +21,7 @@ from backend.models import ScanRequest
 
 logger = logging.getLogger("BreachSignal.Registry")
 
-Collector = Callable[[str, Settings], Awaitable[CollectorOutcome]]
+Collector = Callable[..., Awaitable[CollectorOutcome]]
 
 
 def _skipped(name: str, layer: int, reason: str) -> CollectorOutcome:
@@ -35,12 +35,12 @@ def _skipped(name: str, layer: int, reason: str) -> CollectorOutcome:
 
 
 async def _run_safely(
-    collector: Collector, name: str, layer: int, domain: str, settings: Settings
+    collector: Collector, name: str, layer: int, domain: str, settings: Settings, *args
 ) -> CollectorOutcome:
     started = time.perf_counter()
     try:
         return await asyncio.wait_for(
-            collector(domain, settings), timeout=settings.scan_timeout_seconds
+            collector(domain, settings, *args), timeout=settings.scan_timeout_seconds
         )
     except TimeoutError:
         return CollectorOutcome(
@@ -86,7 +86,7 @@ async def run_collectors(
     # added only in demo mode and only when explicitly requested.
     if request.deep_scan_code or request.deep_scan_paste:
         tasks.append(_run_safely(github_live.collect, github_live.NAME, 3, domain, settings))
-        tasks.append(_run_safely(urlscan.collect, urlscan.NAME, 3, domain, settings))
+        tasks.append(_run_safely(urlscan.collect, urlscan.NAME, 3, domain, settings, request))
         if settings.demo_mode and request.include_simulated:
             tasks.append(_run_demo(demo.code_findings, domain, "Code & Paste Recon (simulated)", 3))
         else:

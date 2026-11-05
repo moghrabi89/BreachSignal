@@ -133,6 +133,7 @@ async def run_scan(
     settings: Settings,
     request: ScanRequest,
     actor: str = "scan-engine",
+    initiated_by: str | None = None,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     domain = request.domain
@@ -232,15 +233,19 @@ async def run_scan(
     for item in findings:
         by_source[item["source"]] = by_source.get(item["source"], 0) + 1
 
+    # Audit actor: record who initiated the scan and what executed it.
+    initiated_by = initiated_by or actor
+    executed_by = "SCAN_ENGINE"
     db.add_audit_log(
         event_type="SCAN_COMPLETED",
         target_id=domain,
         action_details=(
-            f"Scan completed with {len(findings)} finding(s), {len(stealers)} stealer record(s), "
+            f"Scan initiated_by={initiated_by} executed_by={executed_by} with "
+            f"{len(findings)} finding(s), {len(stealers)} stealer record(s), "
             f"{len(iab)} IAB listing(s); aggregate score {aggregate}; "
             f"live={live_count} simulated={simulated_count}"
         ),
-        analyst_id="SCAN_ENGINE",
+        analyst_id=executed_by,
     )
 
     errors = [outcome.name for outcome in outcomes if outcome.status == "error"]

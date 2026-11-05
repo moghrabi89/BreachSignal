@@ -25,7 +25,7 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -172,6 +172,46 @@ CREATE TABLE IF NOT EXISTS events (
     payload_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS scan_jobs (
+    id TEXT PRIMARY KEY,
+    target TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'QUEUED',
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    result_id TEXT,
+    error TEXT,
+    request_id TEXT,
+    data_origin TEXT NOT NULL DEFAULT 'LIVE'
+);
+
+CREATE TABLE IF NOT EXISTS admin_users (
+    id TEXT PRIMARY KEY,
+    username TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    token_hash TEXT UNIQUE NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    last_seen_at TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (user_id) REFERENCES admin_users(id)
+);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    ip TEXT NOT NULL,
+    success INTEGER NOT NULL DEFAULT 0,
+    attempted_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_threats_domain ON threats(target_domain);
 CREATE INDEX IF NOT EXISTS idx_threats_severity ON threats(severity);
 CREATE INDEX IF NOT EXISTS idx_threats_timestamp ON threats(timestamp);
@@ -187,6 +227,11 @@ CREATE INDEX IF NOT EXISTS idx_api_keys_tenant ON api_keys(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_rate_limit_key_ts ON rate_limit_hits(key, ts);
 CREATE INDEX IF NOT EXISTS idx_rate_limit_ts ON rate_limit_hits(ts);
 CREATE INDEX IF NOT EXISTS idx_events_tenant_id ON events(tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_scan_jobs_status ON scan_jobs(status);
+CREATE INDEX IF NOT EXISTS idx_scan_jobs_target ON scan_jobs(target);
+CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_ip ON login_attempts(ip, attempted_at);
 CREATE INDEX IF NOT EXISTS idx_webhook_replay_seen ON webhook_replay(seen_at);
 """
 
@@ -364,6 +409,59 @@ class Database:
                 if column not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
                     logger.info("migrated column %s.%s", table, column)
+        # New tables introduced in schema version 7 (scan_jobs, admin_users,
+        # sessions, login_attempts). These are additive and safe to create.
+        new_tables = {
+            "scan_jobs": """
+                CREATE TABLE IF NOT EXISTS scan_jobs (
+                    id TEXT PRIMARY KEY,
+                    target TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'QUEUED',
+                    created_at TEXT NOT NULL,
+                    started_at TEXT,
+                    finished_at TEXT,
+                    result_id TEXT,
+                    error TEXT,
+                    request_id TEXT,
+                    data_origin TEXT NOT NULL DEFAULT 'LIVE'
+                )
+            """,
+            "admin_users": """
+                CREATE TABLE IF NOT EXISTS admin_users (
+                    id TEXT PRIMARY KEY,
+                    username TEXT UNIQUE NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    active INTEGER NOT NULL DEFAULT 1
+                )
+            """,
+            "sessions": """
+                CREATE TABLE IF NOT EXISTS sessions (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    token_hash TEXT UNIQUE NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    last_seen_at TEXT,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    FOREIGN KEY (user_id) REFERENCES admin_users(id)
+                )
+            """,
+            "login_attempts": """
+                CREATE TABLE IF NOT EXISTS login_attempts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL,
+                    ip TEXT NOT NULL,
+                    success INTEGER NOT NULL DEFAULT 0,
+                    attempted_at TEXT NOT NULL
+                )
+            """,
+        }
+        for table, ddl in new_tables.items():
+            existing = self._columns(conn, table)
+            if not existing:
+                conn.execute(ddl)
+                logger.info("created table %s", table)
         if current < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             logger.info("database schema migrated from %s to %s", current, SCHEMA_VERSION)
@@ -1600,6 +1698,479 @@ class Database:
             return cursor.rowcount > 0
 
     # ------------------------------------------------------------------
+    # Scan jobs (persistent, replacing the in-memory scan_jobs dict)
+    # ------------------------------------------------------------------
+    def create_scan_job(
+        self,
+        job_id: str,
+        target: str,
+        request_id: str | None = None,
+        data_origin: str = "LIVE",
+    ) -> dict[str, Any]:
+        now = _utc_now()
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO scan_jobs (
+                    id, target, status, created_at, started_at, finished_at,
+                    result_id, error, request_id, data_origin
+                ) VALUES (?, ?, 'QUEUED', ?, NULL, NULL, NULL, NULL, ?, ?)
+                """,
+                (job_id, target, now, request_id, data_origin),
+            )
+        return {
+            "id": job_id,
+            "target": target,
+            "status": "QUEUED",
+            "created_at": now,
+            "started_at": None,
+            "finished_at": None,
+            "result": None,
+            "error": None,
+            "request_id": request_id,
+            "data_origin": data_origin,
+        }
+
+    def get_scan_job(self, job_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM scan_jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+        if not row:
+            return None
+        return self._scan_job_row(row)
+
+    def list_scan_jobs(
+        self, limit: int = 100, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        with self._read() as conn:
+            total = conn.execute("SELECT COUNT(*) AS c FROM scan_jobs").fetchone()["c"]
+            rows = conn.execute(
+                "SELECT * FROM scan_jobs ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+        return [self._scan_job_row(row) for row in rows], int(total)
+
+    def update_scan_job(
+        self,
+        job_id: str,
+        status: str | None = None,
+        started_at: str | None = None,
+        finished_at: str | None = None,
+        result: dict[str, Any] | None = None,
+        result_id: str | None = None,
+        error: str | None = None,
+    ) -> bool:
+        updates: list[str] = []
+        params: list[Any] = []
+        if status is not None:
+            updates.append("status = ?")
+            params.append(status)
+        if started_at is not None:
+            updates.append("started_at = ?")
+            params.append(started_at)
+        if finished_at is not None:
+            updates.append("finished_at = ?")
+            params.append(finished_at)
+        if result is not None:
+            updates.append("result_id = ?")
+            params.append(result_id or f"result-{uuid.uuid4().hex[:12]}")
+        if error is not None:
+            updates.append("error = ?")
+            params.append(error)
+        if not updates:
+            return False
+        params.append(job_id)
+        with self._write() as conn:
+            cursor = conn.execute(
+                f"UPDATE scan_jobs SET {', '.join(updates)} WHERE id = ?",
+                tuple(params),
+            )
+        return cursor.rowcount > 0
+
+    def cleanup_stale_jobs(self, older_than_seconds: int = 3600) -> int:
+        """Mark RUNNING jobs older than the threshold as FAILED (crash recovery).
+
+        Returns the number of jobs recovered.
+        """
+        with self._write() as conn:
+            rows = conn.execute(
+                "SELECT id, created_at FROM scan_jobs WHERE status = 'RUNNING'"
+            ).fetchall()
+            recovered = 0
+            for row in rows:
+                try:
+                    created = datetime.fromisoformat(
+                        str(row["created_at"]).replace("Z", "+00:00")
+                    )
+                    if created.tzinfo is None:
+                        created = created.replace(tzinfo=UTC)
+                    age = (datetime.now(UTC) - created).total_seconds()
+                except (ValueError, TypeError):
+                    age = float(older_than_seconds)
+                if age > older_than_seconds:
+                    conn.execute(
+                        "UPDATE scan_jobs SET status = 'FAILED', error = ?, "
+                        "finished_at = ? WHERE id = ?",
+                        (
+                            "Job interrupted by process restart; no completion recorded.",
+                            _utc_now(),
+                            row["id"],
+                        ),
+                    )
+                    recovered += 1
+            return recovered
+
+    @staticmethod
+    def _scan_job_row(row: sqlite3.Row) -> dict[str, Any]:
+        data = dict(row)
+        data["result"] = None  # results are referenced by result_id, not embedded
+        return data
+
+    # ------------------------------------------------------------------
+    # Single admin user
+    # ------------------------------------------------------------------
+    def create_admin_user(
+        self, username: str, password_hash: str
+    ) -> dict[str, Any] | None:
+        user_id = f"admin-{uuid.uuid4().hex[:12]}"
+        now = _utc_now()
+        try:
+            with self._write() as conn:
+                conn.execute(
+                    "INSERT INTO admin_users "
+                    "(id, username, password_hash, created_at, active) "
+                    "VALUES (?, ?, ?, ?, 1)",
+                    (user_id, username, password_hash, now),
+                )
+        except sqlite3.IntegrityError:
+            return None
+        return {
+            "id": user_id,
+            "username": username,
+            "created_at": now,
+            "active": True,
+        }
+
+    def get_admin_user(self, username: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM admin_users WHERE username = ? AND active = 1",
+                (username,),
+            ).fetchone()
+        if not row:
+            return None
+        return dict(row)
+
+    def get_admin_user_by_id(self, user_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM admin_users WHERE id = ? AND active = 1",
+                (user_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return dict(row)
+
+    def admin_user_exists(self) -> bool:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS c FROM admin_users WHERE active = 1"
+            ).fetchone()
+        return int(row["c"] or 0) > 0
+
+    # ------------------------------------------------------------------
+    # Sessions
+    # ------------------------------------------------------------------
+    def create_session(
+        self, user_id: str, token_hash: str, expires_at: str
+    ) -> dict[str, Any] | None:
+        session_id = f"sess-{uuid.uuid4().hex[:16]}"
+        now = _utc_now()
+        try:
+            with self._write() as conn:
+                conn.execute(
+                    "INSERT INTO sessions "
+                    "(id, user_id, token_hash, created_at, expires_at, last_seen_at, active) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 1)",
+                    (session_id, user_id, token_hash, now, expires_at, now),
+                )
+        except sqlite3.IntegrityError:
+            return None
+        return {
+            "id": session_id,
+            "user_id": user_id,
+            "created_at": now,
+            "expires_at": expires_at,
+            "active": True,
+        }
+
+    def get_session(self, token_hash: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM sessions WHERE token_hash = ? AND active = 1",
+                (token_hash,),
+            ).fetchone()
+        if not row:
+            return None
+        # Check expiry
+        try:
+            expires = datetime.fromisoformat(str(row["expires_at"]).replace("Z", "+00:00"))
+            if expires.tzinfo is None:
+                expires = expires.replace(tzinfo=UTC)
+            if expires <= datetime.now(UTC):
+                return None
+        except (ValueError, TypeError):
+            return None
+        return dict(row)
+
+    def touch_session(self, token_hash: str) -> None:
+        with self._write() as conn:
+            conn.execute(
+                "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ? AND active = 1",
+                (_utc_now(), token_hash),
+            )
+
+    def revoke_session(self, token_hash: str) -> bool:
+        with self._write() as conn:
+            cursor = conn.execute(
+                "UPDATE sessions SET active = 0 WHERE token_hash = ?", (token_hash,)
+            )
+            return cursor.rowcount > 0
+
+    def revoke_all_sessions(self, user_id: str) -> int:
+        with self._write() as conn:
+            cursor = conn.execute(
+                "UPDATE sessions SET active = 0 WHERE user_id = ?", (user_id,)
+            )
+            return cursor.rowcount or 0
+
+    # ------------------------------------------------------------------
+    # Login attempt tracking (for throttling / backoff)
+    # ------------------------------------------------------------------
+    def record_login_attempt(
+        self, username: str, ip: str, success: bool
+    ) -> None:
+        with self._write() as conn:
+            conn.execute(
+                "INSERT INTO login_attempts "
+                "(username, ip, success, attempted_at) VALUES (?, ?, ?, ?)",
+                (username, ip, 1 if success else 0, _utc_now()),
+            )
+            # Prune old attempts (keep last 1000 per IP)
+            conn.execute(
+                "DELETE FROM login_attempts WHERE ip = ? AND id NOT IN "
+                "(SELECT id FROM login_attempts WHERE ip = ? ORDER BY id DESC LIMIT 1000)",
+                (ip, ip),
+            )
+
+    def failed_login_count(self, ip: str, window_seconds: int = 900) -> int:
+        cutoff = (datetime.now(UTC) - timedelta(seconds=window_seconds)).isoformat()
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS c FROM login_attempts "
+                "WHERE ip = ? AND success = 0 AND attempted_at > ?",
+                (ip, cutoff),
+            ).fetchone()
+        return int(row["c"] or 0)
+
+    # ------------------------------------------------------------------
+    # SQLite integrity check
+    # ------------------------------------------------------------------
+    def integrity_check(self) -> dict[str, Any]:
+        with self._read() as conn:
+            row = conn.execute("PRAGMA integrity_check").fetchone()
+            foreign_key_check = conn.execute("PRAGMA foreign_key_check").fetchall()
+        return {
+            "integrity": str(row[0]) if row else "unknown",
+            "foreign_key_violations": [dict(r) for r in foreign_key_check],
+            "valid": str(row[0]) == "ok" if row else False,
+            "foreign_key_valid": len(foreign_key_check) == 0,
+        }
+
+    # ------------------------------------------------------------------
+    # Backup / Restore
+    # ------------------------------------------------------------------
+    def backup(
+        self,
+        backup_dir: Path | str,
+        evidence_dir: Path | str | None = None,
+        reports_dir: Path | str | None = None,
+        config_path: Path | str | None = None,
+    ) -> dict[str, Any]:
+        """Create a consistent backup of the SQLite database and local files.
+
+        Uses SQLite's online backup API to produce a consistent snapshot
+        even while the database is in use. WAL files are checkpointed first.
+        """
+        import shutil
+
+        backup_root = Path(backup_dir)
+        backup_root.mkdir(parents=True, exist_ok=True)
+
+        timestamp = _utc_now()
+        backup_id = f"backup-{timestamp.replace(':', '').replace('-', '').replace('.', '')}"
+
+        # Get settings for manifest
+        from backend.config import load_settings
+        settings = load_settings()
+
+        # Checkpoint WAL before backup for consistency
+        with self._write() as conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+        # Backup the SQLite database using SQLite's online backup API
+        source = sqlite3.connect(str(self.path))
+        dest_path = backup_root / "breachsignal.db"
+        dest = sqlite3.connect(str(dest_path))
+        try:
+            source.backup(dest)
+        finally:
+            dest.close()
+            source.close()
+
+        # Verify the backup
+        integrity = self.__class__(dest_path, self.audit_log_path).integrity_check()
+
+        # Collect additional files
+        backed_files: list[dict[str, str]] = []
+
+        def _add_file(label: str, src_path: Path | str | None) -> None:
+            if not src_path:
+                return
+            src = Path(src_path)
+            if not src.exists():
+                return
+            if src.is_file():
+                dst = backup_root / label
+                shutil.copy2(src, dst)
+                backed_files.append({
+                    "label": label,
+                    "path": str(dst),
+                    "sha256": _sha256_file(dst),
+                })
+            elif src.is_dir():
+                for f in src.rglob("*"):
+                    if f.is_file():
+                        rel = f.relative_to(src)
+                        dst = backup_root / label / rel
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(f, dst)
+                        backed_files.append({
+                            "label": str(label / rel),
+                            "path": str(dst),
+                            "sha256": _sha256_file(dst),
+                        })
+
+        _add_file("audit.jsonl", self.audit_log_path)
+        _add_file("evidence", evidence_dir)
+        _add_file("reports", reports_dir)
+        _add_file("config", config_path or settings.db_path.parent / ".env")
+
+        # Write manifest
+        manifest = {
+            "backup_id": backup_id,
+            "timestamp": timestamp,
+            "application": settings.app_name,
+            "application_version": settings.version,
+            "schema_version": settings.__dict__.get("__dataclass_fields__", {}),
+            "database_integrity": integrity,
+            "files": backed_files,
+        }
+        manifest_path = backup_root / "manifest.json"
+        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False))
+
+        return {
+            "backup_id": backup_id,
+            "timestamp": timestamp,
+            "backup_dir": str(backup_root),
+            "manifest": manifest,
+            "integrity": integrity,
+        }
+
+    def verify_backup(self, backup_dir: Path | str) -> dict[str, Any]:
+        """Verify a backup directory: manifest, hashes, database integrity."""
+
+        backup_root = Path(backup_dir)
+        manifest_path = backup_root / "manifest.json"
+
+        if not manifest_path.exists():
+            return {"valid": False, "error": "manifest.json not found"}
+
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+        errors: list[str] = []
+
+        # Verify file hashes
+        for file_info in manifest.get("files", []):
+            fpath = Path(file_info["path"])
+            if not fpath.exists():
+                errors.append(f"Missing file: {file_info['label']}")
+                continue
+            actual_hash = _sha256_file(fpath)
+            if actual_hash != file_info.get("sha256"):
+                errors.append(f"Hash mismatch: {file_info['label']}")
+
+        # Verify database integrity
+        db_path = backup_root / "breachsignal.db"
+        if db_path.exists():
+            integrity = self.__class__(db_path, backup_root / "audit.jsonl").integrity_check()
+            if not integrity["valid"]:
+                errors.append(f"Database integrity check failed: {integrity['integrity']}")
+        else:
+            errors.append("Missing breachsignal.db")
+
+        return {
+            "valid": len(errors) == 0,
+            "errors": errors,
+            "manifest": manifest,
+        }
+
+    def restore(self, backup_dir: Path | str, target_db: Path | str | None = None) -> dict[str, Any]:
+        """Restore from a verified backup.
+
+        Verifies the backup first, then restores the database and files.
+        """
+        import shutil
+
+        backup_root = Path(backup_dir)
+
+        # Verify first
+        verification = self.verify_backup(backup_dir)
+        if not verification["valid"]:
+            return {
+                "restored": False,
+                "error": "Backup verification failed",
+                "details": verification,
+            }
+
+        target = Path(target_db) if target_db else self.path
+        target.parent.mkdir(parents=True, exist_ok=True)
+
+        # Restore database
+        src_db = backup_root / "breachsignal.db"
+        if src_db.exists():
+            shutil.copy2(src_db, target)
+
+        # Restore audit log
+        src_audit = backup_root / "audit.jsonl"
+        if src_audit.exists():
+            dst_audit = target.parent / "audit.jsonl"
+            shutil.copy2(src_audit, dst_audit)
+
+        # Re-initialize to ensure schema is up to date
+        self.__init__(target, target.parent / "audit.jsonl")  # type: ignore[misc]
+        self.init()
+
+        return {
+            "restored": True,
+            "backup_id": verification["manifest"].get("backup_id"),
+            "target_db": str(target),
+        }
+
+    # ------------------------------------------------------------------
     # Dashboard metrics
     # ------------------------------------------------------------------
     def stats(self) -> dict[str, Any]:
@@ -1671,3 +2242,14 @@ class Database:
                 else 0.0,
             },
         }
+
+
+def _sha256_file(path: Path) -> str:
+    """Compute SHA-256 hash of a file."""
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()

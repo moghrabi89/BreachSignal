@@ -127,16 +127,17 @@ class RbacAndTenantIsolationTests(unittest.TestCase):
             self.assertEqual(response.status, 200, response.text)
             self.assertEqual(server.request("/api/admin/keys", key=analyst_key).status, 403)
 
-    def test_tenant_data_is_isolated_by_database(self) -> None:
+    def test_single_instance_all_keys_share_database(self) -> None:
+        """Single-instance: all API keys access the same database, no tenant isolation."""
         with TestServer(seed_demo_data=False) as server:
-            tenant_key = self._create_key(server, "analyst", "tenant-a")
+            key_a = self._create_key(server, "analyst")
             created = server.request(
                 "/api/assets",
                 method="POST",
-                key=tenant_key,
+                key=key_a,
                 body={
                     "domain": "example.com",
-                    "organization_name": "Tenant A",
+                    "organization_name": "Example Org",
                     "industry": "Testing",
                     "criticality": "HIGH",
                     "monitored_keywords": [],
@@ -144,16 +145,47 @@ class RbacAndTenantIsolationTests(unittest.TestCase):
             )
             self.assertEqual(created.status, 200, created.text)
 
-            tenant_assets = server.request("/api/assets", key=tenant_key).json()
-            default_assets = server.request("/api/assets").json()
-            self.assertEqual(len(tenant_assets), 1)
-            self.assertEqual(tenant_assets[0]["organization_name"], "Tenant A")
-            self.assertEqual(default_assets, [])
+            # All keys see the same assets (single database)
+            assets = server.request("/api/assets", key=key_a).json()
+            self.assertEqual(len(assets), 1)
+            self.assertEqual(assets[0]["organization_name"], "Example Org")
 
-            tenant_stats = server.request("/api/stats", key=tenant_key).json()
-            default_stats = server.request("/api/stats").json()
-            self.assertEqual(tenant_stats["platform_summary"]["active_assets_count"], 1)
-            self.assertEqual(default_stats["platform_summary"]["active_assets_count"], 0)
+            # Stats reflect the shared database
+            stats = server.request("/api/stats", key=key_a).json()
+            self.assertEqual(stats["platform_summary"]["active_assets_count"], 1)
+
+    def test_admin_key_can_create_other_keys(self) -> None:
+        """Only admin keys can create API keys; analyst/viewer cannot."""
+        with TestServer(seed_demo_data=False) as server:
+            admin_key = self._create_key(server, "admin")
+            # Admin can create keys
+            response = server.request(
+                "/api/admin/keys",
+                method="POST",
+                key=admin_key,
+                body={"label": "viewer-key", "role": "viewer"},
+            )
+            self.assertEqual(response.status, 201, response.text)
+
+            # Analyst cannot create keys
+            analyst_key = self._create_key(server, "analyst")
+            response = server.request(
+                "/api/admin/keys",
+                method="POST",
+                key=analyst_key,
+                body={"label": "analyst-key", "role": "analyst"},
+            )
+            self.assertEqual(response.status, 403, response.text)
+
+            # Viewer cannot create keys
+            viewer_key = self._create_key(server, "viewer")
+            response = server.request(
+                "/api/admin/keys",
+                method="POST",
+                key=viewer_key,
+                body={"label": "viewer-key2", "role": "viewer"},
+            )
+            self.assertEqual(response.status, 403, response.text)
 
     def test_revoked_key_is_rejected(self) -> None:
         with TestServer() as server:

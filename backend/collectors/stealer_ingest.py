@@ -4,6 +4,10 @@ Parser for manually supplied infostealer log excerpts.
 Real functionality: parses the common ``URL / USER / PASS`` block format and
 ``email:password`` lines, extracts the target domain and stores only a masked
 password marker. Plaintext passwords are never persisted or returned.
+
+URL handling: both ``URL: https://...`` labelled lines and raw bare URLs are
+supported. The original observed URL is preserved verbatim; the normalised
+host/domain is stored separately. No scheme, port, or path is silently dropped.
 """
 
 from __future__ import annotations
@@ -17,7 +21,10 @@ from backend.collectors.base import stable_id, utc_now
 from backend.models import SeverityLevel, normalize_domain
 
 MAX_RECORDS = 500
-_URL_RE = re.compile(r"URL:\s*(\S+)", re.IGNORECASE)
+_LABELLED_URL_RE = re.compile(r"URL:\s*(\S+)", re.IGNORECASE)
+_RAW_URL_RE = re.compile(
+    r"\b(https?://[^\s]+)", re.IGNORECASE
+)
 _USER_RE = re.compile(r"USER(?:NAME)?:\s*(\S+)", re.IGNORECASE)
 _PASS_RE = re.compile(r"PASS(?:WORD)?:\s*(.+)", re.IGNORECASE)
 _LINE_CRED_RE = re.compile(r"^([^\s:]+@[^\s:]+):(.+)$")
@@ -44,9 +51,26 @@ def _domain_from_email(email: str) -> str:
         return ""
 
 
+def _extract_url(block: str) -> str:
+    """Extract a URL from a block, preferring an explicit URL: label.
+
+    Falls back to the first raw https/http URL found in the block. The returned
+    URL is preserved verbatim (scheme, port, path all intact).
+    """
+    labelled = _LABELLED_URL_RE.search(block)
+    if labelled:
+        return labelled.group(1).strip()
+    raw = _RAW_URL_RE.search(block)
+    if raw:
+        return raw.group(1).strip()
+    return ""
+
+
 def _record(domain: str, username: str, url: str, raw: str, source: str) -> dict[str, Any]:
     fingerprint = hashlib.sha256(f"{domain}|{username}|{url}".encode()).hexdigest()[:16]
     ip_match = _IP_RE.search(raw)
+    # Normalised host/domain derived from the URL (or email fallback)
+    host = _domain_from_url(url) if url else ""
     return {
         "id": stable_id("ingest", domain, username, url),
         "timestamp": utc_now(),
@@ -54,6 +78,8 @@ def _record(domain: str, username: str, url: str, raw: str, source: str) -> dict
         "username": username[:320],
         "password_masked": "********",
         "compromised_service_url": (url or f"https://{domain}/")[:500],
+        "observed_url": url[:500] if url else "",
+        "host": host,
         "stealer_malware_family": source[:120] or "Manual upload",
         "infected_machine_os": "Unknown (manual upload)",
         "infected_machine_ip": ip_match.group(0) if ip_match else "",
@@ -83,10 +109,9 @@ def parse_stealer_text(
     for block in blocks:
         if len(records) >= MAX_RECORDS:
             break
-        url_match = _URL_RE.search(block)
+        url = _extract_url(block)
         user_match = _USER_RE.search(block)
         pass_match = _PASS_RE.search(block)
-        url = url_match.group(1).strip() if url_match else ""
         username = user_match.group(1).strip() if user_match else ""
         password = pass_match.group(1).strip() if pass_match else ""
 

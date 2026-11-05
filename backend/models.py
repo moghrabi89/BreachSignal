@@ -199,6 +199,8 @@ class ScanRequest(BaseModel):
     deep_scan_teleint: bool = True
     deep_scan_darknet: bool = True
     deep_scan_iab: bool = True
+    urlscan_enabled: bool = False
+    urlscan_public: bool = False
     include_simulated: bool = False
 
     @field_validator("domain")

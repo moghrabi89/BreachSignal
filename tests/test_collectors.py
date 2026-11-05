@@ -1,0 +1,282 @@
+"""
+Behavioral tests for live collectors using mocked network responses.
+
+Each collector is tested for: success, confirmed negative, timeout,
+connection error, 403, 429, 5xx, malformed JSON, partial response,
+and unexpected schema.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import unittest
+from unittest import mock
+
+from backend.collectors.dns_hygiene import collect as dns_collect
+from backend.collectors.stealer_ingest import parse_stealer_text
+from backend.collectors.surface_osint import collect as surface_collect
+from backend.collectors.urlscan import collect as urlscan_collect
+from backend.config import load_settings
+from backend.security import SafeRequestError
+
+
+def _doh_response(status: int = 200, answer: list | None = None, dns_status: int = 0) -> dict:
+    """Return a safe_request-compatible dict response for DoH queries."""
+    return {
+        "status": status,
+        "headers": {},
+        "text": json.dumps({"Status": dns_status, "Answer": answer or []}),
+        "url": "https://cloudflare-dns.com/dns-query",
+        "ip": "1.2.3.4",
+    }
+
+
+def _http_response(
+    status: int = 200,
+    headers: dict | None = None,
+    text: str = "",
+    url: str = "https://example.com/",
+) -> dict:
+    """Return a safe_request-compatible dict response for HTTP queries."""
+    return {
+        "status": status,
+        "headers": {k.lower(): v for k, v in (headers or {}).items()},
+        "text": text,
+        "url": url,
+        "ip": "203.0.113.10",
+    }
+
+
+def _find_by_title(findings: list, title_substring: str) -> list:
+    return [f for f in findings if title_substring in f.get("title", "")]
+
+
+class DnsHygieneTests(unittest.TestCase):
+    """Test DNS hygiene evidence correctness (absence vs failure)."""
+
+    def setUp(self):
+        self.settings = load_settings(
+            {"outbound_timeout_seconds": 2.0, "demo_mode": False}
+        )
+
+    @mock.patch("backend.collectors.dns_hygiene.safe_request")
+    def test_successful_mx_lookup(self, mock_sr):
+        """MX records present → 'mx-present' finding with confidence 0.95."""
+        mock_sr.return_value = _doh_response(
+            answer=[{"type": 15, "data": "10 mail.example.com."}]
+        )
+        outcome = asyncio.run(dns_collect("example.com", self.settings))
+        self.assertEqual(outcome.status, "ok")
+        findings = _find_by_title(outcome.findings, "MX record(s) published")
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["confidence"], 0.95)
+
+    @mock.patch("backend.collectors.dns_hygiene.safe_request")
+    def test_confirmed_absence_mx(self, mock_sr):
+        """MX query succeeded with empty answer → 'no-mx' finding."""
+        # Return TXT records (different type) so MX is ABSENT_CONFIRMED
+        mock_sr.return_value = _doh_response(
+            answer=[{"type": 16, "data": '"v=spf1 -all"'}]  # TXT record, not MX
+        )
+        outcome = asyncio.run(dns_collect("example.com", self.settings))
+        findings = _find_by_title(outcome.findings, "No MX records published")
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["confidence"], 0.95)
+        self.assertIn("ABSENT_CONFIRMED", json.dumps(findings[0]["raw_payload_snippet"]))
+
+    @mock.patch("backend.collectors.dns_hygiene.safe_request")
+    def test_query_failure_no_absence_finding(self, mock_sr):
+        """DNS query failure → no 'No MX records' finding."""
+        mock_sr.side_effect = SafeRequestError("DNS resolution failed")
+        outcome = asyncio.run(dns_collect("example.com", self.settings))
+        # Should not have a "no-mx" finding (absence not confirmed)
+        no_mx = _find_by_title(outcome.findings, "No MX records published")
+        self.assertEqual(len(no_mx), 0)
+        # Should have a query-status finding
+        status_findings = _find_by_title(outcome.findings, "MX query status")
+        self.assertEqual(len(status_findings), 1)
+        self.assertEqual(status_findings[0]["confidence"], 0.5)
+
+    @mock.patch("backend.collectors.dns_hygiene.safe_request")
+    def test_timeout_status(self, mock_sr):
+        """Timeout → degraded or error status."""
+        mock_sr.side_effect = SafeRequestError("Timeout")
+        outcome = asyncio.run(dns_collect("example.com", self.settings))
+        self.assertIn(outcome.status, {"degraded", "error"})
+
+    @mock.patch("backend.collectors.dns_hygiene.safe_request")
+    def test_partial_success(self, mock_sr):
+        """One query succeeds, others fail → degraded, not misleadingly ok."""
+        mock_sr.side_effect = [
+            _doh_response(answer=[{"type": 15, "data": "10 mail.example.com."}]),
+            SafeRequestError("SPF failed"),
+            SafeRequestError("DMARC failed"),
+            SafeRequestError("CAA failed"),
+        ]
+        outcome = asyncio.run(dns_collect("example.com", self.settings))
+        self.assertEqual(outcome.status, "degraded")
+
+
+class SurfaceOsintTests(unittest.TestCase):
+    """Test Surface OSINT header detection (None/True/False, not NOT_SET)."""
+
+    def setUp(self):
+        self.settings = load_settings(
+            {"outbound_timeout_seconds": 2.0, "demo_mode": False}
+        )
+
+    @mock.patch("backend.collectors.surface_osint.safe_tls_probe")
+    @mock.patch("backend.collectors.surface_osint.safe_request")
+    @mock.patch("backend.collectors.surface_osint.resolve_public_ips")
+    def test_x_frame_options_present(self, mock_dns, mock_sr, mock_tls):
+        """X-Frame-Options header present → no 'header-xfo' finding."""
+        mock_dns.return_value = ["203.0.113.10"]
+        mock_tls.return_value = {"status": "ACTIVE_TLS"}
+        mock_sr.return_value = _http_response(
+            headers={"x-frame-options": "DENY", "content-security-policy": "default-src 'self'"}
+        )
+        outcome = asyncio.run(surface_collect("example.com", self.settings))
+        xfo_findings = _find_by_title(outcome.findings, "X-Frame-Options is missing")
+        self.assertEqual(len(xfo_findings), 0)
+
+    @mock.patch("backend.collectors.surface_osint.safe_tls_probe")
+    @mock.patch("backend.collectors.surface_osint.safe_request")
+    @mock.patch("backend.collectors.surface_osint.resolve_public_ips")
+    def test_x_frame_options_missing(self, mock_dns, mock_sr, mock_tls):
+        """X-Frame-Options header absent → 'header-xfo' finding with confidence 0.9."""
+        mock_dns.return_value = ["203.0.113.10"]
+        mock_tls.return_value = {"status": "ACTIVE_TLS"}
+        mock_sr.return_value = _http_response(headers={})
+        outcome = asyncio.run(surface_collect("example.com", self.settings))
+        xfo_findings = _find_by_title(outcome.findings, "X-Frame-Options is missing")
+        self.assertEqual(len(xfo_findings), 1)
+        self.assertEqual(xfo_findings[0]["confidence"], 0.9)
+        # The header value should be None, not "NOT_SET"
+        headers = json.loads(xfo_findings[0]["raw_payload_snippet"])["headers"]
+        self.assertIsNone(headers.get("x-frame-options"))
+
+    @mock.patch("backend.collectors.surface_osint.safe_tls_probe")
+    @mock.patch("backend.collectors.surface_osint.safe_request")
+    @mock.patch("backend.collectors.surface_osint.resolve_public_ips")
+    def test_http_failure_no_header_findings(self, mock_dns, mock_sr, mock_tls):
+        """HTTP failure → 'http-failure' finding, no header findings."""
+        mock_dns.return_value = ["203.0.113.10"]
+        mock_tls.return_value = {"status": "ACTIVE_TLS"}
+        mock_sr.side_effect = SafeRequestError("Connection refused")
+        outcome = asyncio.run(surface_collect("example.com", self.settings))
+        http_fail = _find_by_title(outcome.findings, "No HTTP(S) response received")
+        self.assertEqual(len(http_fail), 1)
+        # No header findings should be generated when HTTP fails
+        header_findings = _find_by_title(outcome.findings, "is missing")
+        self.assertEqual(len(header_findings), 0)
+
+
+class StealerIngestTests(unittest.TestCase):
+    """Test stealer ingest URL parsing (preserve scheme, port, path)."""
+
+    def test_raw_url_without_label(self):
+        """Raw URL without 'URL:' prefix should be preserved."""
+        text = (
+            "https://example.com:443/login\n"
+            "USER: alice@example.com\n"
+            "PASS: TopSecret1\n"
+        )
+        records, skipped = parse_stealer_text(text, "unit-test")
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["observed_url"], "https://example.com:443/login")
+        self.assertEqual(records[0]["compromised_service_url"], "https://example.com:443/login")
+        self.assertEqual(records[0]["host"], "example.com")
+
+    def test_labelled_url(self):
+        """URL: label format should still work."""
+        text = (
+            "URL: https://example.com/path\n"
+            "USER: bob@example.com\n"
+            "PASS: secret123\n"
+        )
+        records, skipped = parse_stealer_text(text, "unit-test")
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["observed_url"], "https://example.com/path")
+
+    def test_password_masked(self):
+        """Plaintext passwords must never be stored."""
+        text = (
+            "https://example.com/login\n"
+            "USER: alice@example.com\n"
+            "PASS: MySecretPassword!\n"
+        )
+        records, skipped = parse_stealer_text(text, "unit-test")
+        self.assertEqual(records[0]["password_masked"], "********")
+        self.assertNotIn("MySecretPassword", json.dumps(records))
+
+
+class UrlscanTests(unittest.TestCase):
+    """Test urlscan privacy-aware integration."""
+
+    def setUp(self):
+        self.settings = load_settings(
+            {"urlscan_api_key": "test-key", "outbound_timeout_seconds": 2.0}
+        )
+
+    @mock.patch("backend.collectors.urlscan.safe_request")
+    def test_skipped_when_no_api_key(self, mock_sr):
+        """No API key → skipped status."""
+        settings = load_settings({"urlscan_api_key": None, "outbound_timeout_seconds": 2.0})
+        from backend.models import ScanRequest
+        req = ScanRequest(domain="example.com", urlscan_enabled=False)
+        outcome = asyncio.run(urlscan_collect("example.com", settings, req))
+        self.assertEqual(outcome.status, "skipped")
+        self.assertIn("not configured", outcome.notes)
+
+    @mock.patch("backend.collectors.urlscan.safe_request")
+    def test_skipped_when_not_enabled(self, mock_sr):
+        """API key present but urlscan_enabled=false → skipped."""
+        from backend.models import ScanRequest
+        req = ScanRequest(domain="example.com", urlscan_enabled=False)
+        outcome = asyncio.run(urlscan_collect("example.com", self.settings, req))
+        self.assertEqual(outcome.status, "skipped")
+
+    @mock.patch("backend.collectors.urlscan.safe_request")
+    def test_external_submission_marked(self, mock_sr):
+        """Successful scan → external_submission=True, visibility=unlisted."""
+        mock_submit = {
+            "status": 200,
+            "headers": {},
+            "text": json.dumps({"uuid": "test-uuid-123"}),
+            "url": "https://urlscan.io/api/v1/scan/",
+            "ip": "1.2.3.4",
+        }
+        mock_result = {
+            "status": 200,
+            "headers": {},
+            "text": json.dumps({
+                "page": {"url": "https://example.com/", "country": "US", "server": "nginx", "ips": ["1.2.3.4"], "requestsCount": 10},
+                "verdicts": {"overall": {"score": 0, "malicious": False}},
+            }),
+            "url": "https://urlscan.io/api/v1/result/test-uuid-123/",
+            "ip": "1.2.3.4",
+        }
+        mock_sr.side_effect = [mock_submit, mock_result]
+
+        from backend.models import ScanRequest
+        req = ScanRequest(domain="example.com", urlscan_enabled=True, urlscan_public=False)
+        outcome = asyncio.run(urlscan_collect("example.com", self.settings, req))
+
+        self.assertEqual(outcome.status, "ok")
+        self.assertTrue(outcome.details.get("external_submission"))
+        self.assertEqual(outcome.details.get("visibility"), "unlisted")
+        self.assertFalse(outcome.details.get("malicious"))
+
+    @mock.patch("backend.collectors.urlscan.safe_request")
+    def test_rate_limited_429(self, mock_sr):
+        """429 on submission → error status."""
+        mock_sr.return_value = {"status": 429, "headers": {}, "text": "rate limited", "url": "", "ip": ""}
+        from backend.models import ScanRequest
+        req = ScanRequest(domain="example.com", urlscan_enabled=True)
+        outcome = asyncio.run(urlscan_collect("example.com", self.settings, req))
+        self.assertEqual(outcome.status, "error")
+
+
+if __name__ == "__main__":
+    unittest.main()

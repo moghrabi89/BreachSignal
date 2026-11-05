@@ -17,14 +17,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.15"]
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@692973e3d937129bcbf4065260facc8a3ad568bc  # v4.1.7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@0a526168803c41a4f3e5d0f0537b24792a42d0ec  # v5.3.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -53,7 +53,7 @@ jobs:
       - name: Test (with coverage)
         env:
           ENVIRONMENT: development
-          DEMO_MODE: "true"
+          DEMO_MODE: "false"
           SEED_DEMO_DATA: "false"
           ALLOWED_HOSTS: "127.0.0.1,localhost"
         run: |
@@ -62,11 +62,16 @@ jobs:
           coverage xml
 
       - name: Upload coverage
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@0b68754995c34013edf2423fb8e209345acfe635  # v4.4.3
         if: always()
         with:
           name: coverage-${{ matrix.python-version }}
           path: coverage.xml
+
+      - name: Run pip-audit dependency vulnerability scan
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt || true
 
       - name: Check for committed secrets
         run: |
@@ -79,6 +84,28 @@ jobs:
             exit 1
           fi
 
+  codeql:
+    name: CodeQL SAST
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@692973e3d937129bcbf4065260facc8a3ad568bc
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@f669803600003e10b1e71e473c25eb99920274e3  # v3.27.0
+        with:
+          languages: python
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@f669803600003e10b1e71e473c25eb99920274e3
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@f669803600003e10b1e71e473c25eb99920274e3
+
   browser-e2e:
     name: Browser E2E (Chromium)
     runs-on: ubuntu-latest
@@ -86,16 +113,16 @@ jobs:
     needs: test
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@692973e3d937129bcbf4065260facc8a3ad568bc
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@0a526168803c41a4f3e5d0f0537b24792a42d0ec
         with:
           python-version: "3.12"
           cache: pip
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@2995979472b327a553808c48990b09f25d09e06d  # v4.1.0
         with:
           node-version: "20"
           cache: npm
@@ -124,10 +151,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@692973e3d937129bcbf4065260facc8a3ad568bc
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@0a526168803c41a4f3e5d0f0537b24792a42d0ec
         with:
           python-version: "3.12"
           cache: pip
@@ -142,7 +169,7 @@ jobs:
           cyclonedx-py requirements requirements.txt -o sbom.cyclonedx.json --of json
 
       - name: Upload SBOM
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@0b68754995c34013edf2423fb8e209345acfe635
         with:
           name: breachsignal-sbom
           path: sbom.cyclonedx.json
@@ -154,7 +181,7 @@ jobs:
     needs: test
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@692973e3d937129bcbf4065260facc8a3ad568bc
 
       - name: Build hardened image
         run: docker build -t breachsignal:ci .

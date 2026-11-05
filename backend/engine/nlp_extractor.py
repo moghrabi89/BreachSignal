@@ -170,9 +170,13 @@ class ThreatEntityExtractor:
         xmr_wallets = sorted(set(cls.XMR_REGEX.findall(text)))
 
         lower_text = text.lower()
-        actors: list[dict[str, str]] = [
-            info for key, info in cls.THREAT_ACTORS.items() if key in lower_text
-        ]
+        # Threat actor matching uses word boundaries to avoid substring
+        # false positives (e.g. "lock" matching "lockbit" or "bit" matching
+        # "blackcat"). Each actor key is matched as a whole word.
+        actors: list[dict[str, str]] = []
+        for key, info in cls.THREAT_ACTORS.items():
+            if re.search(r"\b" + re.escape(key) + r"\b", lower_text):
+                actors.append({**info, "match_type": "MENTION", "matched_key": key})
         slang = {
             slang.upper(): meaning
             for slang, meaning in cls.DARKNET_SLANG.items()

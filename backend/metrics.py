@@ -13,16 +13,38 @@ _DURATION_COUNT = 0
 _RATE_LIMITED = 0
 _SCANS: dict[str, int] = defaultdict(int)
 
-_ID_PATTERN = re.compile(
-    r"/(?:[0-9a-fA-F-]{8,}|[a-z0-9_-]*\.(?:com|example|test|sa|net|org))(?:/|$)"
-)
+# Route template patterns for cardinality bounding.
+# FastAPI route templates are applied when available; otherwise regex heuristics
+# collapse common dynamic identifier patterns.
+_ID_SEGMENT_PATTERNS = [
+    re.compile(r"/scans/scan-[0-9a-fA-F]+"),
+    re.compile(r"/assets/[^/]+"),
+    re.compile(r"/threats/[^/]+"),
+    re.compile(r"/stealers/[^/]+"),
+    re.compile(r"/iab/[^/]+"),
+    re.compile(r"/admin/keys/[^/]+"),
+    re.compile(r"/dlq/[^/]+"),
+    re.compile(r"/api/[0-9a-fA-F]{8,}"),
+]
 
 
 def normalize_path(path: str) -> str:
-    """Collapse high-cardinality identifiers to keep metric labels bounded."""
+    """Collapse high-cardinality identifiers to keep metric labels bounded.
+
+    Uses route-template-style collapsing for known dynamic segments, falling
+    back to a generic UUID/hex identifier pattern.
+    """
     if path.startswith("/static/"):
         return "/static/*"
-    return _ID_PATTERN.sub("/{id}/", path).rstrip("/") or "/"
+
+    collapsed = path
+    for pattern in _ID_SEGMENT_PATTERNS:
+        collapsed = pattern.sub(lambda m: m.group(0).rsplit("/", 1)[0] + "/{id}", collapsed)
+
+    # Generic fallback: collapse UUID/hex segments longer than 8 chars
+    collapsed = re.sub(r"/[0-9a-fA-F]{8,}", "/{id}", collapsed)
+
+    return collapsed.rstrip("/") or "/"
 
 
 def record_request(method: str, path: str, status: int, duration: float) -> None:

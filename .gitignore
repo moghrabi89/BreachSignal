@@ -35,3 +35,8 @@ e2e/playwright-report/
 e2e/.tmp/
 test-results/
 playwright-report/
+
+# Release artifacts
+dist/
+build/
+*.egg-info/
