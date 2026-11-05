@@ -56,6 +56,25 @@ async function waitForExit(server, timeoutMs) {
   });
 }
 
+async function runFixture(dbPath, auditPath) {
+  await new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(
+      "python",
+      ["e2e/seed_adaptive_fixture.py", dbPath, auditPath],
+      { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] }
+    );
+    let stderr = "";
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", rejectPromise);
+    child.on("exit", (code) => {
+      if (code === 0) resolvePromise();
+      else rejectPromise(new Error("adaptive fixture failed: " + stderr));
+    });
+  });
+}
+
 async function stopServer(server) {
   if (!server || server.exitCode !== null) return;
   if (process.platform === "win32") {
@@ -81,6 +100,8 @@ async function stopServer(server) {
 
 test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   const temp = await mkdtemp(join(tmpdir(), "breachsignal-e2e-"));
+  const dbPath = join(temp, "e2e.db");
+  const auditPath = join(temp, "audit.jsonl");
   const server = spawn("python", ["run_server.py"], {
     cwd: ROOT,
     env: {
@@ -92,8 +113,8 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
       SEED_DEMO_DATA: "false",
       REQUIRE_API_KEY: "true",
       BREACHSIGNAL_API_KEY: API_KEY,
-      BREACHSIGNAL_DB_PATH: join(temp, "e2e.db"),
-      AUDIT_LOG_PATH: join(temp, "audit.jsonl"),
+      BREACHSIGNAL_DB_PATH: dbPath,
+      AUDIT_LOG_PATH: auditPath,
       ALLOWED_HOSTS: "127.0.0.1,localhost",
       ALLOWED_ORIGINS: BASE_URL,
       RATE_LIMIT_PER_MINUTE: "1000",
@@ -113,11 +134,13 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   browser = await chromium.launch();
   const context = await browser.newContext();
   const page = await context.newPage();
-  const consoleErrors = [];
+  const consoleIssues = [];
   page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text());
+    if (message.type() === "error" || message.type() === "warning") {
+      consoleIssues.push(message.type() + ": " + message.text());
+    }
   });
-  page.on("pageerror", (error) => consoleErrors.push(String(error)));
+  page.on("pageerror", (error) => consoleIssues.push("pageerror: " + String(error)));
 
   await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("#auth-modal:not([hidden])");
@@ -143,6 +166,82 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     { timeout: 15_000 }
   );
 
+  await page.click('[data-target="tab-adaptive"]');
+  await page.waitForSelector(".adaptive-state.empty", { timeout: 10_000 });
+  assert.match(
+    await page.textContent("#adaptive-intelligence-content"),
+    /لا توجد دورة تكيفية/
+  );
+
+  let delayed = false;
+  const runsPattern = "**/api/adaptive/runs?limit=50&offset=0";
+  await page.route(runsPattern, async (route) => {
+    if (!delayed) {
+      delayed = true;
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 350));
+    }
+    await route.continue();
+  });
+  await page.click("#btn-refresh-adaptive");
+  await page.waitForSelector(".adaptive-state.loading");
+  await page.unroute(runsPattern);
+
+  await page.route(runsPattern, async (route) => {
+    await route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "fixture API error" }),
+    });
+  });
+  await page.click("#btn-refresh-adaptive");
+  await page.waitForSelector(".adaptive-state.error");
+  assert.match(
+    await page.textContent("#adaptive-intelligence-content"),
+    /fixture API error/
+  );
+  await page.unroute(runsPattern);
+
+  await runFixture(dbPath, auditPath);
+  await page.click("#btn-refresh-adaptive");
+  await page.waitForSelector(".adaptive-summary-grid", { timeout: 10_000 });
+  assert.match(
+    await page.textContent("#adaptive-hypotheses-section"),
+    /نطاق فرعي جديد يحتاج مراجعة السطح/
+  );
+  assert.match(
+    await page.textContent("#adaptive-decisions-section"),
+    /محجوب بالسياسة/
+  );
+  assert.match(
+    await page.textContent("#adaptive-stop-section"),
+    /تكررت إجراءات دون إنتاج دليل جديد/
+  );
+  assert.ok(
+    (await page.locator("#adaptive-evidence-section .badge-live").count()) > 0
+  );
+  assert.ok(
+    (await page.locator("#adaptive-evidence-section .badge-demo").count()) > 0
+  );
+  assert.equal(
+    await page.locator("#adaptive-intelligence-content img").count(),
+    0
+  );
+  assert.match(
+    await page.textContent("#adaptive-hypotheses-section"),
+    /<img src=x onerror=console\.error/
+  );
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const adaptiveSize = await page.locator("#tab-adaptive").evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }));
+  assert.ok(
+    adaptiveSize.scrollWidth <= adaptiveSize.clientWidth + 1,
+    "adaptive workspace must not overflow its mobile viewport"
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   await page.click('[data-target="tab-assets"]');
   await page.fill("#new-asset-domain", "example.com");
   await page.fill("#new-asset-name", "E2E Example Org");
@@ -160,5 +259,5 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   assert.equal(assets[0].domain, "example.com");
   assert.equal(assets[0].organization_name, "E2E Example Org");
 
-  assert.deepEqual(consoleErrors, []);
+  assert.deepEqual(consoleIssues, []);
 });

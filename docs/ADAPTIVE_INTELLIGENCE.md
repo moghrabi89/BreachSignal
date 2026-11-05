@@ -199,3 +199,36 @@ no in-memory state is required.
 
 The existing scan response adds a compact `adaptive_run` summary. Dedicated
 adaptive read/control APIs remain Phase 6 work.
+
+
+## Phase 7 — Adaptive Intelligence UX contract
+
+The browser exposes one coherent **Adaptive Intelligence** workspace backed only
+by the authenticated Phase 6 read APIs. It does not start collectors or mutate
+planner state.
+
+The workspace answers five operational questions in order:
+
+1. **What changed?** — material delta versus the prior committed run.
+2. **What evidence supports it?** — normalized observations with explicit
+   `LIVE` / `SIMULATED` provenance; raw collector payloads remain hidden.
+3. **What does BreachSignal suspect?** — evidence-backed hypotheses shown as
+   hypotheses, never as confirmed findings.
+4. **Why did it choose this action?** — selected, deferred, skipped, and
+   policy-blocked planner decisions with concise rationale and policy profile.
+5. **Why did it stop?** — human-readable saturation/stop reason plus bounded
+   iteration and collector-execution counts.
+
+The page also explains the distinction between **evidence**, **hypothesis**,
+**planner decision**, and **confirmed finding**. Rendering uses DOM node
+construction and `textContent` for API-derived values rather than injecting
+untrusted HTML.
+
+States implemented: loading, empty, error, and populated. The layout uses the
+existing design system, table-local horizontal scrolling, and responsive
+summary/concept grids for mobile viewports. The repository has no PWA manifest
+or service worker, so there is no separate PWA shell to validate in Phase 7.
+
+Browser acceptance covers desktop, a 390×844 mobile viewport, empty/error/loading
+states, supported hypotheses, saturation, a policy-blocked action, explicit
+LIVE/SIMULATED badges, XSS escaping, and a zero console warning/error gate.
