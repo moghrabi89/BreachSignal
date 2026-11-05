@@ -10,10 +10,10 @@
 
 - Base main SHA: `046c146d62aa5c99d7018d5ada35731e74fa374c`
 - Feature branch SHA at Phase 0 acceptance: `da5c49eb6655867b7bfd69abf46a5e19f87eba66`
-- Current phase: `Phase 3 — NOT_STARTED`
-- Last completed phase: `Phase 2`
-- CI: `PASS — GitHub Actions run 42048707793 (7/7 jobs)`
-- Coverage: `81% — 90 tests`
+- Current phase: `Phase 4 — NOT_STARTED`
+- Last completed phase: `Phase 3`
+- CI: `PASS — GitHub Actions run 42051971081 (7/7 jobs)`
+- Coverage: `83% — 100 tests`
 - Warnings: `0 validation/product warnings`
 
 ### Phase 0 Baseline Snapshot
@@ -41,7 +41,7 @@
 | 0 | Baseline, Governance & Execution Freeze | PASS | `da5c49e` | PASS — governance/readback | PASS — 42037994676 | 0 | First commit contains only canonical plan/checklist; no product behavior changed |
 | 1 | Adaptive Contracts & SQLite Schema | PASS | `5ab861b`, `07b7e94`, `12e1834` | PASS — schema/readback tests | PASS — 42045820546 | 0 actionable | Schema v8, typed contracts, deterministic IDs; collector behavior unchanged |
 | 2 | Observation Normalizer & Evidence Graph | PASS | `8692852`, `84872b6`, `da4ca0f` | PASS — deterministic normalization/readback | PASS — 42048707793 | 0 actionable | Existing collectors normalized; no planner/API/UI activation |
-| 3 | Hypothesis Engine | NOT_STARTED | — | — | — | — | — |
+| 3 | Hypothesis Engine | PASS | `6bd01f7`, `f98abb4`, `df0710e` | PASS — lifecycle/rules/restart | PASS — 42051971081 | 0 actionable | Deterministic evidence-backed state machine; compact read-only UI; no planner/LLM |
 | 4 | Deterministic Adaptive Planner | NOT_STARTED | — | — | — | — | — |
 | 5 | Adaptive Run Loop, Delta & Saturation | NOT_STARTED | — | — | — | — | — |
 | 6 | Backend API & Operational Controls | NOT_STARTED | — | — | — | — | — |
@@ -150,6 +150,33 @@
 - Known limitations: Phase 2 stores/querys evidence internally only; hypothesis lifecycle and planner decisions are not active
 - Next phase: `Phase 3 — Hypothesis Engine`
 
+
+### Phase 3 — Hypothesis Engine
+
+- Status: `PASS`
+- Commit SHA(s): `6bd01f79bbde4f05a194b946b949a1f2295884e6`, `f98abb43bd878cc87d3683e0ab551a487161561b`, `df0710efdaf409b3de6c38da8761fef19f7cac19`
+- Core: deterministic `HypothesisEngine` with `OPEN`, `SUPPORTED`, `WEAKENED`, `CONTRADICTED`, `CONFIRMED`, `REJECTED`, and `SATURATED`
+- Operations: `create_hypothesis`, `support_hypothesis`, `weaken_hypothesis`, `contradict_hypothesis`, `confirm_hypothesis`, `reject_hypothesis`, `saturate_hypothesis`
+- Evidence integrity: every state-changing relation references persisted evidence; duplicate relations are idempotent and contradictions remain retained
+- Confidence: deterministic evidence-weighted recalculation with persisted explanation in rationale
+- Confirmation safety: no automatic confirmation; prior support plus distinct `LIVE` or `MANUAL` evidence is required; `SIMULATED/NONE` cannot confirm
+- Closed states: `REJECTED` and `SATURATED` remain closed unless explicit new material evidence reopens the hypothesis
+- Initial rules: new CT subdomain, technology exposure, DNS hygiene gap, external urlscan signal, and material surface change
+- Persistence: hypothesis state and evidence counts reconstruct successfully after database restart
+- Frontend: compact read-only Hypotheses table rendered inside the existing scan result; no new graph UI
+- Public API family: `NONE`; only an additive `adaptive_hypotheses` summary is returned by the existing scan response, with dedicated adaptive APIs deferred to Phase 6
+- Planner / LLM: `NONE`
+- CI: `PASS — run 42051971081 — 7/7 jobs`
+- Tests: `100 PASS` on Python 3.11/3.12/3.13
+- Coverage: `83%` (gate remains >= 80%)
+- Security checks: `PASS — pip-audit + Bandit + secret check`
+- Docker: `PASS — Container build`
+- Browser E2E: `PASS — Chromium`
+- Warnings: `0 actionable validation/product warnings`
+- Acceptance gate: `PASS`
+- Known limitations: hypotheses do not select or execute actions in Phase 3; deterministic planner work begins only in Phase 4
+- Next phase: `Phase 4 — Deterministic Adaptive Planner`
+
 ---
 
 ## Final Merge Gate
@@ -157,7 +184,7 @@
 - [x] Phase 0 PASS
 - [x] Phase 1 PASS
 - [x] Phase 2 PASS
-- [ ] Phase 3 PASS
+- [x] Phase 3 PASS
 - [ ] Phase 4 PASS
 - [ ] Phase 5 PASS
 - [ ] Phase 6 PASS
