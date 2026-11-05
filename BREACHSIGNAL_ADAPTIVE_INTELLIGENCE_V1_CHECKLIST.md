@@ -10,10 +10,10 @@
 
 - Base main SHA: `046c146d62aa5c99d7018d5ada35731e74fa374c`
 - Feature branch SHA at Phase 0 acceptance: `da5c49eb6655867b7bfd69abf46a5e19f87eba66`
-- Current phase: `Phase 6 — NOT_STARTED`
-- Last completed phase: `Phase 5`
-- CI: `PASS — GitHub Actions run 42064307553 (7/7 jobs)`
-- Coverage: `83% — 110 tests`
+- Current phase: `Phase 7 — NOT_STARTED`
+- Last completed phase: `Phase 6`
+- CI: `PASS — GitHub Actions run 42066943471 (7/7 jobs)`
+- Coverage: `84% — 115 tests`
 - Warnings: `0 validation/product warnings`
 
 ### Phase 0 Baseline Snapshot
@@ -44,7 +44,7 @@
 | 3 | Hypothesis Engine | PASS | `6bd01f7`, `f98abb4`, `df0710e` | PASS — lifecycle/rules/restart | PASS — 42051971081 | 0 actionable | Deterministic evidence-backed state machine; compact read-only UI; no planner/LLM |
 | 4 | Deterministic Adaptive Planner | PASS | `b860fd9`, `1587df1`, `41dd9aa` | PASS — scenarios A–D/readback | PASS — 42055201581 | 0 actionable | Deterministic RuleRegistry + scoring + LOCAL_SAFE policy; decisions persist; no collector execution |
 | 5 | Adaptive Run Loop, Delta & Saturation | PASS | `f31be9c`, `d90250e`, `f8a0425`, `a13cb64`, `bb5a309`, `ccf5114`, `4866700` | PASS — adaptive loop/scenarios/readback | PASS — 42064307553 | 0 actionable | Bounded LOCAL_SAFE execution loop; persisted execution traces; material delta + duplicate/no-yield saturation |
-| 6 | Backend API & Operational Controls | NOT_STARTED | — | — | — | — | — |
+| 6 | Backend API & Operational Controls | PASS | `cd3548d`, `af68b26`, `f306b1b`, `faaaa18`, `b395215` | PASS — auth/validation/pagination/restart/audit | PASS — 42066943471 | 0 actionable | Six authenticated read APIs; secret-safe serializers; seven adaptive audit events; no duplicate start surface |
 | 7 | Frontend Adaptive Intelligence UX | NOT_STARTED | — | — | — | — | — |
 | 8 | Hardening, Non-Regression & Release Gate | NOT_STARTED | — | — | — | — | — |
 
@@ -235,6 +235,33 @@
 - Known limitations: Phase 5 intentionally keeps dedicated adaptive APIs deferred to Phase 6 and broader adaptive UX deferred to Phase 7
 - Next phase: `Phase 6 — Backend API & Operational Controls`
 
+
+### Phase 6 — Backend API & Operational Controls
+
+- Status: `PASS`
+- Commit SHA(s): `cd3548dcadee9b15da7b747dbe2aaa1e72cfd517`, `af68b26af6ea14090ee4ffafc0f4deb904334244`, `f306b1b426ce46685e90d2cd3e6987238e362e7b`, `faaaa1895e553708a4122dc1133440f995257ccb`, `b3952153c66d5278bbc7d44f0ebcf35ff8fb1e3d`
+- Read APIs: `GET /api/adaptive/runs`, `/runs/{run_id}`, `/runs/{run_id}/observations`, `/runs/{run_id}/hypotheses`, `/runs/{run_id}/decisions`, and `/entities/{entity_id}`
+- Authorization: existing protected `/api` router reused; viewer can read; auth/rate-limit/request-ID/security-header behavior inherited; no second adaptive start endpoint added
+- Execution entry point: existing protected `POST /api/scan` remains canonical, preserving target authorization and bounded Phase 5 execution
+- Validation: pagination bounded to 1..200, non-negative offsets, canonical run-status filter, normalized target filter, validated path IDs, deterministic 404/422 behavior
+- Secret boundary: `COLLECTOR_RAW` payloads are never returned; password/token/secret/API-key/auth/cookie/credential/raw-payload fields recursively redact before response validation
+- Persistence: run, observation, hypothesis, decision, entity and relationship read models reconstruct from committed SQLite state after database restart
+- Audit events: `ADAPTIVE_RUN_STARTED`, `PLANNER_DECISION`, `POLICY_BLOCK`, `HYPOTHESIS_STATE_CHANGED`, `ADAPTIVE_RUN_SATURATED`, `ADAPTIVE_RUN_COMPLETED`, `ADAPTIVE_RUN_FAILED`
+- Audit provenance: authenticated scan actor propagates into hypothesis/planner/run audit entries; events contain bounded IDs/state metadata only and preserve the existing tamper-evident chain
+- Pydantic: strict Phase 6 response models reject accidental extra response fields
+- Public API regression: existing routes and role boundaries remain unchanged; Browser E2E PASS
+- CI: `PASS — run 42066943471 — 7/7 jobs`
+- Tests: `115 PASS` on Python 3.11/3.12/3.13
+- Coverage: `84%` (gate remains >= 80%)
+- Ruff / MyPy: `PASS`
+- Security checks: `PASS — pip-audit + Bandit + secret check`
+- Docker: `PASS — Container build`
+- Browser E2E: `PASS — Chromium`
+- Warnings: `0 actionable validation/product warnings`
+- Acceptance gate: `PASS`
+- Known limitations: Phase 6 is intentionally read-only for dedicated adaptive APIs; richer adaptive frontend UX remains Phase 7
+- Next phase: `Phase 7 — Frontend Adaptive Intelligence UX`
+
 ---
 
 ## Final Merge Gate
@@ -245,7 +272,7 @@
 - [x] Phase 3 PASS
 - [x] Phase 4 PASS
 - [x] Phase 5 PASS
-- [ ] Phase 6 PASS
+- [x] Phase 6 PASS
 - [ ] Phase 7 PASS
 - [ ] Phase 8 PASS
 - [ ] Final branch CI green
