@@ -1815,6 +1815,11 @@ class Database:
                     id, run_id, decision_id, event_type, sequence_no,
                     input_state_json, output_state_json, rationale, created_at
                 ) VALUES (?, ?, ?, 'COLLECTOR_EXECUTION', ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    input_state_json = excluded.input_state_json,
+                    output_state_json = excluded.output_state_json,
+                    rationale = excluded.rationale,
+                    created_at = excluded.created_at
                 """,
                 (
                     trace_id,

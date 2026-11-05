@@ -124,7 +124,7 @@ class AdaptiveRunLoopTests(unittest.TestCase):
         del settings, timeout_seconds
         self.calls.append((collector_name, domain))
         if collector_name == SURFACE_COLLECTOR:
-            return self._surface(domain)
+            return self._surface(domain, technology="")
         if collector_name == DNS_COLLECTOR:
             return self._dns(domain)
         raise AssertionError(f"unexpected adaptive collector: {collector_name}")
