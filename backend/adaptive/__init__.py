@@ -24,7 +24,6 @@ from backend.adaptive.hypotheses import (
     HypothesisTransitionError,
 )
 from backend.adaptive.normalizer import EvidenceBundle, ObservationNormalizer
-from backend.adaptive.run_service import AdaptiveRunLimits, AdaptiveRunService
 from backend.adaptive.planner import (
     DeterministicPlanner,
     PlannerScoring,

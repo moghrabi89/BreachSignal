@@ -32,7 +32,7 @@ class AdaptiveRunLimits:
     action_timeout_seconds: float = 10.0
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> "AdaptiveRunLimits":
+    def from_settings(cls, settings: Settings) -> AdaptiveRunLimits:
         return cls(
             max_planner_iterations=int(
                 getattr(settings, "adaptive_max_planner_iterations", 3)
