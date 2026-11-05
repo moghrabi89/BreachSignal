@@ -10,10 +10,10 @@
 
 - Base main SHA: `046c146d62aa5c99d7018d5ada35731e74fa374c`
 - Feature branch SHA at Phase 0 acceptance: `da5c49eb6655867b7bfd69abf46a5e19f87eba66`
-- Current phase: `Phase 5 — NOT_STARTED`
-- Last completed phase: `Phase 4`
-- CI: `PASS — GitHub Actions run 42055201581 (7/7 jobs)`
-- Coverage: `83% — 106 tests`
+- Current phase: `Phase 6 — NOT_STARTED`
+- Last completed phase: `Phase 5`
+- CI: `PASS — GitHub Actions run 42064307553 (7/7 jobs)`
+- Coverage: `83% — 110 tests`
 - Warnings: `0 validation/product warnings`
 
 ### Phase 0 Baseline Snapshot
@@ -43,7 +43,7 @@
 | 2 | Observation Normalizer & Evidence Graph | PASS | `8692852`, `84872b6`, `da4ca0f` | PASS — deterministic normalization/readback | PASS — 42048707793 | 0 actionable | Existing collectors normalized; no planner/API/UI activation |
 | 3 | Hypothesis Engine | PASS | `6bd01f7`, `f98abb4`, `df0710e` | PASS — lifecycle/rules/restart | PASS — 42051971081 | 0 actionable | Deterministic evidence-backed state machine; compact read-only UI; no planner/LLM |
 | 4 | Deterministic Adaptive Planner | PASS | `b860fd9`, `1587df1`, `41dd9aa` | PASS — scenarios A–D/readback | PASS — 42055201581 | 0 actionable | Deterministic RuleRegistry + scoring + LOCAL_SAFE policy; decisions persist; no collector execution |
-| 5 | Adaptive Run Loop, Delta & Saturation | NOT_STARTED | — | — | — | — | — |
+| 5 | Adaptive Run Loop, Delta & Saturation | PASS | `f31be9c`, `d90250e`, `f8a0425`, `a13cb64`, `bb5a309`, `ccf5114`, `4866700` | PASS — adaptive loop/scenarios/readback | PASS — 42064307553 | 0 actionable | Bounded LOCAL_SAFE execution loop; persisted execution traces; material delta + duplicate/no-yield saturation |
 | 6 | Backend API & Operational Controls | NOT_STARTED | — | — | — | — | — |
 | 7 | Frontend Adaptive Intelligence UX | NOT_STARTED | — | — | — | — | — |
 | 8 | Hardening, Non-Regression & Release Gate | NOT_STARTED | — | — | — | — | — |
@@ -208,6 +208,33 @@
 - Known limitations: Phase 4 chooses and persists next actions but intentionally does not execute them; adaptive execution/delta/saturation begins in Phase 5
 - Next phase: `Phase 5 — Adaptive Run Loop, Delta & Saturation`
 
+
+### Phase 5 — Adaptive Run Loop, Delta & Saturation
+
+- Status: `PASS`
+- Commit SHA(s): `f31be9c731b7262ae58c20f12ea7bc224353bd77`, `d90250e4279b451f7410fbf5915ad2c92a83b388`, `f8a04254a2b2e0e7af1bac308d490b7f697613df`, `a13cb64c26b7f116833d724ef28d201929396058`, `bb5a309c855d161b0ccb1d7eddc21647e616b45b`, `ccf51142d0c889f6a06e30a00f24e9a280bb883e`, `486670014a07ce9522a6b67303e42968d5632e7c`
+- Core: bounded `AdaptiveRunService` connects persisted evidence, hypotheses, deterministic planner decisions, LOCAL_SAFE execution, recalculation, saturation, commit, and readback
+- Execution boundary: only existing Surface OSINT, DNS Hygiene, Certificate Transparency, and GitHub live collectors are adaptive-executable; urlscan external resubmission remains policy-blocked; no new collector or LLM introduced
+- Safety bounds: max planner iterations, max collector executions, max retries, total run timeout, per-action timeout, duplicate suppression, cancellation checks, and root/subdomain scope enforcement
+- Traceability: every executed/suppressed action records persisted candidate lifecycle plus execution trace with collector status, material-yield result, and result reference
+- Delta integrity: action-only evidence is marked explicitly and excluded from false cross-run removal signals while remaining available to current-run evidence/yield evaluation
+- Run 1 proof: new CT subdomain activates relevant Surface + DNS actions; repeated equivalent actions are suppressed and the branch saturates
+- Run 2 proof: unchanged persisted state executes less work (zero adaptive collector executions) and closes with `NO_MATERIAL_DELTA`
+- Run 3 proof: new technology evidence activates the relevant Surface branch without reopening unrelated branches
+- Cancellation: cancellation before execution closes the adaptive run without invoking a collector
+- Frontend: compact Adaptive Run summary exposes status, iterations, executions, material delta, open hypotheses, and stop/saturation reason in the existing scan result
+- Public adaptive API family: `NONE` — dedicated operational/read APIs remain Phase 6
+- CI: `PASS — run 42064307553 — 7/7 jobs`
+- Tests: `110 PASS` on Python 3.11/3.12/3.13
+- Coverage: `83%` (gate remains >= 80%)
+- Security checks: `PASS — pip-audit + Bandit + secret check`
+- Docker: `PASS — Container build`
+- Browser E2E: `PASS — Chromium`
+- Warnings: `0 actionable validation/product warnings`
+- Acceptance gate: `PASS`
+- Known limitations: Phase 5 intentionally keeps dedicated adaptive APIs deferred to Phase 6 and broader adaptive UX deferred to Phase 7
+- Next phase: `Phase 6 — Backend API & Operational Controls`
+
 ---
 
 ## Final Merge Gate
@@ -217,14 +244,14 @@
 - [x] Phase 2 PASS
 - [x] Phase 3 PASS
 - [x] Phase 4 PASS
-- [ ] Phase 5 PASS
+- [x] Phase 5 PASS
 - [ ] Phase 6 PASS
 - [ ] Phase 7 PASS
 - [ ] Phase 8 PASS
 - [ ] Final branch CI green
 - [ ] Final warnings = 0
 - [ ] Final coverage gate maintained
-- [ ] Adaptive proof scenario PASS
+- [x] Adaptive proof scenario PASS
 - [ ] Documentation readback PASS
 - [ ] Merge to `main`
 - [ ] Post-merge readback
