@@ -1162,10 +1162,10 @@ class Database:
         clause = " AND ".join(where)
         with self._read() as conn:
             total = conn.execute(
-                f"SELECT COUNT(*) AS c FROM threats WHERE {clause}", params
+                f"SELECT COUNT(*) AS c FROM threats WHERE {clause}", params  # nosec B608 -- clause uses static predicates; values are parameterized
             ).fetchone()["c"]
             rows = conn.execute(
-                f"SELECT * FROM threats WHERE {clause} ORDER BY timestamp DESC, id LIMIT ? OFFSET ?",
+                f"SELECT * FROM threats WHERE {clause} ORDER BY timestamp DESC, id LIMIT ? OFFSET ?",  # nosec B608 -- static predicates only
                 [*params, limit, offset],
             ).fetchall()
         return [self._threat_row(row) for row in rows], int(total)
@@ -1313,10 +1313,10 @@ class Database:
         clause = " AND ".join(where)
         with self._read() as conn:
             total = conn.execute(
-                f"SELECT COUNT(*) AS c FROM stealers WHERE {clause}", params
+                f"SELECT COUNT(*) AS c FROM stealers WHERE {clause}", params  # nosec B608 -- clause uses static predicates; values are parameterized
             ).fetchone()["c"]
             rows = conn.execute(
-                f"SELECT * FROM stealers WHERE {clause} ORDER BY timestamp DESC LIMIT ? OFFSET ?",
+                f"SELECT * FROM stealers WHERE {clause} ORDER BY timestamp DESC LIMIT ? OFFSET ?",  # nosec B608 -- static predicates only
                 [*params, limit, offset],
             ).fetchall()
         return [self._stealer_row(row) for row in rows], int(total)
@@ -1422,10 +1422,10 @@ class Database:
         clause = " AND ".join(where)
         with self._read() as conn:
             total = conn.execute(
-                f"SELECT COUNT(*) AS c FROM iab_listings WHERE {clause}", params
+                f"SELECT COUNT(*) AS c FROM iab_listings WHERE {clause}", params  # nosec B608 -- clause uses static predicates; values are parameterized
             ).fetchone()["c"]
             rows = conn.execute(
-                f"SELECT * FROM iab_listings WHERE {clause} ORDER BY discovered_at DESC LIMIT ? OFFSET ?",
+                f"SELECT * FROM iab_listings WHERE {clause} ORDER BY discovered_at DESC LIMIT ? OFFSET ?",  # nosec B608 -- static predicates only
                 [*params, limit, offset],
             ).fetchall()
         return [self._iab_row(row) for row in rows], int(total)
@@ -1785,7 +1785,7 @@ class Database:
         params.append(job_id)
         with self._write() as conn:
             cursor = conn.execute(
-                f"UPDATE scan_jobs SET {', '.join(updates)} WHERE id = ?",
+                f"UPDATE scan_jobs SET {', '.join(updates)} WHERE id = ?",  # nosec B608 -- update columns are selected from fixed code paths
                 tuple(params),
             )
         return cursor.rowcount > 0
