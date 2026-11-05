@@ -14,7 +14,12 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from backend.adaptive import EvidenceGraphService, ObservationNormalizer, stable_adaptive_id
+from backend.adaptive import (
+    EvidenceGraphService,
+    HypothesisEngine,
+    ObservationNormalizer,
+    stable_adaptive_id,
+)
 from backend.collectors.registry import run_collectors
 from backend.collectors.surface_osint import NAME as SURFACE_OSINT_NAME
 from backend.config import Settings
@@ -227,6 +232,7 @@ async def run_scan(
     }
     db.persist_scan_atomic(asset, findings, stealers, iab)
 
+    adaptive_hypotheses: list[dict[str, Any]] = []
     try:
         graph = EvidenceGraphService(db)
         previous_run = graph.latest_run_for_target(domain)
@@ -239,6 +245,11 @@ async def run_scan(
         )
         adaptive_readback = graph.commit(bundle)
         material_delta = graph.material_delta_since_prior_run(domain, adaptive_run_id)
+        adaptive_hypotheses = HypothesisEngine(db).generate_for_run(
+            run_id=adaptive_run_id,
+            target=domain,
+            material_delta=material_delta,
+        )
         logger.info(
             "adaptive_evidence_committed",
             extra={
@@ -247,6 +258,7 @@ async def run_scan(
                 "entities": adaptive_readback["counts"]["entities"],
                 "relationships": adaptive_readback["counts"]["relationships"],
                 "observations": adaptive_readback["counts"]["observations"],
+                "hypotheses": len(adaptive_hypotheses),
                 "material_delta": sum(
                     len(material_delta.get(key, []))
                     for key in (
@@ -323,6 +335,7 @@ async def run_scan(
         "threats": findings,
         "stealer_credentials": stealers,
         "initial_access": iab,
+        "adaptive_hypotheses": adaptive_hypotheses,
         "errors": errors,
     }
     logger.info(

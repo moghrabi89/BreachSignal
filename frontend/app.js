@@ -572,6 +572,22 @@
         </tr>`)
       .join("");
 
+    const hypotheses = Array.isArray(result.adaptive_hypotheses)
+      ? result.adaptive_hypotheses
+      : [];
+    const hypothesisRows = hypotheses
+      .map((hypothesis) => `
+        <tr>
+          <td><span class="badge hypothesis-state">${esc(hypothesis.state || "OPEN")}</span></td>
+          <td>${esc(hypothesis.type || "—")}</td>
+          <td>${esc(hypothesis.target || result.target_domain)}<br><small>${esc(hypothesis.entity || "—")}</small></td>
+          <td>${Math.round(asNumber(hypothesis.confidence) * 100)}%</td>
+          <td>${fmtNumber(hypothesis.supporting_evidence_count)}</td>
+          <td>${fmtNumber(hypothesis.contradicting_evidence_count)}</td>
+          <td>${esc(hypothesis.last_update || "—")}</td>
+        </tr>`)
+      .join("");
+
     const surfaceRows = [
       ["DNS", dns.status || "—"],
       ["IP", dns.ip || "—"],
@@ -610,6 +626,28 @@
             <thead><tr><th>الطبقة</th><th>المجمع</th><th>الحالة</th><th>الأصل</th><th>النتائج</th><th>ملاحظات</th></tr></thead>
             <tbody>${layerRows}</tbody>
           </table>
+        </div>
+        <div class="adaptive-hypotheses-panel">
+          <div class="panel-header">
+            <div>
+              <span class="panel-tag">ADAPTIVE_HYPOTHESES</span>
+              <h4>فرضيات مبنية على الأدلة</h4>
+            </div>
+            <span class="badge">${fmtNumber(hypotheses.length)}</span>
+          </div>
+          ${hypotheses.length
+            ? `<div class="table-responsive">
+                <table class="cyber-table hypothesis-table">
+                  <thead>
+                    <tr>
+                      <th>الحالة</th><th>النوع</th><th>الهدف / الكيان</th>
+                      <th>الثقة</th><th>دعم</th><th>تعارض</th><th>آخر تحديث</th>
+                    </tr>
+                  </thead>
+                  <tbody>${hypothesisRows}</tbody>
+                </table>
+              </div>`
+            : `<p class="scan-footnote">لم تُنشأ فرضيات من الأدلة الحالية. هذا لا يعني عدم وجود مخاطر؛ بل يعني أن قواعد Phase 3 لم تجد إشارة مبررة.</p>`}
         </div>
         ${errors.length ? `<div class="data-quality-note warning">أخطاء: ${esc(errors.join(", "))}</div>` : ""}
         <p class="scan-footnote">الدرجات محسوبة بواسطة محرك المخاطر من الحقول الفعلية. لا تُعد النتائج المحاكاة دليلاً على اختراق.</p>

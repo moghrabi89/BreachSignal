@@ -1746,3 +1746,19 @@ body {
     transition-duration: 0.001ms !important;
   }
 }
+
+
+/* Adaptive Intelligence Phase 3: compact read-only hypotheses panel */
+.adaptive-hypotheses-panel {
+  margin-top: 1rem;
+}
+.adaptive-hypotheses-panel .panel-header {
+  margin-bottom: 0.75rem;
+}
+.hypothesis-table small {
+  opacity: 0.78;
+  overflow-wrap: anywhere;
+}
+.hypothesis-state {
+  white-space: nowrap;
+}

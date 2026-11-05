@@ -1,8 +1,8 @@
 # Adaptive Intelligence — Evidence Foundation
 
-This document describes the Phase 2 evidence layer. It is deliberately
-deterministic and read-only from the planning perspective: no hypothesis engine
-or planner action is active in this phase.
+This document describes the deterministic evidence and hypothesis foundation.
+Phase 2 established normalized evidence; Phase 3 adds a database-backed
+hypothesis lifecycle. No planner action or LLM is active in these phases.
 
 ## Observation lifecycle
 
@@ -88,8 +88,33 @@ semantics, and normalized observation values. Volatile `COLLECTOR_RAW`
 duration/timing payloads are excluded so runtime jitter does not create false
 change.
 
+## Hypothesis lifecycle
+
+Phase 3 limits automatic hypothesis creation to evidence that current
+collectors can actually produce:
+
+- `NEW_SUBDOMAIN_REQUIRES_SURFACE_REVIEW`;
+- `TECHNOLOGY_EXPOSURE_REQUIRES_CONTEXT`;
+- `DNS_HYGIENE_GAP`;
+- `EXTERNAL_SCAN_SIGNAL_REQUIRES_CORRELATION`;
+- `SURFACE_CHANGE_REQUIRES_RETEST`.
+
+Rules create hypotheses as `OPEN` and attach explicit evidence to move them to
+`SUPPORTED`. They never auto-confirm. `WEAKENED`, `CONTRADICTED`,
+`CONFIRMED`, `REJECTED`, and `SATURATED` are validated database-backed
+states. Rejected and saturated hypotheses remain closed unless a caller
+explicitly identifies new material evidence.
+
+Contradicting evidence is additive: later support cannot delete it. Confidence
+is recalculated from all evidence relations and the rationale stores the
+calculation terms so the score is explainable.
+
+The scan response exposes only the compact read-only hypothesis summaries needed
+by the existing scan-result UI. Dedicated Adaptive read APIs remain deferred to
+Phase 6.
+
 ## Phase boundary
 
-Phase 2 does not expose a new public adaptive API and does not add a graph
-visualization. The query service is internal until the later API/UX phases.
-No collector, hypothesis, policy, or planner behavior is activated here.
+No new collector is introduced. No hypothesis triggers execution, no planner
+decision is made, no adaptive public API family is added, and no LLM is used.
+The compact hypothesis table is read-only.

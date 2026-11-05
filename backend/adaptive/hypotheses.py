@@ -343,6 +343,16 @@ class HypothesisEngine:
 
         current = self._require_hypothesis(hypothesis_id)
         current_status = str(current["status"])
+        self._require_evidence(hypothesis_id, evidence_link_id)
+
+        existing_relations = self.db.hypothesis_evidence_rows(hypothesis_id)
+        if any(
+            str(row["evidence_link_id"]) == evidence_link_id
+            and str(row["relationship_type"]) == relation.value
+            for row in existing_relations
+        ):
+            return self._summary(hypothesis_id)
+
         if current_status in self.CLOSED_STATES:
             if not material_new_evidence:
                 raise HypothesisTransitionError(
@@ -358,8 +368,6 @@ class HypothesisEngine:
                 ),
             )
             current_status = HypothesisStatus.OPEN.value
-
-        self._require_evidence(hypothesis_id, evidence_link_id)
 
         if (
             current_status == HypothesisStatus.CONFIRMED.value

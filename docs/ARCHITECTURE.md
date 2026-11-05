@@ -114,3 +114,43 @@ ingest. Failures remain failures and simulated evidence remains explicitly
 See [ADAPTIVE_INTELLIGENCE.md](ADAPTIVE_INTELLIGENCE.md) for identity,
 relationship, provenance, and material-delta rules. No public planner API or
 graph UI is active in Phase 2.
+
+
+## Canonical hypothesis state machine
+
+Phase 3 adds a deterministic hypothesis lifecycle above the evidence graph.
+Hypotheses are database-backed and can be reconstructed after restart from the
+`hypotheses`, `hypothesis_evidence`, `evidence_links`, and
+`observations` tables.
+
+```text
+OPEN
+  -> SUPPORTED
+  -> WEAKENED
+  -> CONTRADICTED
+  -> CONFIRMED
+  -> REJECTED
+  -> SATURATED
+
+SUPPORTED <-> WEAKENED <-> CONTRADICTED
+CONFIRMED -> WEAKENED | CONTRADICTED | REJECTED | SATURATED
+REJECTED  -> closed
+SATURATED -> closed
+closed + explicit new material evidence -> OPEN -> validated transition
+```
+
+Every support, weakening, contradiction, confirmation, rejection, or saturation
+event references an explicit evidence link. Duplicate evidence is idempotent.
+Contradicting evidence is retained in `hypothesis_evidence` even if later
+evidence changes the current state.
+
+Confidence is deterministic and explainable from the complete relation set:
+base `0.50`, support `+0.12`, weakening `-0.08`, contradiction `-0.20`,
+confirmation `+0.25`, and rejection `-0.30`, multiplied by evidence weight
+and clamped to `0.01..0.99`. Saturation changes state but does not inflate
+confidence.
+
+Automatic rules may create and support a hypothesis, but they never confirm
+one. Confirmation requires prior support plus distinct `LIVE` or `MANUAL`
+evidence; `SIMULATED` and `NONE` evidence cannot confirm a hypothesis. No
+LLM participates in Phase 3.
