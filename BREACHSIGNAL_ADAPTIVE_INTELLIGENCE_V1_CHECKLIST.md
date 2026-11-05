@@ -10,10 +10,10 @@
 
 - Base main SHA: `046c146d62aa5c99d7018d5ada35731e74fa374c`
 - Feature branch SHA at Phase 0 acceptance: `da5c49eb6655867b7bfd69abf46a5e19f87eba66`
-- Current phase: `Phase 8 — NOT_STARTED`
-- Last completed phase: `Phase 7`
-- CI: `PASS — GitHub Actions run 42072541400 (7/7 jobs)`
-- Coverage: `84% — 115 tests`
+- Current phase: `Release Gate — READY_TO_MERGE`
+- Last completed phase: `Phase 8`
+- CI: `PASS — GitHub Actions run 42080413212 (7/7 jobs)`
+- Coverage: `84% — 119 tests`
 - Warnings: `0 validation/product warnings`
 
 ### Phase 0 Baseline Snapshot
@@ -46,7 +46,7 @@
 | 5 | Adaptive Run Loop, Delta & Saturation | PASS | `f31be9c`, `d90250e`, `f8a0425`, `a13cb64`, `bb5a309`, `ccf5114`, `4866700` | PASS — adaptive loop/scenarios/readback | PASS — 42064307553 | 0 actionable | Bounded LOCAL_SAFE execution loop; persisted execution traces; material delta + duplicate/no-yield saturation |
 | 6 | Backend API & Operational Controls | PASS | `cd3548d`, `af68b26`, `f306b1b`, `faaaa18`, `b395215` | PASS — auth/validation/pagination/restart/audit | PASS — 42066943471 | 0 actionable | Six authenticated read APIs; secret-safe serializers; seven adaptive audit events; no duplicate start surface |
 | 7 | Frontend Adaptive Intelligence UX | PASS | `1cfc592`, `9462583`, `e4f5af1`, `6631fc1`, `7ce746e`, `c267865` | PASS — UX states/mobile/XSS/readback | PASS — 42072541400 | 0 actionable | Coherent read-only Adaptive Intelligence workspace; explainable evidence/hypothesis/decision/stop flow; responsive Chromium gate |
-| 8 | Hardening, Non-Regression & Release Gate | NOT_STARTED | — | — | — | — | — |
+| 8 | Hardening, Non-Regression & Release Gate | PASS | `e8431b7`, `d2b3599`, `dca3844` | PASS — atomicity/backup/trace secrecy/cardinality/docs/diff | PASS — 42080413212 | 0 actionable | 119 tests; 84% coverage; 43 commits ahead / 0 behind; PR mergeable |
 
 ---
 
@@ -75,9 +75,9 @@
 
 | Check | Status | Reason | Required Environment | Equivalent Evidence |
 |---|---|---|---|---|
-| Local Docker build | ENV_LIMITED | Docker CLI is unavailable in the executor environment | Docker-capable runner | Authoritative CI `Container build` PASS in run 42037994676 |
-| Full local browser E2E | ENV_LIMITED | Repository browser runtime is not provisioned in the connector executor | Playwright + Chromium runner | Authoritative CI `Browser E2E (Chromium)` PASS in run 42037994676 |
-| Full local repository suite | ENV_LIMITED | Execution is performed through the connected GitHub repository rather than a local repository checkout | Repository checkout with project dependencies | Authoritative CI ran the full compatible matrix and PASSed 7/7 jobs |
+| Local Docker build | ENV_LIMITED | Docker CLI is unavailable in the connector executor | Docker-capable runner | Authoritative CI `Container build` PASS in final feature run 42080413212 |
+| Full local browser E2E | ENV_LIMITED | Repository browser runtime is not provisioned in the connector executor | Playwright + Chromium runner | Authoritative CI `Browser E2E (Chromium)` PASS in final feature run 42080413212 |
+| Full local repository suite | ENV_LIMITED | Execution is performed through the connected GitHub repository rather than a local repository checkout | Repository checkout with project dependencies | Final feature CI 42080413212 ran the complete compatible matrix and PASSed 7/7 jobs |
 
 ---
 
@@ -291,6 +291,40 @@
 - Acceptance gate: `PASS`
 - Next phase: `Phase 8 — Hardening, Non-Regression & Release Gate`
 
+
+### Phase 8 — Hardening, Non-Regression, Documentation & Release Gate
+
+- Status: `PASS`
+- Commit SHA(s): `e8431b73ff64422861a420e19122d71249042499`, `d2b35996cd9a111acb8a0c2075bdb2f851f04f2a`, `dca38440404854fb5cf9d4bdb2802ee880734701`
+- SQLite integrity/migrations: schema v8 integrity + FK readback PASS; v7→v8 and idempotent migration tests retained
+- Transaction correctness: invalid adaptive FK write verified to roll back the complete evidence bundle with no partial run state
+- Backup/restore: adaptive run, hypotheses, policy/candidates/decisions/traces survive online backup → verify → restore with identical readback counts
+- Restart/crash recovery: persisted adaptive state reconstructs after Database restart; existing durable scan-job crash recovery remains PASS
+- Loop bounds: max iterations, max collector executions, bounded retry, run/action timeouts, duplicate suppression, scope guard and cancellation remain enforced
+- No collector storm: unchanged second run performs less work; duplicate candidates are suppressed and branches saturate
+- Planner cancellation: cancellation before execution invokes no collector
+- Trace secrecy: planner candidate/trace persistence no longer copies untrusted evidence text; secret-marker hardening test PASS
+- Metrics cardinality: adaptive run/entity dynamic paths normalize to bounded `{id}` labels
+- Audit provenance: required adaptive events + authenticated actor + tamper-evident chain tests PASS
+- Frontend non-regression: all existing main tabs smoke-tested in Chromium plus Adaptive desktop/mobile/loading/error/empty/XSS/policy/saturation checks
+- PWA: `N/A` — no manifest, service worker or PWA shell exists in the repository
+- Documentation synchronized: `README.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/OPERATIONS.md`, `SECURITY.md`, Adaptive docs, execution plan and checklist reviewed
+- Stale-claim readback: PASS — no dormant/deferred Adaptive API claims remain in current release docs
+- Branch diff review: `43 commits ahead / 0 behind`, `37 files`; PR #1 reports `mergeable=true`
+- Secret/config leakage: blocking repository secret check PASS; no new plaintext configuration/credential surface introduced
+- CI: `PASS — run 42080413212 — 7/7 jobs`
+- Tests: `119 PASS` on Python 3.11/3.12/3.13
+- Coverage: `84%` (required gate remains >= 80%; threshold not reduced)
+- Ruff / MyPy / compile: `PASS`
+- Security: `PASS — pip-audit + Bandit + committed-secret check`
+- SBOM: `PASS — CycloneDX`
+- Docker: `PASS — hardened Container build`
+- Browser E2E: `PASS — Chromium`
+- Warnings: `0 actionable validation/product warnings`
+- Incompatible checks: documented above with final CI equivalent evidence
+- Acceptance gate: `PASS — READY_TO_MERGE`
+- Merge target: `main`
+
 ---
 
 ## Final Merge Gate
@@ -303,11 +337,11 @@
 - [x] Phase 5 PASS
 - [x] Phase 6 PASS
 - [x] Phase 7 PASS
-- [ ] Phase 8 PASS
-- [ ] Final branch CI green
-- [ ] Final warnings = 0
-- [ ] Final coverage gate maintained
+- [x] Phase 8 PASS
+- [x] Final branch CI green
+- [x] Final warnings = 0
+- [x] Final coverage gate maintained
 - [x] Adaptive proof scenario PASS
-- [ ] Documentation readback PASS
+- [x] Documentation readback PASS
 - [ ] Merge to `main`
 - [ ] Post-merge readback
