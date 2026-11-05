@@ -89,7 +89,7 @@ class RuleRegistry:
                     generated.append(
                         RuleCandidate(
                             rule_id="CT_NEW_SUBDOMAIN",
-                            trigger=f"new CT subdomain {natural_key}",
+                            trigger="new CT subdomain observed",
                             action_type=action,
                             collector_name=collector,
                             target=natural_key,
@@ -108,7 +108,7 @@ class RuleRegistry:
                 generated.append(
                     RuleCandidate(
                         rule_id="TECHNOLOGY_NEW",
-                        trigger=f"technology evidence {natural_key}",
+                        trigger="technology evidence observed",
                         action_type="SURFACE_RECHECK",
                         collector_name=SURFACE_COLLECTOR,
                         target=target,
@@ -126,7 +126,7 @@ class RuleRegistry:
                 generated.append(
                     RuleCandidate(
                         rule_id="DNS_HYGIENE_GAP",
-                        trigger=f"confirmed DNS hygiene gap {natural_key}",
+                        trigger="confirmed DNS hygiene gap",
                         action_type="DNS_RECHECK",
                         collector_name=DNS_COLLECTOR,
                         target=target,
@@ -193,7 +193,7 @@ class RuleRegistry:
             generated.append(
                 RuleCandidate(
                     rule_id="DNS_QUERY_FAILURE",
-                    trigger=f"{record_type} query state={state}",
+                    trigger=f"DNS query failure state={state}",
                     action_type="BOUNDED_DNS_RETRY",
                     collector_name=DNS_COLLECTOR,
                     target=target,

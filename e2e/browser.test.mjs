@@ -166,6 +166,32 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     { timeout: 15_000 }
   );
 
+  const regressionTabs = [
+    "tab-radar",
+    "tab-scanner",
+    "tab-alerts",
+    "tab-stealers",
+    "tab-iab",
+    "tab-assets",
+    "tab-integrations",
+    "tab-reports",
+  ];
+  for (const target of regressionTabs) {
+    await page.click(`[data-target="${target}"]`);
+    await page.waitForFunction(
+      (expected) => document.querySelector(".tab-pane.active")?.id === expected,
+      target
+    );
+    const paneSize = await page.locator("#" + target).evaluate((element) => ({
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    }));
+    assert.ok(
+      paneSize.scrollWidth <= paneSize.clientWidth + 1,
+      target + " must not regress desktop layout width"
+    );
+  }
+
   await page.click('[data-target="tab-adaptive"]');
   await page.waitForSelector(".adaptive-state.empty", { timeout: 10_000 });
   assert.match(
