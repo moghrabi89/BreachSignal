@@ -230,7 +230,7 @@ None of these are included in 1.0.1. See
 
 Use [REMEDIATION_MAP.md](REMEDIATION_MAP.md) as the gate checklist. At minimum:
 
-- [ ] all 83 tests pass with coverage >= 80%;
+- [ ] all 90 tests pass with coverage >= 80%;
 - [ ] the Playwright browser smoke test passes;
 - [ ] demo mode is off;
 - [ ] only authorised domains are configured;

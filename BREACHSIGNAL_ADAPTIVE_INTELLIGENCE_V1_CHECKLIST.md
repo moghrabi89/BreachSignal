@@ -10,10 +10,10 @@
 
 - Base main SHA: `046c146d62aa5c99d7018d5ada35731e74fa374c`
 - Feature branch SHA at Phase 0 acceptance: `da5c49eb6655867b7bfd69abf46a5e19f87eba66`
-- Current phase: `Phase 2 — NOT_STARTED`
-- Last completed phase: `Phase 1`
-- CI: `PASS — GitHub Actions run 42045820546 (7/7 jobs)`
-- Coverage: `81% — 83 tests`
+- Current phase: `Phase 3 — NOT_STARTED`
+- Last completed phase: `Phase 2`
+- CI: `PASS — GitHub Actions run 42048707793 (7/7 jobs)`
+- Coverage: `81% — 90 tests`
 - Warnings: `0 validation/product warnings`
 
 ### Phase 0 Baseline Snapshot
@@ -39,8 +39,8 @@
 | Phase | Name | Status | Commit(s) | Local Checks | CI | Warnings | Notes |
 |---|---|---|---|---|---|---|---|
 | 0 | Baseline, Governance & Execution Freeze | PASS | `da5c49e` | PASS — governance/readback | PASS — 42037994676 | 0 | First commit contains only canonical plan/checklist; no product behavior changed |
-| 1 | Adaptive Contracts & SQLite Schema | PASS | `5ab861b`, `07b7e94`, `12e1834` | PASS — schema/readback tests | PASS — 42043262404 | 0 actionable | Schema v8, typed contracts, deterministic IDs; collector behavior unchanged |
-| 2 | Observation Normalizer & Evidence Graph | NOT_STARTED | — | — | — | — | — |
+| 1 | Adaptive Contracts & SQLite Schema | PASS | `5ab861b`, `07b7e94`, `12e1834` | PASS — schema/readback tests | PASS — 42045820546 | 0 actionable | Schema v8, typed contracts, deterministic IDs; collector behavior unchanged |
+| 2 | Observation Normalizer & Evidence Graph | PASS | `8692852`, `84872b6`, `da4ca0f` | PASS — deterministic normalization/readback | PASS — 42048707793 | 0 actionable | Existing collectors normalized; no planner/API/UI activation |
 | 3 | Hypothesis Engine | NOT_STARTED | — | — | — | — | — |
 | 4 | Deterministic Adaptive Planner | NOT_STARTED | — | — | — | — | — |
 | 5 | Adaptive Run Loop, Delta & Saturation | NOT_STARTED | — | — | — | — | — |
@@ -94,7 +94,7 @@
 - Warnings: `0 validation/product warnings`; GitHub runner emitted only its standard `git init` default-branch hint
 - Security checks: `PASS — pip-audit + Bandit + secret check`
 - Docker: `PASS — CI Container build`
-- Browser E2E: `PASS — Chromium`; teardown hardened to close browser/SSE first and terminate the child server deterministically
+- Browser E2E: `PASS — Chromium`
 - Incompatible checks: documented above with equivalent CI evidence
 - Acceptance gate: `PASS`
 - Known limitations: local executor does not provide Docker or a materialized repository browser environment; authoritative CI is the phase success gate by policy
@@ -123,13 +123,40 @@
 - Known limitations: Phase 1 intentionally does not normalize collector output or activate hypotheses/planner logic
 - Next phase: `Phase 2 — Observation Normalizer & Evidence Graph`
 
+
+### Phase 2 — Observation Normalizer & Evidence Graph
+
+- Status: `PASS`
+- Commit SHA(s): `86928523cb64c304cc3cfe953c3f251b105f48d2`, `84872b653512764a578ccac372e7b6fdddac25b5`, `da4ca0f0755ae39865b241b55e9603130383757a`
+- Files changed: `backend/adaptive/normalizer.py`, `backend/adaptive/graph.py`, `backend/adaptive/__init__.py`, `backend/database.py`, `backend/services/scan_service.py`, `backend/main.py`, `tests/test_adaptive_normalizer.py`, `docs/ADAPTIVE_INTELLIGENCE.md`, `docs/ARCHITECTURE.md`
+- Normalization: existing Surface OSINT, DNS Hygiene, Certificate Transparency, GitHub findings, urlscan results, and sanitized manual stealer ingest mapped into durable observations/evidence
+- Raw evidence: collector details/findings retained in `COLLECTOR_RAW` observations
+- Entity identity: stable natural identity key plus run-scoped deterministic entity IDs before dedupe
+- Graph semantics: evidence-derived relationships only; equivalent evidence dedupes without graph spam
+- DNS integrity: timeout/query/malformed failures remain `QUERY_FAILURE`; no false absence or MX relationships are generated
+- Provenance: `LIVE`, `MANUAL`, `SIMULATED`, and collector status/layer survive normalization
+- Material delta: compares entity/relationship/normalized observation state to explicit `previous_run_id`, excluding volatile raw timing payloads
+- Manual stealer boundary: only sanitized parser records are normalized; plaintext passwords and original upload text are not copied
+- Public adaptive API: `NONE`
+- Frontend graph/UI: `NONE` — intentionally deferred until later API/UX phases
+- CI: `PASS — run 42048707793 — 7/7 jobs`
+- Tests: `90 PASS` on Python 3.11/3.12/3.13
+- Coverage: `81%` (gate remains >= 80%)
+- Security checks: `PASS — pip-audit + Bandit + secret check`
+- Docker: `PASS — Container build`
+- Browser E2E: `PASS — Chromium`
+- Warnings: `0 actionable validation/product warnings`
+- Acceptance gate: `PASS`
+- Known limitations: Phase 2 stores/querys evidence internally only; hypothesis lifecycle and planner decisions are not active
+- Next phase: `Phase 3 — Hypothesis Engine`
+
 ---
 
 ## Final Merge Gate
 
 - [x] Phase 0 PASS
 - [x] Phase 1 PASS
-- [ ] Phase 2 PASS
+- [x] Phase 2 PASS
 - [ ] Phase 3 PASS
 - [ ] Phase 4 PASS
 - [ ] Phase 5 PASS
