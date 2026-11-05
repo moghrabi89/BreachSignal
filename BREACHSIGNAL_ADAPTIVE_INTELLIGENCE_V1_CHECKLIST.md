@@ -10,8 +10,10 @@
 
 - Base main SHA: `046c146d62aa5c99d7018d5ada35731e74fa374c`
 - Feature branch SHA at Phase 0 acceptance: `da5c49eb6655867b7bfd69abf46a5e19f87eba66`
-- Current phase: `Release Gate — READY_TO_MERGE`
+- Current phase: `COMPLETE — MERGED`
 - Last completed phase: `Phase 8`
+- Main merge SHA: `384983e6989f48ac9cd091d9e19cd7f22641bd9c`
+- Post-merge CI: `PASS — GitHub Actions run 42081349490 (7/7 jobs)`
 - CI: `PASS — GitHub Actions run 42080413212 (7/7 jobs)`
 - Coverage: `84% — 119 tests`
 - Warnings: `0 validation/product warnings`
@@ -324,6 +326,8 @@
 - Incompatible checks: documented above with final CI equivalent evidence
 - Acceptance gate: `PASS — READY_TO_MERGE`
 - Merge target: `main`
+- Merge result: `PASS — PR #1 merged as 384983e6989f48ac9cd091d9e19cd7f22641bd9c`
+- Post-merge readback: `PASS — main HEAD/PR state/content verified; CI run 42081349490 completed 7/7 SUCCESS`
 
 ---
 
@@ -343,5 +347,5 @@
 - [x] Final coverage gate maintained
 - [x] Adaptive proof scenario PASS
 - [x] Documentation readback PASS
-- [ ] Merge to `main`
-- [ ] Post-merge readback
+- [x] Merge to `main`
+- [x] Post-merge readback
