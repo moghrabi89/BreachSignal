@@ -151,6 +151,7 @@
     container.appendChild(summary);
 
     var changes=panel("WHAT_CHANGED","ما الذي تغيّر؟");
+    changes.id="adaptive-material-section";
     var hasChanges=false;
     groups.forEach(function(group){
       var items=Array.isArray(delta[group[0]])?delta[group[0]]:[];
@@ -169,6 +170,7 @@
     container.appendChild(changes);
 
     var evidence=panel("EVIDENCE","الأدلة المرصودة");
+    evidence.id="adaptive-evidence-section";
     if(observations.length){
       var evidenceRows=observations.slice(0,80).map(function(item){
         return {values:[originCell(item),item.observation_type||"—",textPair(item.natural_key,item.collector),Math.round(Number(item.confidence||0)*100)+"%",fmtTime(item.observed_at)]};
@@ -179,6 +181,7 @@
     container.appendChild(evidence);
 
     var hypothesisPanel=panel("WHAT_WE_SUSPECT","ماذا تشتبه به BreachSignal؟");
+    hypothesisPanel.id="adaptive-hypotheses-section";
     if(hypotheses.length){
       var hypothesisRows=hypotheses.map(function(item){
         return {values:[badge(statusLabel(item.state),"adaptive-status-"+String(item.state||"").toLowerCase()),textPair(hypothesisLabel(item.type),item.type),item.entity||"—",Math.round(Number(item.confidence||0)*100)+"%",fmtNumber(item.supporting_evidence_count)+" دعم · "+fmtNumber(item.contradicting_evidence_count)+" تعارض",item.rationale||"—"]};
@@ -188,6 +191,7 @@
     container.appendChild(hypothesisPanel);
 
     var decisionsPanel=panel("WHY_THIS_ACTION","لماذا اختار المخطط هذه الإجراءات؟");
+    decisionsPanel.id="adaptive-decisions-section";
     if(decisions.length){
       var decisionRows=decisions.map(function(item){
         var target=item.input&&item.input.target?item.input.target:run.target;
@@ -198,6 +202,7 @@
     container.appendChild(decisionsPanel);
 
     var stop=node("div","cyber-panel adaptive-stop-panel");
+    stop.id="adaptive-stop-section";
     var stopText=node("div");
     stopText.appendChild(node("span","panel-tag","WHY_IT_STOPPED"));
     stopText.appendChild(node("h3","","لماذا توقفت الدورة؟"));
