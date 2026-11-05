@@ -3,6 +3,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from backend.adaptive import DeterministicPlanner, EvidenceGraphService, HypothesisEngine, ObservationNormalizer
 from backend.collectors.base import CollectorOutcome
 from backend.collectors.surface_osint import NAME as SURFACE_COLLECTOR
