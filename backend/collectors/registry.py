@@ -19,11 +19,29 @@ from backend.adaptive.workers.app_mapper import (
 from backend.adaptive.workers.app_mapper import (
     collect_app_mapping,
 )
+from backend.adaptive.workers.bfla_validator import (
+    NAME as BFLA_VALIDATOR_NAME,
+)
+from backend.adaptive.workers.bfla_validator import (
+    collect_bfla_validation,
+)
+from backend.adaptive.workers.bola_validator import (
+    NAME as BOLA_VALIDATOR_NAME,
+)
+from backend.adaptive.workers.bola_validator import (
+    collect_bola_validation,
+)
 from backend.adaptive.workers.posture_validator import (
     NAME as POSTURE_VALIDATOR_NAME,
 )
 from backend.adaptive.workers.posture_validator import (
     collect_posture_validation,
+)
+from backend.adaptive.workers.token_observer import (
+    NAME as TOKEN_OBSERVER_NAME,
+)
+from backend.adaptive.workers.token_observer import (
+    collect_token_observation,
 )
 from backend.collectors import (
     cert_transparency,
@@ -171,6 +189,9 @@ ADAPTIVE_SAFE_COLLECTORS: dict[str, tuple[Collector, int]] = {
     APP_MAPPER_NAME: (collect_app_mapping, 3),
     POSTURE_VALIDATOR_NAME: (collect_posture_validation, 3),
     API_VALIDATOR_NAME: (collect_api_validation, 3),
+    BOLA_VALIDATOR_NAME: (collect_bola_validation, 3),
+    BFLA_VALIDATOR_NAME: (collect_bfla_validation, 3),
+    TOKEN_OBSERVER_NAME: (collect_token_observation, 3),
 }
 
 

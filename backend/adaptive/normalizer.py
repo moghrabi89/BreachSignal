@@ -151,6 +151,21 @@ class ObservationNormalizer:
                     target, run_id, root, outcome, entities, relationships, observations,
                     evidence_links
                 )
+            elif outcome.name.startswith("BolaValidator") or outcome.name.startswith("BOLA"):
+                self._normalize_bola_validation(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
+            elif outcome.name.startswith("BflaValidator") or outcome.name.startswith("BFLA"):
+                self._normalize_bfla_validation(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
+            elif outcome.name.startswith("TokenObserver") or outcome.name.startswith("Token"):
+                self._normalize_token_observation(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
 
         mapping_metadata: dict[str, Any] | None = None
         for outcome in outcomes:
@@ -1528,6 +1543,348 @@ class ObservationNormalizer:
                 entity_id=app_entity["id"],
                 evidence_type="SECURITY_FINDING",
                 artifact_ref=finding_key,
+                provenance=provenance,
+            )
+
+    def _normalize_bola_validation(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+        observed_at = self._observed_at(details)
+
+        app_entity = self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="APPLICATION",
+            natural_key=clean_target,
+            label=f"Application [{clean_target}]",
+            attributes={"identity_key": stable_adaptive_id("app-entity", "APPLICATION", clean_target)},
+        )
+        self._add_relationship(
+            relationships,
+            run_id=run_id,
+            source_entity_id=root["id"],
+            target_entity_id=app_entity["id"],
+            relationship_type="EXPOSES_APPLICATION",
+            provenance=provenance,
+        )
+
+        obj_id = str(details.get("object_id") or "unknown")
+        ep_url = str(details.get("endpoint_url") or "")
+        verdict = str(details.get("verdict") or "INCONCLUSIVE")
+
+        assessment_obs = self._add_observation(
+            observations,
+            run_id=run_id,
+            entity_id=app_entity["id"],
+            collector=outcome.name,
+            observation_type="BOLA_ASSESSMENT",
+            natural_key=f"bola_assessment:{clean_target}:{obj_id}",
+            value={
+                "target": clean_target,
+                "endpoint_url": ep_url,
+                "object_id": obj_id,
+                "verdict": verdict,
+                "rationale": details.get("rationale", ""),
+                "has_violations": bool(details.get("has_violations", False)),
+                "total_comparisons": int(details.get("total_comparisons", 0)),
+                "stats": details.get("stats", {}),
+            },
+            confidence=1.0,
+            provenance=provenance,
+            observed_at=observed_at,
+        )
+        self._add_evidence(
+            evidence_links,
+            run_id=run_id,
+            observation_id=assessment_obs["id"],
+            entity_id=app_entity["id"],
+            evidence_type="BOLA_ASSESSMENT",
+            artifact_ref=f"bola:{clean_target}:{obj_id}",
+            provenance=provenance,
+        )
+
+        for comp in details.get("comparisons", []):
+            if not isinstance(comp, dict):
+                continue
+            is_violation = bool(comp.get("is_violation", False))
+            challenger_role = str(comp.get("challenger_role", ""))
+            comp_key = f"bola_diff:{clean_target}:{obj_id}:{challenger_role}"
+            obs_type = "AUTHORIZATION_VALIDATION_FAILURE" if is_violation else "AUTHORIZATION_DIFFERENTIAL"
+            ev_type = "BOLA_VIOLATION" if is_violation else "AUTHORIZATION_ENFORCED"
+            diff_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type=obs_type,
+                natural_key=comp_key,
+                value=comp,
+                confidence=1.0 if is_violation else 0.9,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=diff_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type=ev_type,
+                artifact_ref=comp_key,
+                provenance=provenance,
+            )
+
+        for finding in details.get("findings", []) or outcome.findings:
+            if not isinstance(finding, dict):
+                continue
+            rule_id = str(finding.get("rule_id", "BOLA_UNAUTHORIZED_OBJECT_ACCESS"))
+            f_key = f"finding:{rule_id}:{clean_target}:{obj_id}"
+            f_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="AUTHORIZATION_VALIDATION_FAILURE",
+                natural_key=f_key,
+                value=finding,
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=f_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="SECURITY_FINDING",
+                artifact_ref=f_key,
+                provenance=provenance,
+            )
+
+    def _normalize_bfla_validation(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+        observed_at = self._observed_at(details)
+
+        app_entity = self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="APPLICATION",
+            natural_key=clean_target,
+            label=f"Application [{clean_target}]",
+            attributes={"identity_key": stable_adaptive_id("app-entity", "APPLICATION", clean_target)},
+        )
+        self._add_relationship(
+            relationships,
+            run_id=run_id,
+            source_entity_id=root["id"],
+            target_entity_id=app_entity["id"],
+            relationship_type="EXPOSES_APPLICATION",
+            provenance=provenance,
+        )
+
+        ep_path = str(details.get("endpoint_path") or "/api")
+        http_method = str(details.get("http_method") or "GET").upper()
+        verdict = str(details.get("verdict") or "INCONCLUSIVE")
+
+        assessment_obs = self._add_observation(
+            observations,
+            run_id=run_id,
+            entity_id=app_entity["id"],
+            collector=outcome.name,
+            observation_type="BFLA_ASSESSMENT",
+            natural_key=f"bfla_assessment:{clean_target}:{http_method}:{ep_path}",
+            value={
+                "target": clean_target,
+                "endpoint_path": ep_path,
+                "http_method": http_method,
+                "verdict": verdict,
+                "rationale": details.get("rationale", ""),
+                "has_violations": bool(details.get("has_violations", False)),
+                "total_comparisons": int(details.get("total_comparisons", 0)),
+                "stats": details.get("stats", {}),
+            },
+            confidence=1.0,
+            provenance=provenance,
+            observed_at=observed_at,
+        )
+        self._add_evidence(
+            evidence_links,
+            run_id=run_id,
+            observation_id=assessment_obs["id"],
+            entity_id=app_entity["id"],
+            evidence_type="BFLA_ASSESSMENT",
+            artifact_ref=f"bfla:{clean_target}:{http_method}:{ep_path}",
+            provenance=provenance,
+        )
+
+        for comp in details.get("comparisons", []):
+            if not isinstance(comp, dict):
+                continue
+            is_violation = bool(comp.get("is_violation", False))
+            tested_role = str(comp.get("tested_role", ""))
+            comp_key = f"bfla_diff:{clean_target}:{http_method}:{ep_path}:{tested_role}"
+            obs_type = "AUTHORIZATION_VALIDATION_FAILURE" if is_violation else "AUTHORIZATION_DIFFERENTIAL"
+            ev_type = "BFLA_VIOLATION" if is_violation else "FUNCTION_AUTHORIZATION_ENFORCED"
+            diff_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type=obs_type,
+                natural_key=comp_key,
+                value=comp,
+                confidence=1.0 if is_violation else 0.9,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=diff_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type=ev_type,
+                artifact_ref=comp_key,
+                provenance=provenance,
+            )
+
+        for finding in details.get("findings", []) or outcome.findings:
+            if not isinstance(finding, dict):
+                continue
+            rule_id = str(finding.get("rule_id", "BFLA_UNAUTHORIZED_FUNCTION_ACCESS"))
+            f_key = f"finding:{rule_id}:{clean_target}:{http_method}:{ep_path}"
+            f_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="AUTHORIZATION_VALIDATION_FAILURE",
+                natural_key=f_key,
+                value=finding,
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=f_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="SECURITY_FINDING",
+                artifact_ref=f_key,
+                provenance=provenance,
+            )
+
+    def _normalize_token_observation(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+        observed_at = self._observed_at(details)
+
+        app_entity = self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="APPLICATION",
+            natural_key=clean_target,
+            label=f"Application [{clean_target}]",
+            attributes={"identity_key": stable_adaptive_id("app-entity", "APPLICATION", clean_target)},
+        )
+        self._add_relationship(
+            relationships,
+            run_id=run_id,
+            source_entity_id=root["id"],
+            target_entity_id=app_entity["id"],
+            relationship_type="EXPOSES_APPLICATION",
+            provenance=provenance,
+        )
+
+        assessment_obs = self._add_observation(
+            observations,
+            run_id=run_id,
+            entity_id=app_entity["id"],
+            collector=outcome.name,
+            observation_type="TOKEN_HYGIENE_ASSESSMENT",
+            natural_key=f"token_hygiene:{clean_target}",
+            value={
+                "target": clean_target,
+                "jwts_analyzed": len(details.get("jwt_results", [])),
+                "cookies_analyzed": len(details.get("cookie_results", [])),
+                "graphql_endpoints": len(details.get("graphql_results", [])),
+                "findings_count": len(details.get("findings", [])),
+                "stats": details.get("stats", {}),
+            },
+            confidence=1.0,
+            provenance=provenance,
+            observed_at=observed_at,
+        )
+        self._add_evidence(
+            evidence_links,
+            run_id=run_id,
+            observation_id=assessment_obs["id"],
+            entity_id=app_entity["id"],
+            evidence_type="TOKEN_ASSESSMENT",
+            artifact_ref=f"token_assessment:{clean_target}",
+            provenance=provenance,
+        )
+
+        for finding in details.get("findings", []) or outcome.findings:
+            if not isinstance(finding, dict):
+                continue
+            rule_id = str(finding.get("rule_id", "TOKEN_HYGIENE_FINDING"))
+            f_key = f"token_finding:{rule_id}:{clean_target}"
+            f_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="TOKEN_HYGIENE_FINDING",
+                natural_key=f_key,
+                value=finding,
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=f_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="SECURITY_FINDING",
+                artifact_ref=f_key,
                 provenance=provenance,
             )
 

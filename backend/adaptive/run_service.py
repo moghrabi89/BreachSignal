@@ -66,6 +66,7 @@ class AdaptiveRunService:
         limits: AdaptiveRunLimits | None = None,
         collector_runner: CollectorRunner | None = None,
         actor: str = "SOC_AUTOMATION",
+        authorized_validation_allowed: bool = False,
     ):
         self.db = db
         self.settings = settings
@@ -75,7 +76,10 @@ class AdaptiveRunService:
         self.graph = EvidenceGraphService(db)
         self.normalizer = ObservationNormalizer()
         self.hypotheses = HypothesisEngine(db, actor=actor)
-        self.planner = DeterministicPlanner(db, actor=actor)
+        self.authorized_validation_allowed = authorized_validation_allowed
+        self.planner = DeterministicPlanner(
+            db, actor=actor, authorized_validation_allowed=authorized_validation_allowed
+        )
 
     async def continue_run(
         self,
@@ -96,6 +100,16 @@ class AdaptiveRunService:
             raise ValueError("Adaptive run target does not match requested target")
 
         previous_run_id = str(run.get("previous_run_id") or "") or None
+        auth_allowed = (
+            self.authorized_validation_allowed
+            or str(run.get("scope_preset", "")).upper() == "AUTHORIZED_VALIDATION"
+            or bool(run.get("authorized_validation"))
+            or (isinstance(material_delta, dict) and bool(material_delta.get("authorized_validation")))
+        )
+        if auth_allowed:
+            self.planner = DeterministicPlanner(
+                self.db, actor=self.actor, authorized_validation_allowed=True
+            )
         bounds = {
             "max_planner_iterations": self.limits.max_planner_iterations,
             "max_collector_executions": self.limits.max_collector_executions,

@@ -28,7 +28,10 @@
       EXECUTED_YIELD:"نُفّذ وأنتج دليلاً",EXECUTED_NO_YIELD:"نُفّذ دون دليل جديد",SKIPPED_DUPLICATE:"تخطي لتكرار الإجراء",BLOCKED_SCOPE:"محجوب خارج النطاق",
       COMPLETE:"مكتمل",PARTIAL:"جزئي",LIMIT_REACHED:"بلغ الحد الأقصى",NOT_MAPPED:"غير مستكشف بعد",
       PASS:"مطابق للفحص",OBSERVED:"مرصود",CONFIRMED_ABSENT:"مؤكد الغياب",NOT_APPLICABLE:"غير منطبق",
-      QUERY_FAILED:"فشل الاستعلام",OBSERVED_NOT_DOCUMENTED:"مرصود غير موثق"
+      QUERY_FAILED:"فشل الاستعلام",OBSERVED_NOT_DOCUMENTED:"مرصود غير موثق",
+      ACCESS_DENIED_ENFORCED:"حظر الوصول مفروض (مصرح)",UNAUTHORIZED_OBJECT_ACCESS:"وصول غير مصرح لكائن (BOLA)",
+      UNAUTHORIZED_FUNCTION_ACCESS:"تنفيذ غير مصرح لوظيفة (BFLA)",MUTATION_BLOCKED:"حجب التعديل بالسياسة",
+      CONFIRMED_ALIGNED:"مطابق للتفويض المصرح",CONFIRMED_VIOLATION:"انتهاك تفويض مؤكد",INCONCLUSIVE:"غير حاسم"
     };
     return labels[String(value||"").toUpperCase()]||String(value||"—");
   }
@@ -39,6 +42,10 @@
       MAP_APPLICATION:"استكشاف بنية وتطبيق الويب",
       VALIDATE_POSTURE:"التحقق من الوضع الأمني للتطبيق",
       VALIDATE_API_CONTRACT:"التحقق من عقد ومواصفة API",
+      BUILD_AUTHORIZATION_MATRIX:"بناء مصفوفة التفويض",
+      VALIDATE_OBJECT_AUTHORIZATION:"التحقق من تفويض الكائنات (BOLA)",
+      VALIDATE_FUNCTION_AUTHORIZATION:"التحقق من تفويض الوظائف (BFLA)",
+      VALIDATE_API_AUTH_DECLARATION:"التحقق من إعلانات المصادقة",
       HTTP_PROBE:"فحص اتصال HTTP",
       SCHEMA_FETCH:"جلب مواصفة API"
     };
@@ -54,7 +61,12 @@
       APPLICATION_SURFACE_UNKNOWN:"بنية التطبيق غير مستكشفة بعد",
       APPLICATION_MAPPING_STALE:"خريطة التطبيق قديمة وتحتاج تحديثاً",
       UNDOCUMENTED_API_SURFACE_REQUIRES_REVIEW:"واجهات API غير موثقة تحتاج مراجعة",
-      API_CONTRACT_UNVERIFIED:"عقد API يحتاج تحققاً وقراءة للمواصفة"
+      API_CONTRACT_UNVERIFIED:"عقد API يحتاج تحققاً وقراءة للمواصفة",
+      OBJECT_AUTHORIZATION_REQUIRES_VALIDATION:"تفويض الكائنات يحتاج تحققاً تفاضلياً (BOLA)",
+      FUNCTION_AUTHORIZATION_REQUIRES_VALIDATION:"تفويض الوظائف يحتاج تحققاً من الصلاحيات (BFLA)",
+      AUTH_CONTEXT_MISMATCH:"سياق المصادقة لا يطابق الدور المصرح به",
+      ROLE_BOUNDARY_REQUIRES_VALIDATION:"حدود الأدوار بحاجة إلى فحص تحقق",
+      API_AUTH_DECLARATION_MISMATCH:"إعلان المصادقة يتعارض مع الاستجابة المرصودة"
     };
     return labels[String(value||"").toUpperCase()]||String(value||"—");
   }
@@ -63,6 +75,10 @@
       ApplicationMapper:"مستكشف التطبيق (ApplicationMapper)",
       SecurityPostureValidator:"مدقق الوضع الأمني (SecurityPostureValidator)",
       ApiContractValidator:"مدقق عقد API (ApiContractValidator)",
+      BolaValidator:"مدقق تفويض الكائنات (BolaValidator)",
+      BflaValidator:"مدقق تفويض الوظائف (BflaValidator)",
+      TokenObserver:"راصد الرموز والجلسات (TokenObserver)",
+      AuthMatrixCollector:"مترجم مصفوفة التفويض (AuthMatrixCollector)",
       CertificateTransparencyCollector:"شفافية الشهادات (CT)",
       DnsResolverCollector:"محلل DNS",
       SurfaceScannerCollector:"فاحص السطح (HTTP/TLS)",
@@ -84,6 +100,15 @@
       SECURITY_MISSING_ON_OPERATION:"غياب تعريفات الأمان والمصادقة عن العملية",
       WEAK_AUTH_SCHEME:"استخدام مخطط مصادقة ضعيف أو غير مشفر",
       SCHEMA_EXTERNAL_REF_BLOCKED:"حجب مراجع خارجية ($ref) لحماية بيئة التنفيذ",
+      BOLA_UNAUTHORIZED_OBJECT_ACCESS:"وصول غير مصرح به لكائن مملوك لمستخدم آخر (BOLA / IDOR)",
+      BFLA_UNAUTHORIZED_FUNCTION_ACCESS:"تنفيذ غير مصرح به لوظيفة إدارية مقيدة (BFLA)",
+      TOKEN_INSECURE_ALGORITHM_NONE:"استخدام خوارزمية غير آمنة 'none' في توقيع الرمز",
+      TOKEN_EXPIRED_JWT:"استخدام رمز جلسة منتهي الصلاحية",
+      TOKEN_MISSING_EXPIRATION:"رمز جلسة يفتقر إلى تاريخ انتهاء الصلاحية (exp)",
+      TOKEN_EXCESSIVE_LIFETIME:"صلاحية رمز الجلسة تتجاوز الحد الموصى به (> 30 يوماً)",
+      COOKIE_MISSING_HTTPONLY:"كوكي الجلسة يفتقر لخاصية HttpOnly ضد هجمات XSS",
+      COOKIE_MISSING_SECURE:"كوكي الجلسة يفتقر لخاصية Secure للنقل المشفر",
+      GRAPHQL_INTROSPECTION_ENABLED:"استعلامات استكشاف المخطط (Introspection) مفعلة على GraphQL",
       QUERY_FAILED:"تعذر استيفاء الاستعلام بالكامل"
     };
     return labels[String(value||"")]||String(value||"—");
@@ -92,7 +117,14 @@
     var st=String(status||"").toUpperCase();
     var sev=String(severity||"").toUpperCase();
     var cls="badge";
-    if(st==="PASS"||st==="CONFIRMED_ABSENT")cls="badge badge-emerald";
+    if(st==="PASS"||st==="CONFIRMED_ABSENT"||st==="ACCESS_DENIED_ENFORCED"||st==="CONFIRMED_ALIGNED")cls="badge badge-emerald";
+    else if(st==="OBSERVED"||st==="OBSERVED_NOT_DOCUMENTED"||st==="UNAUTHORIZED_OBJECT_ACCESS"||st==="UNAUTHORIZED_FUNCTION_ACCESS"||st==="CONFIRMED_VIOLATION"){
+      cls=(sev==="CRITICAL"||sev==="HIGH")?"badge badge-crimson":"badge badge-amber";
+    }else if(st==="QUERY_FAILED"||st==="BLOCKED"||st==="MUTATION_BLOCKED"||st==="INCONCLUSIVE"){
+      cls="badge badge-amber";
+    }else if(st==="FAILED"){
+      cls="badge badge-crimson";
+    }
     else if(st==="OBSERVED"||st==="OBSERVED_NOT_DOCUMENTED"){
       cls=(sev==="CRITICAL"||sev==="HIGH")?"badge badge-crimson":"badge badge-amber";
     }else if(st==="QUERY_FAILED"||st==="BLOCKED"){
@@ -510,6 +542,118 @@
 
     appIntel.appendChild(validationSection);
     container.appendChild(appIntel);
+
+    // === Authorization Intelligence Panel (Phase 9) ===
+    var authIntel=panel("AUTH_INTELLIGENCE","التحقق من التفويض والمصادقة (Authorization & API Security)");
+    authIntel.id="adaptive-auth-intelligence-section";
+
+    // 1. Personas / Auth Contexts Sub-section
+    var personasSection=node("div","app-intel-sub-section");
+    var personasHeader=node("div","app-intel-sub-header");
+    personasHeader.appendChild(node("h4","","شخصيات الاختبار وسياقات المصادقة (Authenticated Personas)"));
+    personasSection.appendChild(personasHeader);
+
+    var authContextObs=observations.filter(function(o){return o.observation_type==="AUTH_CONTEXT_OBSERVED";});
+    var personaRows=[];
+    authContextObs.forEach(function(o){
+      var val=o.value||{};
+      var roleCls=val.persona_role==="ADMINISTRATOR"?"badge badge-crimson":val.persona_role==="PRIVILEGED_USER"?"badge badge-amber":"badge badge-cyan";
+      var statusBadge=val.status==="ACTIVE"?badge("نشط","badge-emerald"):badge("منتهي","badge-amber");
+      personaRows.push({
+        values:[
+          textPair(val.name||val.context_id,val.context_id),
+          node("span",roleCls,val.persona_role||val.role_hint||"STANDARD_USER"),
+          val.context_type||"BEARER_TOKEN",
+          val.credential_preview||"[REDACTED]",
+          statusBadge
+        ]
+      });
+    });
+
+    if(personaRows.length){
+      personasSection.appendChild(table(["اسم الشخصية (Persona)","الدور (Role)","نوع المصادقة","المعاينة الآمنة (Fingerprint)","الحالة"],personaRows));
+    }else{
+      personasSection.appendChild(node("div","adaptive-inline-empty","لا توجد شخصيات مصادقة مسجلة في هذه الدورة (فحص غير مصادق / Anonymous فقط)."));
+    }
+    authIntel.appendChild(personasSection);
+
+    // 2. Authorization Differential & Matrix Sub-section
+    var matrixSection=node("div","app-intel-sub-section");
+    var matrixHeader=node("div","app-intel-sub-header");
+    matrixHeader.appendChild(node("h4","","فحوصات التفويض التفاضلية (BOLA & BFLA Differentials)"));
+    matrixSection.appendChild(matrixHeader);
+
+    var diffObs=observations.filter(function(o){
+      return o.observation_type==="AUTHORIZATION_DIFFERENTIAL"||o.observation_type==="AUTHORIZATION_VALIDATION_FAILURE";
+    });
+
+    var diffRows=[];
+    diffObs.forEach(function(o){
+      var v=o.value||{};
+      var isBFLA=v.endpoint_path!==undefined;
+      var path=isBFLA?(v.http_method||"GET")+" "+v.endpoint_path:(v.resource_type?v.resource_type+" ("+(v.object_identity_id||"—")+")":"—");
+      var testedRole=v.tested_role||v.challenger_role||"—";
+      var isViol=Boolean(v.is_violation);
+      var verdictBadge=isViol?badge("انتهاك تفويض (VIOLATION)","badge-crimson"):badge("وصول محظور ومصرح به (ALIGNED)","badge-emerald");
+      var diffReason=v.differential_reason||v.rationale||"—";
+
+      diffRows.push({
+        values:[
+          path,
+          badge(testedRole,"badge-cyan"),
+          v.expected_allowed?"مسموح":"محظور",
+          v.observed_allowed?"مسموح":"محظور",
+          verdictBadge,
+          diffReason
+        ]
+      });
+    });
+
+    if(diffRows.length){
+      matrixSection.appendChild(table(["المسار / الكائن المقيّم","الدور المختبر","المتوقع","المرصود","النتيجة","التفسير والأدلة"],diffRows));
+    }else{
+      matrixSection.appendChild(node("div","adaptive-inline-empty","لم تسفر الدورة عن فحوصات تفاضلية للتفويض (BOLA/BFLA)."));
+    }
+    authIntel.appendChild(matrixSection);
+
+    // 3. Token & Session Hygiene Sub-section
+    var tokenSection=node("div","app-intel-sub-section");
+    var tokenHeader=node("div","app-intel-sub-header");
+    tokenHeader.appendChild(node("h4","","سلامة الرموز والجلسات وGraphQL (Token & Session Hygiene)"));
+    tokenSection.appendChild(tokenHeader);
+
+    var tokenFindings=observations.filter(function(o){
+      return o.observation_type==="TOKEN_HYGIENE_FINDING";
+    });
+
+    var tokenRows=[];
+    tokenFindings.forEach(function(o){
+      var v=o.value||{};
+      tokenRows.push({
+        values:[
+          validationBadge("OBSERVED",v.severity||"MEDIUM"),
+          severityBadge(v.severity||"MEDIUM"),
+          textPair(ruleLabel(v.rule_id||o.natural_key),v.rule_id),
+          v.title||"—",
+          v.description||v.evidence||"—"
+        ]
+      });
+    });
+
+    if(tokenRows.length){
+      tokenSection.appendChild(table(["الحالة","الخطورة","الفحص (Rule)","العنوان","التفاصيل"],tokenRows));
+    }else{
+      tokenSection.appendChild(node("div","adaptive-inline-empty","لا توجد انحرافات في سلامة الرموز (JWTs) أو ملفات تعريف الارتباط أو استكشاف GraphQL في هذه الدورة."));
+    }
+    authIntel.appendChild(tokenSection);
+
+    // 4. Governance & Policy Boundary Note
+    var authDisclaimer=node("div","app-disclaimer-note");
+    authDisclaimer.appendChild(node("strong","","حدود التفويض الآمن: "));
+    authDisclaimer.appendChild(document.createTextNode("تخضع فحوصات التفويض لمحددات أمان قاطعة: لا يتم فحص كائنات عشوائية أو تخمين أرقام متتالية (Zero sequential guessing)، وتقتصر عمليات التدقيق على القراءة فقط افتراضياً مع حجب التعديل (Read-only default & Mutation Guard)."));
+    authIntel.appendChild(authDisclaimer);
+
+    container.appendChild(authIntel);
 
     var evidence=panel("EVIDENCE","الأدلة المرصودة");
     evidence.id="adaptive-evidence-section";

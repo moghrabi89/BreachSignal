@@ -23,6 +23,11 @@ from backend.collectors.surface_osint import NAME as SURFACE_COLLECTOR
 from backend.collectors.urlscan import NAME as URLSCAN_COLLECTOR
 from backend.database import Database
 
+BOLA_VALIDATOR_COLLECTOR = "BolaValidator"
+BFLA_VALIDATOR_COLLECTOR = "BflaValidator"
+TOKEN_OBSERVER_COLLECTOR = "TokenObserver"
+AUTH_MATRIX_COLLECTOR = "AuthorizationMatrixManager"
+
 
 def _now() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -43,6 +48,11 @@ class RuleCandidate:
     execution_cost: float
     policy_risk: float
     policy_class: str = "LOCAL_SAFE"
+    endpoint_path: str = ""
+    http_method: str = "GET"
+    auth_context_id: str | None = None
+    is_mutation: bool = False
+    resource_type: str | None = None
 
 
 class RuleRegistry:
@@ -60,6 +70,10 @@ class RuleRegistry:
         "APPLICATION_MAPPING",
         "POSTURE_VALIDATION",
         "API_CONTRACT_VALIDATION",
+        "BUILD_AUTHORIZATION_MATRIX",
+        "VALIDATE_OBJECT_AUTHORIZATION",
+        "VALIDATE_FUNCTION_AUTHORIZATION",
+        "VALIDATE_API_AUTH_DECLARATION",
     )
     DNS_FAILURES = {"TIMEOUT", "QUERY_FAILED", "MALFORMED_RESPONSE"}
 
@@ -238,6 +252,73 @@ class RuleRegistry:
                         evidence_strength=confidence * 25.0,
                         novelty=18.0 if not no_delta else 2.0,
                         expected_information_gain=18.0,
+                        execution_cost=5.0,
+                        policy_risk=0.0,
+                        policy_class="LOCAL_SAFE",
+                    )
+                )
+
+            elif hypothesis_type == "OBJECT_AUTHORIZATION_REQUIRES_VALIDATION":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_OBJECT_AUTHORIZATION",
+                        trigger="object reference and multi-persona topology requires BOLA validation",
+                        action_type="VALIDATE_OBJECT_AUTHORIZATION",
+                        collector_name=BOLA_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "AUTH_CONTEXT", target)
+                        or self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=18.0 if not no_delta else 2.0,
+                        expected_information_gain=18.0 if not no_delta else 4.0,
+                        execution_cost=7.0,
+                        policy_risk=5.0,
+                        policy_class="AUTHORIZED_VALIDATION",
+                        endpoint_path=natural_key.split(":")[-1] if ":" in natural_key else "",
+                    )
+                )
+
+            elif hypothesis_type in {
+                "FUNCTION_AUTHORIZATION_REQUIRES_VALIDATION",
+                "ROLE_BOUNDARY_REQUIRES_VALIDATION",
+            }:
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_FUNCTION_AUTHORIZATION",
+                        trigger="role boundary or privileged endpoint requires BFLA validation",
+                        action_type="VALIDATE_FUNCTION_AUTHORIZATION",
+                        collector_name=BFLA_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=18.0 if not no_delta else 2.0,
+                        expected_information_gain=18.0 if not no_delta else 4.0,
+                        execution_cost=6.0,
+                        policy_risk=5.0,
+                        policy_class="AUTHORIZED_VALIDATION",
+                        endpoint_path=natural_key.split(":")[-1] if ":" in natural_key else "",
+                    )
+                )
+
+            elif hypothesis_type == "API_AUTH_DECLARATION_MISMATCH":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_API_AUTH_DECLARATION",
+                        trigger="declared auth requirement contradicts observed unauthenticated response",
+                        action_type="VALIDATE_API_AUTH_DECLARATION",
+                        collector_name=API_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "OPENAPI_DOCUMENT", target)
+                        or self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=18.0 if not no_delta else 2.0,
+                        expected_information_gain=18.0 if not no_delta else 4.0,
                         execution_cost=5.0,
                         policy_risk=0.0,
                         policy_class="LOCAL_SAFE",
@@ -505,6 +586,41 @@ class RuleRegistry:
                 )
             )
 
+        # Authorization Matrix Builder Governance
+        has_auth_contexts = any(
+            str(e.get("entity_type")) == "AUTH_CONTEXT"
+            for e in snapshot.get("entities", [])
+        ) or any(
+            str(o.get("observation_type")) == "AUTH_CONTEXT_OBSERVED"
+            for o in snapshot.get("observations", [])
+        )
+        has_matrix = any(
+            str(e.get("entity_type")) == "AUTHORIZATION_MATRIX"
+            for e in snapshot.get("entities", [])
+        ) or any(
+            str(o.get("observation_type")) == "AUTHORIZATION_MATRIX_COMPILED"
+            for o in snapshot.get("observations", [])
+        )
+        if has_auth_contexts and not has_matrix:
+            generated.append(
+                RuleCandidate(
+                    rule_id="BUILD_AUTHORIZATION_MATRIX",
+                    trigger="registered test personas available to compile authorization matrix",
+                    action_type="BUILD_AUTHORIZATION_MATRIX",
+                    collector_name=AUTH_MATRIX_COLLECTOR,
+                    target=target,
+                    hypothesis_id=None,
+                    target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                    or self._entity_id(snapshot, "DOMAIN", target),
+                    evidence_strength=20.0,
+                    novelty=20.0,
+                    expected_information_gain=20.0,
+                    execution_cost=2.0,
+                    policy_risk=0.0,
+                    policy_class="LOCAL_SAFE",
+                )
+            )
+
         if no_delta and self._has_repeated_candidate(generated, previous_signatures):
             generated.append(
                 RuleCandidate(
@@ -623,7 +739,7 @@ class PlannerScoring:
 
 
 class PolicyGate:
-    """LOCAL_SAFE policy gate. It cannot execute anything."""
+    """LOCAL_SAFE and AUTHORIZED_VALIDATION policy gate. It cannot execute anything."""
 
     DEFAULT_ALLOWED = (
         SURFACE_COLLECTOR,
@@ -634,18 +750,47 @@ class PolicyGate:
         APP_MAPPER_COLLECTOR,
         POSTURE_VALIDATOR_COLLECTOR,
         API_VALIDATOR_COLLECTOR,
+        AUTH_MATRIX_COLLECTOR,
     )
 
-    def policy_for_run(self, run_id: str) -> dict[str, Any]:
+    AUTHORIZED_COLLECTORS = (
+        SURFACE_COLLECTOR,
+        DNS_COLLECTOR,
+        CT_COLLECTOR,
+        GITHUB_COLLECTOR,
+        HIBP_COLLECTOR,
+        APP_MAPPER_COLLECTOR,
+        POSTURE_VALIDATOR_COLLECTOR,
+        API_VALIDATOR_COLLECTOR,
+        AUTH_MATRIX_COLLECTOR,
+        BOLA_VALIDATOR_COLLECTOR,
+        BFLA_VALIDATOR_COLLECTOR,
+        TOKEN_OBSERVER_COLLECTOR,
+    )
+
+    def policy_for_run(
+        self,
+        run_id: str,
+        profile: str = "LOCAL_SAFE",
+        *,
+        authorized_validation_allowed: bool = False,
+        mutation_allowed: bool = False,
+        max_auth_validations: int = 10,
+    ) -> dict[str, Any]:
         now = _now()
+        is_auth = profile == "AUTHORIZED_VALIDATION" or authorized_validation_allowed
+        allowed = list(self.AUTHORIZED_COLLECTORS) if is_auth else list(self.DEFAULT_ALLOWED)
         return {
-            "id": stable_adaptive_id("policy", run_id, "phase4-local-safe"),
+            "id": stable_adaptive_id("policy", run_id, f"policy-{profile.lower()}"),
             "run_id": run_id,
-            "name": "phase4-local-safe",
-            "profile": "LOCAL_SAFE",
-            "allowed_collectors": list(self.DEFAULT_ALLOWED),
+            "name": f"policy-{profile.lower()}",
+            "profile": "AUTHORIZED_VALIDATION" if is_auth else profile,
+            "allowed_collectors": allowed,
             "max_concurrency": 1,
             "external_submission_allowed": False,
+            "authorized_validation_allowed": is_auth,
+            "mutation_allowed": mutation_allowed,
+            "max_auth_validations": max_auth_validations,
             "created_at": now,
             "updated_at": now,
         }
@@ -658,8 +803,31 @@ class PolicyGate:
         if candidate.action_type == "SATURATION_REVIEW" and candidate.collector_name == "INTERNAL":
             return True, "Internal saturation review is non-executing and LOCAL_SAFE."
 
+        if candidate.collector_name == AUTH_MATRIX_COLLECTOR:
+            return True, "Authorization matrix compilation is analytical and LOCAL_SAFE."
+
+        if candidate.policy_class == "AUTHORIZED_VALIDATION":
+            if not bool(policy.get("authorized_validation_allowed", False)) and policy.get("profile") != "AUTHORIZED_VALIDATION":
+                return False, "Candidate requires AUTHORIZED_VALIDATION policy profile, which is not permitted by current policy."
+
+            if candidate.is_mutation:
+                if not bool(policy.get("mutation_allowed", False)):
+                    return False, "State-modifying mutation operation is blocked by default safety policy."
+
+            if candidate.http_method.upper() in {"POST", "PUT", "PATCH", "DELETE"} and not bool(policy.get("mutation_allowed", False)):
+                return False, f"Method {candidate.http_method} is a mutation method and is blocked by policy."
+
+            if not candidate.target or not candidate.target.strip():
+                return False, f"Target must be non-empty for {candidate.collector_name}."
+
+            allowed = {str(value) for value in policy.get("allowed_collectors", [])}
+            if candidate.collector_name not in allowed:
+                return False, f"Collector '{candidate.collector_name}' is not in the policy allowlist."
+
+            return True, "Candidate satisfies AUTHORIZED_VALIDATION policy."
+
         if candidate.policy_class != "LOCAL_SAFE":
-            return False, "Candidate policy class is outside LOCAL_SAFE."
+            return False, f"Candidate policy class '{candidate.policy_class}' is outside LOCAL_SAFE."
 
         if candidate.collector_name == URLSCAN_COLLECTOR:
             if not bool(policy.get("external_submission_allowed", False)):
@@ -680,9 +848,18 @@ class DeterministicPlanner:
     SELECT_THRESHOLD = 50.0
     DEFER_THRESHOLD = 30.0
 
-    def __init__(self, db: Database, actor: str = "SOC_AUTOMATION"):
+    def __init__(
+        self,
+        db: Database,
+        actor: str = "SOC_AUTOMATION",
+        *,
+        authorized_validation_allowed: bool = False,
+        policy_profile: str = "LOCAL_SAFE",
+    ):
         self.db = db
         self.actor = actor
+        self.authorized_validation_allowed = authorized_validation_allowed
+        self.policy_profile = policy_profile
         self.registry = RuleRegistry(db)
         self.scoring = PlannerScoring()
         self.policy_gate = PolicyGate()
@@ -713,7 +890,30 @@ class DeterministicPlanner:
             material_delta=material_delta,
             previous_signatures=previous_signatures,
         )
-        policy = self.policy_gate.policy_for_run(run_id)
+
+        provenance = run.get("provenance_json", "{}")
+        if isinstance(provenance, str):
+            try:
+                provenance = json.loads(provenance)
+            except (TypeError, ValueError):
+                provenance = {}
+        if not isinstance(provenance, dict):
+            provenance = run.get("provenance", {})
+            if not isinstance(provenance, dict):
+                provenance = {}
+
+        auth_val_requested = bool(
+            self.authorized_validation_allowed
+            or self.policy_profile == "AUTHORIZED_VALIDATION"
+            or provenance.get("authorized_validation") is True
+            or (material_delta and material_delta.get("authorized_validation") is True)
+        )
+        policy_profile = "AUTHORIZED_VALIDATION" if auth_val_requested else "LOCAL_SAFE"
+        policy = self.policy_gate.policy_for_run(
+            run_id,
+            profile=policy_profile,
+            authorized_validation_allowed=auth_val_requested,
+        )
 
         persisted_candidates: list[dict[str, Any]] = []
         decisions: list[dict[str, Any]] = []

@@ -325,6 +325,15 @@ class HypothesisEngine:
                 delta=delta,
             )
         )
+        created.extend(
+            self._generate_authorization_hypotheses(
+                run_id=run_id,
+                target=target,
+                snapshot=snapshot,
+                evidence_rows=evidence_rows,
+                delta=delta,
+            )
+        )
 
         # Return a canonical database readback rather than in-memory objects.
         return self.summaries_for_run(run_id)
@@ -963,6 +972,200 @@ class HypothesisEngine:
                     reason="OpenAPI schema or API endpoints discovered without contract validation.",
                 )
             )
+
+        return results
+
+    def _generate_authorization_hypotheses(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        snapshot: dict[str, Any],
+        evidence_rows: list[dict[str, Any]],
+        delta: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+
+        # Find best anchor evidence link for authorization hypotheses
+        auth_evidence = next(
+            (
+                row
+                for row in evidence_rows
+                if str(row.get("observation_type")) in {
+                    "AUTHORIZATION_MATRIX_COMPILED",
+                    "AUTH_CONTEXT_OBSERVED",
+                    "OBJECT_REFERENCE_OBSERVED",
+                    "ROLE_HINT_OBSERVED",
+                    "AUTHORIZATION_DIFFERENTIAL",
+                }
+            ),
+            None,
+        )
+        if not auth_evidence:
+            auth_evidence = next(
+                (
+                    row
+                    for row in evidence_rows
+                    if str(row.get("observation_type", "")).startswith("APPLICATION_")
+                    or self._evidence_origin(row) in self.LIVE_OR_MANUAL
+                ),
+                None,
+            )
+        if not auth_evidence and evidence_rows:
+            auth_evidence = evidence_rows[0]
+        if not auth_evidence:
+            return results
+
+        evidence_link_id = str(auth_evidence["id"])
+
+        observations = snapshot.get("observations", [])
+        entities = snapshot.get("entities", [])
+
+        # 1. Check for registered personas / auth contexts
+        auth_context_obs = [
+            o for o in observations if str(o.get("observation_type")) == "AUTH_CONTEXT_OBSERVED"
+        ]
+        auth_context_entities = [
+            e for e in entities if str(e.get("entity_type")) == "AUTH_CONTEXT"
+        ]
+        has_auth_contexts = bool(auth_context_obs or auth_context_entities)
+
+        # 2. Check for Object-Level Authorization (BOLA/IDOR) opportunities
+        object_obs = [
+            o for o in observations if str(o.get("observation_type")) == "OBJECT_REFERENCE_OBSERVED"
+        ]
+        has_multi_personas = len(auth_context_obs) >= 2 or len(auth_context_entities) >= 2
+
+        if object_obs and has_multi_personas:
+            for o in object_obs:
+                val = o.get("value_json", {})
+                if isinstance(val, str):
+                    try:
+                        val = json.loads(val)
+                    except (TypeError, ValueError):
+                        val = {}
+                rtype = str(val.get("resource_type", "resource"))
+                hypo_obj = self.create_hypothesis(
+                    run_id=run_id,
+                    target=target,
+                    hypothesis_type=HypothesisType.OBJECT_AUTHORIZATION_REQUIRES_VALIDATION,
+                    natural_key=f"obj-auth:{target}:{rtype}",
+                    statement=(
+                        f"Object reference observed for resource type '{rtype}' with multiple authenticated "
+                        "personas; bounded object-level authorization (BOLA) validation is required."
+                    ),
+                )
+                results.append(
+                    self.support_hypothesis(
+                        str(hypo_obj["id"]),
+                        evidence_link_id,
+                        reason="Multiple authenticated personas and discovered object references warrant BOLA validation.",
+                    )
+                )
+
+        # 3. Check for Function-Level Authorization (BFLA / Privilege Boundary)
+        role_obs = [
+            o for o in observations if str(o.get("observation_type")) == "ROLE_HINT_OBSERVED"
+        ]
+        admin_endpoints: list[str] = []
+        for o in observations:
+            obs_type = str(o.get("observation_type", ""))
+            if obs_type in {"APPLICATION_ENDPOINT_DISCOVERED", "UNDOCUMENTED_API_ENDPOINT"}:
+                val = o.get("value_json", {})
+                if isinstance(val, str):
+                    try:
+                        val = json.loads(val)
+                    except (TypeError, ValueError):
+                        val = {}
+                path = str(val.get("path", "")).lower()
+                if any(kw in path for kw in ("/admin", "/manage", "/settings", "/billing", "/internal")):
+                    admin_endpoints.append(str(val.get("path", "")))
+
+        if (role_obs or admin_endpoints) and has_auth_contexts:
+            target_path = admin_endpoints[0] if admin_endpoints else "privileged-surface"
+            hypo_bfla = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.FUNCTION_AUTHORIZATION_REQUIRES_VALIDATION,
+                natural_key=f"func-auth:{target}:{target_path}",
+                statement=(
+                    f"Privileged operation or function boundary detected at '{target_path}'; "
+                    "function-level authorization (BFLA) validation is required to verify role restrictions."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypo_bfla["id"]),
+                    evidence_link_id,
+                    reason="Privileged endpoint or role hint detected alongside authenticated personas.",
+                )
+            )
+
+        # 4. Check for Role Boundary validation across personas
+        distinct_roles: set[str] = set()
+        for o in auth_context_obs:
+            val = o.get("value_json", {})
+            if isinstance(val, str):
+                try:
+                    val = json.loads(val)
+                except (TypeError, ValueError):
+                    val = {}
+            rrole = str(val.get("persona_role", "")).upper()
+            if rrole and rrole != "ANONYMOUS":
+                distinct_roles.add(rrole)
+
+        if len(distinct_roles) >= 2:
+            hypo_role = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.ROLE_BOUNDARY_REQUIRES_VALIDATION,
+                natural_key=f"role-boundary:{target}",
+                statement=(
+                    f"Multiple distinct application roles ({', '.join(sorted(distinct_roles))}) "
+                    f"registered for '{target}'; comparative role boundary validation is required."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypo_role["id"]),
+                    evidence_link_id,
+                    reason="Multiple distinct authenticated persona roles registered for this assessment.",
+                )
+            )
+
+        # 5. Check for API Authentication Declaration Mismatch
+        for o in observations:
+            obs_type = str(o.get("observation_type", ""))
+            if obs_type == "APPLICATION_ENDPOINT_DISCOVERED":
+                val = o.get("value_json", {})
+                if isinstance(val, str):
+                    try:
+                        val = json.loads(val)
+                    except (TypeError, ValueError):
+                        val = {}
+                req_auth = bool(val.get("requires_auth_hint", False))
+                status_code = val.get("status_code")
+                path = str(val.get("path", ""))
+                # If declared as requiring auth, but responded 200 anonymously
+                if req_auth and status_code == 200:
+                    hypo_decl = self.create_hypothesis(
+                        run_id=run_id,
+                        target=target,
+                        hypothesis_type=HypothesisType.API_AUTH_DECLARATION_MISMATCH,
+                        natural_key=f"api-auth-mismatch:{target}:{path}",
+                        statement=(
+                            f"Endpoint '{path}' was flagged as requiring authentication, but returned HTTP 200 "
+                            "under unauthenticated crawl; authorization declaration verification is required."
+                        ),
+                    )
+                    results.append(
+                        self.support_hypothesis(
+                            str(hypo_decl["id"]),
+                            evidence_link_id,
+                            reason="Declared auth requirement contradicted by unauthenticated HTTP 200 response.",
+                        )
+                    )
+                    break
 
         return results
 

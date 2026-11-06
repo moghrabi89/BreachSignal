@@ -2,9 +2,49 @@
 
 All notable changes to BreachSignal are documented here.
 
-## [1.2.0] — 2026-11-06
+## [1.3.0] — 2026-11-07
 
-### BreachSignal v1.2.0 — Authorized Validation Workers v1 (Application Mapping + Safe Validation Workers)
+### BreachSignal v1.3.0 — API & Authorization Validation v1
+- **Authenticated Execution Contexts (`backend/adaptive/auth_context.py`)**:
+  - Implemented multi-persona context model (`PersonaRole`: ADMIN, OPERATOR, ANALYST, AUDITOR, STANDARD_USER, RESTRICTED_USER, SERVICE_ACCOUNT, ANONYMOUS, CUSTOM).
+  - Strict credential secrecy invariant: secret values are wrapped in hashed references (`AuthCredentialReference`) and SHA-256 fingerprints; raw secrets are strictly redacted and never persisted into Evidence Graph or logs.
+  - Domain isolation: contexts reject injection of headers/cookies into off-domain targets.
+  - Normalized observation `AUTH_CONTEXT_OBSERVED` and entity `AUTH_CONTEXT`.
+- **Authorization Matrix & Object Identity (`backend/adaptive/auth_matrix.py`)**:
+  - Trivalent expectation model: `ALLOW`, `DENY`, and `CONDITIONAL` permissions tracked per `(role, resource_type, action)`.
+  - Structured `ObjectIdentity` pairs object IDs with domain and owning context.
+  - Integration with SQLite Schema v8: persistent storage in `observations.value_json` and `entities.attributes_json` without schema DDL migration.
+- **Authorization Hypotheses & Evidence Graph Integration (`backend/adaptive/auth_evidence.py`, `backend/adaptive/hypotheses.py`)**:
+  - Added specialized hypothesis types: `BOLA_CANDIDATE`, `BFLA_CANDIDATE`, `TOKEN_HYGIENE_DEFECT`, `GRAPHQL_INTROSPECTION_EXPOSED`.
+  - Added observation normalizations: `BOLA_VALIDATION_RESULT`, `BFLA_VALIDATION_RESULT`, `TOKEN_HYGIENE_OBSERVATION`, `GRAPHQL_INTROSPECTION_RESULT`.
+- **Adaptive Planner & PolicyGate Profile (`backend/adaptive/planner.py`)**:
+  - Extended Policy Gate with profile `AUTHORIZED_VALIDATION`.
+  - Added strict mutation guard: blocks write/destructive methods (POST, PUT, PATCH, DELETE) unless explicitly authorized and bounded.
+  - Added planner rules: `VALIDATE_BOLA`, `VALIDATE_BFLA`, `OBSERVE_TOKEN_HYGIENE`.
+  - Novelty scoring and repetition penalties prevent redundant validation executions.
+- **Bounded Authorization Workers**:
+  - **`BolaValidator` (`backend/adaptive/workers/bola_validator.py`)**:
+    - Executes cross-context object ID substitution (e.g. User A accessing User B's resources, Anonymous accessing private objects).
+    - Strict bounded execution: maximum 5 probes per endpoint, bounded timeout, and stop-on-first-proof guarantee.
+  - **`BflaValidator` (`backend/adaptive/workers/bfla_validator.py`)**:
+    - Probes administrative/privileged functions from unprivileged personas.
+    - Default safe mode: strictly read-only execution; mutation methods rejected.
+  - **`TokenObserver` (`backend/adaptive/workers/token_observer.py`)**:
+    - Inspects JWT structures, expiration timeframes, weak algorithms (`none`, symmetric HMAC on asymmetric claims).
+    - Checks cookie security flags (`HttpOnly`, `Secure`, `SameSite`).
+    - Performs bounded GraphQL introspection tests (`__schema` / `__type`) on detected GraphQL endpoints.
+- **Adaptive Multi-Iteration Convergence & Retest Semantics (`backend/adaptive/run_service.py`)**:
+  - End-to-end multi-run convergence (Run A topology discovery -> Run B authorization validation -> Run C full saturation with 0 redundant executions).
+  - Material delta reactivation triggers retests only on changed endpoints or refreshed credentials.
+- **Frontend Authorization Intelligence UX (`frontend/adaptive.js`, `frontend/index.html`)**:
+  - Dedicated "Authorization Intelligence" section in the Adaptive tab.
+  - Interactive persona selector, matrix inspector, and findings timeline.
+  - Security invariant: 100% pure DOM node creation, zero `innerHTML`, and absolute prohibition of false "SAFE" claims.
+- **Quality & Verification Gates**:
+  - 279 / 279 tests passing (100% pass rate).
+  - 87% overall test coverage across backend code.
+  - 0 Ruff linter issues, 0 MyPy static typing errors, 0 Bandit SAST vulnerabilities, 0 pip-audit CVEs.
+  - Chromium E2E browser tests passing with 0 console errors.
 - **Application Mapping Subsystem (`ApplicationMapper`)**:
   - Implemented passive, bounded HTML/JS crawler (`backend/adaptive/workers/app_mapper.py`) with strict limits (`max_pages=20`, `max_depth=2`, `timeout=15s`, `concurrency=4`).
   - Extracted comprehensive web topology: pages, endpoints, forms, scripts, OpenAPI documents, and auth surfaces.

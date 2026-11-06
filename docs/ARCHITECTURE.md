@@ -1,4 +1,4 @@
-# Architecture — BreachSignal 1.2.0
+# Architecture — BreachSignal 1.3.0
 
 ## Deployment contract
 
@@ -276,3 +276,65 @@ Discovery / Initial Observation
 - Idempotent cross-run optimization: identical state yields zero redundant worker executions and saturates immediately.
 - Material delta reactivation: changes in topology or new routes reactivate targeted validation workers.
 - The UI adheres strictly to non-misleading semantics: never renders "SAFE", "SECURE", or "NO VULNERABILITIES".
+
+---
+
+## API & Authorization Validation v1 (v1.3.0)
+
+BreachSignal v1.3.0 introduces authenticated context execution, authorization matrix reasoning, and bounded behavioral validation without turning the platform into a blind scanner or destructive fuzzer.
+
+```text
+Mapped Application / API Surface
+        ↓
+Authenticated Execution Context (Persona Contexts: Admin, User A, User B, Anonymous)
+        ↓
+Authorization Matrix & Object Identity (Trivalent Expectation: ALLOW / DENY / CONDITIONAL)
+        ↓
+Evidence Graph (AUTH_CONTEXT, OBJECT_IDENTITY, AUTH_MATRIX_ENTRY)
+        ↓
+Authorization Hypotheses (BOLA, BFLA, TOKEN_HYGIENE, GRAPHQL_INTROSPECTION)
+        ↓
+Deterministic Planner (Novelty scoring, repetition penalties, material delta reactivation)
+        ↓
+Policy Gate (AUTHORIZED_VALIDATION profile: strict mutation guard, rate limits, timeout controls)
+        ↓
+Bounded Authorization Workers:
+  * BolaValidator (Cross-tenant/cross-user object ID substitution, stop-on-first-proof)
+  * BflaValidator (Privileged function execution across non-admin personas, read-only default)
+  * TokenObserver (JWT expiration/claims hygiene, cookie flags, introspection exposure)
+        ↓
+Normalized Evidence (BOLA_CONFIRMED/REJECTED, BFLA_VIOLATION, TOKEN_HYGIENE_FINDING)
+        ↓
+Hypothesis Confirm / Reject / Defer
+        ↓
+Material Delta & Multi-Iteration Retest Semantics (Run A -> Run B -> Run C saturation)
+        ↓
+Frontend Authorization Intelligence UX (Dedicated UI view, matrix inspector, pure DOM)
+```
+
+### 1. Authenticated Execution Contexts (`backend/adaptive/auth_context.py`)
+- Represents distinct caller personas (`ADMIN`, `OPERATOR`, `ANALYST`, `AUDITOR`, `STANDARD_USER`, `RESTRICTED_USER`, `SERVICE_ACCOUNT`, `ANONYMOUS`, `CUSTOM`).
+- Supports Bearer tokens, API keys, session cookies, and basic credentials.
+- Invariable Secret Redaction: raw credentials are never persisted in the Evidence Graph or logged in cleartext. Hashed references (`AuthCredentialReference`) and SHA-256 fingerprints are used throughout.
+- Domain scope isolation prevents credential leakage across host boundaries.
+
+### 2. Authorization Matrix & Object Identity (`backend/adaptive/auth_matrix.py`)
+- Tracks access expectations per `(role, resource_type, action)` using trivalent semantics: `ALLOW`, `DENY`, or `CONDITIONAL`.
+- Normalized `ObjectIdentity` pairs resource IDs with target domain and owning context.
+- Native SQLite Schema v8 storage: stored inside `observations.value_json` and `entities.attributes_json` without requiring schema migrations.
+
+### 3. Bounded Authorization Validators
+- **`BolaValidator` (`backend/adaptive/workers/bola_validator.py`)**:
+  - Tests Broken Object Level Authorization (IDOR) by substituting known object identifiers across persona contexts.
+  - Strict bounded execution: maximum 5 probes per endpoint, bounded timeouts, stop-on-first-proof.
+- **`BflaValidator` (`backend/adaptive/workers/bfla_validator.py`)**:
+  - Tests Broken Function Level Authorization by invoking privileged administrative endpoints using unprivileged contexts.
+  - Safe default: strictly read-only execution (`GET`/`HEAD`/`OPTIONS`). Mutation methods (`POST`/`PUT`/`DELETE`) require explicit mutation opt-in and are blocked otherwise.
+- **`TokenObserver` (`backend/adaptive/workers/token_observer.py`)**:
+  - Inspects token lifecycle, expiration timestamps, weak signing algorithms (`none`, symmetric HMAC keys on asymmetric claims), cookie flags (`HttpOnly`, `Secure`, `SameSite`), and exposes conditional GraphQL introspection risks (`__schema` / `__type`).
+
+### 4. Adaptive Planner & Policy Governance
+- Added `AUTHORIZED_VALIDATION` policy profile in `PolicyGate`.
+- Mutation safety guard: prevents destructive payloads or unauthorized state changes.
+- Multi-iteration loop convergence: full convergence across iterations (Run A discovering topology -> Run B validating authorization -> Run C verifying saturation).
+- Target retest semantics: retesting only triggered when material deltas (new routes, refreshed credentials) appear.
