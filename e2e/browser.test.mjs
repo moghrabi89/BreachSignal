@@ -171,6 +171,51 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     { timeout: 15_000 }
   );
 
+  // --- Header & Sidebar Interactive Controls ---
+  await page.click("#btn-audio-toggle");
+  await page.waitForSelector(".toast.success", { timeout: 5_000 });
+
+  await page.click("#btn-open-key");
+  await page.waitForSelector("#auth-modal:not([hidden])", { timeout: 5_000 });
+  await page.click('[data-action="close-key"]');
+  await page.waitForSelector("#auth-modal", { state: "hidden", timeout: 5_000 });
+
+  // --- Radar Controls ---
+  await page.click('[data-target="tab-radar"]');
+  await page.click("#btn-recalibrate-radar");
+  await page.waitForSelector(".toast.success", { timeout: 5_000 });
+
+  // --- Alerts Controls & Filters ---
+  await page.click('[data-target="tab-alerts"]');
+  await page.click("#btn-refresh-alerts");
+  await page.selectOption("#filter-severity", "CRITICAL");
+  await page.selectOption("#filter-severity", "ALL");
+  await page.selectOption("#filter-source", "Certificate Transparency");
+  await page.selectOption("#filter-source", "ALL");
+  await page.selectOption("#filter-origin", "LIVE");
+  await page.selectOption("#filter-origin", "ALL");
+  await page.fill("#search-alerts", "test");
+  await page.fill("#search-alerts", "");
+
+  // --- Stealers Vault Controls ---
+  await page.click('[data-target="tab-stealers"]');
+  await page.click("#btn-force-all-revocation");
+
+  // --- Integrations Controls ---
+  await page.click('[data-target="tab-integrations"]');
+  await page.click('[data-action="test-webhook"][data-integration="SIEM"]');
+  await page.waitForSelector(".toast.critical", { timeout: 5_000 });
+  await page.click('[data-action="test-webhook"][data-integration="Slack"]');
+  await page.waitForSelector(".toast.critical", { timeout: 5_000 });
+
+  // --- Reports Controls ---
+  await page.click('[data-target="tab-reports"]');
+  await page.evaluate(() => {
+    window.print = () => { window.__printed = true; };
+  });
+  await page.click('[data-action="print-report"]');
+  assert.equal(await page.evaluate(() => window.__printed), true);
+
   const regressionTabs = [
     "tab-radar",
     "tab-scanner",
@@ -269,15 +314,54 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     /<img src=x onerror=console\.error/
   );
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  const adaptiveSize = await page.locator("#tab-adaptive").evaluate((element) => ({
-    scrollWidth: element.scrollWidth,
-    clientWidth: element.clientWidth,
-  }));
-  assert.ok(
-    adaptiveSize.scrollWidth <= adaptiveSize.clientWidth + 1,
-    "adaptive workspace must not overflow its mobile viewport"
-  );
+  const auditViewports = [
+    { name: "mobile", width: 375, height: 667 },
+    { name: "tablet", width: 768, height: 1024 },
+    { name: "desktop", width: 1280, height: 800 },
+  ];
+  const allTabs = [
+    "tab-radar",
+    "tab-scanner",
+    "tab-adaptive",
+    "tab-alerts",
+    "tab-stealers",
+    "tab-iab",
+    "tab-assets",
+    "tab-integrations",
+    "tab-reports",
+  ];
+  for (const vp of auditViewports) {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    for (const target of allTabs) {
+      await page.evaluate((t) => {
+        document.querySelector(`[data-target="${t}"]`)?.click();
+      }, target);
+      await page.waitForFunction(
+        (expected) => document.querySelector(".tab-pane.active")?.id === expected,
+        target
+      );
+      const size = await page.locator("#" + target).evaluate((element) => ({
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+      }));
+      assert.ok(
+        size.scrollWidth <= size.clientWidth + 1,
+        `${target} must not overflow in ${vp.name} viewport (${vp.width}x${vp.height})`
+      );
+    }
+    if (vp.name === "mobile") {
+      await page.click("#btn-sidebar-toggle");
+      assert.equal(
+        await page.locator("#main-sidebar").evaluate((el) => el.classList.contains("mobile-open")),
+        true
+      );
+      await page.click("#btn-sidebar-toggle");
+      assert.equal(
+        await page.locator("#main-sidebar").evaluate((el) => el.classList.contains("mobile-open")),
+        false
+      );
+    }
+  }
   await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.click('[data-target="tab-assets"]');
