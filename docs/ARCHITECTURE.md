@@ -2,7 +2,7 @@
 
 ## Deployment contract
 
-BreachSignal is a **local-first, single-instance, single-company** CTI platform.
+BreachSignal is a **local-first, single-company, single-instance, single-admin** CTI platform.
 Each company deploys its own instance with one SQLite database. It is not a
 multi-tenant SaaS service.
 
