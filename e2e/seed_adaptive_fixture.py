@@ -13,6 +13,12 @@ from backend.adaptive import (  # noqa: E402
     HypothesisEngine,
     ObservationNormalizer,
 )
+from backend.adaptive.auth_context import (  # noqa: E402
+    PersonaRole,
+    build_auth_context_entity,
+    build_auth_context_observation,
+    create_bearer_context,
+)
 from backend.collectors.base import CollectorOutcome  # noqa: E402
 from backend.collectors.surface_osint import NAME as SURFACE_COLLECTOR  # noqa: E402
 from backend.collectors.urlscan import NAME as URLSCAN_COLLECTOR  # noqa: E402
@@ -92,6 +98,48 @@ def main() -> None:
             ],
             details={"fixture": True},
         ),
+        CollectorOutcome(
+            name="BolaValidator",
+            layer=8,
+            status="ok",
+            data_origin="LIVE",
+            details={
+                "endpoint_url": "https://example.com/api/users/123",
+                "object_id": "123",
+                "verdict": "ACCESS_DENIED_ENFORCED",
+                "has_violations": False,
+                "total_comparisons": 1,
+                "comparisons": [
+                    {
+                        "challenger_role": "STANDARD_USER",
+                        "tested_role": "STANDARD_USER",
+                        "endpoint_path": "/api/users/123",
+                        "http_method": "GET",
+                        "expected_allowed": False,
+                        "observed_allowed": False,
+                        "is_violation": False,
+                        "differential_reason": "403 Forbidden enforced correctly across persona",
+                    }
+                ],
+                "findings": [],
+            },
+        ),
+        CollectorOutcome(
+            name="TokenObserver",
+            layer=8,
+            status="ok",
+            data_origin="LIVE",
+            details={
+                "findings": [
+                    {
+                        "rule_id": "JWT_EXPIRATION_PRESENT",
+                        "severity": "LOW",
+                        "title": "Token has valid exp claim",
+                        "description": "JWT contains verified expiration timestamp",
+                    }
+                ]
+            },
+        ),
     ]
 
     graph = EvidenceGraphService(db)
@@ -100,6 +148,24 @@ def main() -> None:
         run_id=run_id,
         outcomes=outcomes,
     )
+
+    ctx_admin = create_bearer_context(
+        name="Admin Test Persona",
+        token="demo-admin-token-e2e",
+        target_domain="example.com",
+        persona_role=PersonaRole.ADMINISTRATOR,
+    )
+    ctx_user = create_bearer_context(
+        name="Standard User Persona",
+        token="demo-user-token-e2e",
+        target_domain="example.com",
+        persona_role=PersonaRole.STANDARD_USER,
+    )
+    bundle.entities.append(build_auth_context_entity(run_id, ctx_admin).model_dump())
+    bundle.observations.append(build_auth_context_observation(run_id, ctx_admin).model_dump())
+    bundle.entities.append(build_auth_context_entity(run_id, ctx_user).model_dump())
+    bundle.observations.append(build_auth_context_observation(run_id, ctx_user).model_dump())
+
     graph.commit(bundle)
     delta = graph.material_delta_since_prior_run("example.com", run_id)
     HypothesisEngine(db, actor="e2e-phase7").generate_for_run(

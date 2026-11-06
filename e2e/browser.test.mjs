@@ -314,6 +314,18 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     /<img src=x onerror=console\.error/
   );
 
+  // --- Dedicated Authorization Intelligence E2E Assertions (v1.3.0) ---
+  await page.waitForSelector("#adaptive-auth-intelligence-section", { timeout: 5_000 });
+  const authIntelContent = await page.textContent("#adaptive-auth-intelligence-section");
+  assert.match(authIntelContent, /شخصيات الاختبار وسياقات المصادقة/);
+  assert.match(authIntelContent, /Admin Test Persona/);
+  assert.match(authIntelContent, /Standard User Persona/);
+  assert.match(authIntelContent, /فحوصات التفويض التفاضلية/);
+  assert.match(authIntelContent, /403 Forbidden enforced correctly across persona/);
+  assert.match(authIntelContent, /سلامة الرموز والجلسات وGraphQL/);
+  assert.match(authIntelContent, /JWT contains verified expiration timestamp/);
+  assert.match(authIntelContent, /حدود التفويض الآمن/);
+
   const auditViewports = [
     { name: "mobile", width: 375, height: 667 },
     { name: "tablet", width: 768, height: 1024 },
