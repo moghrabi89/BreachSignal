@@ -23,6 +23,7 @@ dependencies = [
     "pydantic>=2.10.3",
     "argon2-cffi>=23.1.0",
     "stix2>=3.0.2",
+    "PyYAML>=6.0.2",
 ]
 
 [tool.setuptools.packages.find]

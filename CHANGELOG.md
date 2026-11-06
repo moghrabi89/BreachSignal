@@ -11,7 +11,7 @@ All notable changes to BreachSignal are documented here.
   - Safe HTML/JS parser with SSRF boundary guards (`allowed_host` restriction, loopback/private IP blocking).
 - **Safe Validation Workers**:
   - **`SecurityPostureValidator`**: Context-aware non-destructive HTTP/TLS checks (HSTS header missing/weak, plaintext downgrade, CSP missing/unsafe, clickjacking defense, MIME sniffing, referrer policy, cookie Secure/HttpOnly flags, CORS credentials wildcard, debug HTTP methods TRACE/TRACK, status page disclosure).
-  - **`ApiContractValidator`**: OpenAPI 3.x and Swagger 2.0 schema parser (JSON/YAML), operation extraction, path-template correlation (`/users/{id}` vs observed `/users/42`), shadow/undocumented API detection (`UNDOCUMENTED_API_ENDPOINT` with INFO hypothesis semantics), deprecated operations exposed, weak authentication schemes, and external `$ref` blocking (`SCHEMA_EXTERNAL_REF_BLOCKED`).
+  - **`ApiContractValidator`**: OpenAPI 3.x and Swagger 2.0 schema parser (JSON/YAML), operation extraction, path-template correlation (`/users/{id}` vs observed `/users/42`), shadow/undocumented API detection (`UNDOCUMENTED_API_ENDPOINT` with INFO hypothesis semantics), deprecated operations exposed, weak authentication schemes, and external `$ref` blocking (`SCHEMA_EXTERNAL_REF_BLOCKED`). Declared `PyYAML` runtime dependency in `requirements.txt` and `pyproject.toml`.
   - Strictly read-only probing (GET/HEAD/OPTIONS only; mutation methods POST/PUT/PATCH/DELETE strictly blocked).
 - **Evidence Graph & Adaptive Intelligence Integration**:
   - Extended SQLite Schema v8 graph models with `APPLICATION`, `PAGE`, `ENDPOINT`, `FORM`, `SCRIPT`, `AUTH_SURFACE`, `OPENAPI_DOCUMENT`, and `API_ENDPOINT` entity types.

@@ -14,6 +14,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -24,6 +25,10 @@ const ROOT = resolve(import.meta.dirname, "..");
 const PORT = 8765;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const API_KEY = "e2e-key-0123456789abcdef";
+const VENV_PYTHON = process.platform === "win32"
+  ? join(ROOT, ".venv", "Scripts", "python.exe")
+  : join(ROOT, ".venv", "bin", "python");
+const PYTHON = process.env.PYTHON || (existsSync(VENV_PYTHON) ? VENV_PYTHON : "python");
 
 async function waitForHealth(timeoutMs = 30_000) {
   const deadline = Date.now() + timeoutMs;
@@ -59,7 +64,7 @@ async function waitForExit(server, timeoutMs) {
 async function runFixture(dbPath, auditPath) {
   await new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(
-      "python",
+      PYTHON,
       ["e2e/seed_adaptive_fixture.py", dbPath, auditPath],
       { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] }
     );
@@ -102,7 +107,7 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   const temp = await mkdtemp(join(tmpdir(), "breachsignal-e2e-"));
   const dbPath = join(temp, "e2e.db");
   const auditPath = join(temp, "audit.jsonl");
-  const server = spawn("python", ["run_server.py"], {
+  const server = spawn(PYTHON, ["run_server.py"], {
     cwd: ROOT,
     env: {
       ...process.env,
