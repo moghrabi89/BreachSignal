@@ -2,6 +2,36 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.2.0] — 2026-11-06
+
+### BreachSignal v1.2.0 — Authorized Validation Workers v1 (Application Mapping + Safe Validation Workers)
+- **Application Mapping Subsystem (`ApplicationMapper`)**:
+  - Implemented passive, bounded HTML/JS crawler (`backend/adaptive/workers/app_mapper.py`) with strict limits (`max_pages=20`, `max_depth=2`, `timeout=15s`, `concurrency=4`).
+  - Extracted comprehensive web topology: pages, endpoints, forms, scripts, OpenAPI documents, and auth surfaces.
+  - Safe HTML/JS parser with SSRF boundary guards (`allowed_host` restriction, loopback/private IP blocking).
+- **Safe Validation Workers**:
+  - **`SecurityPostureValidator`**: Context-aware non-destructive HTTP/TLS checks (HSTS header missing/weak, plaintext downgrade, CSP missing/unsafe, clickjacking defense, MIME sniffing, referrer policy, cookie Secure/HttpOnly flags, CORS credentials wildcard, debug HTTP methods TRACE/TRACK, status page disclosure).
+  - **`ApiContractValidator`**: OpenAPI 3.x and Swagger 2.0 schema parser (JSON/YAML), operation extraction, path-template correlation (`/users/{id}` vs observed `/users/42`), shadow/undocumented API detection (`UNDOCUMENTED_API_ENDPOINT` with INFO hypothesis semantics), deprecated operations exposed, weak authentication schemes, and external `$ref` blocking (`SCHEMA_EXTERNAL_REF_BLOCKED`).
+  - Strictly read-only probing (GET/HEAD/OPTIONS only; mutation methods POST/PUT/PATCH/DELETE strictly blocked).
+- **Evidence Graph & Adaptive Intelligence Integration**:
+  - Extended SQLite Schema v8 graph models with `APPLICATION`, `PAGE`, `ENDPOINT`, `FORM`, `SCRIPT`, `AUTH_SURFACE`, `OPENAPI_DOCUMENT`, and `API_ENDPOINT` entity types.
+  - Normalized observations: `APPLICATION_TOPOLOGY`, `SECURITY_POSTURE_ASSESSMENT`, `POSTURE_FINDING`, `API_CONTRACT_ASSESSMENT`, `API_CONTRACT_FINDING`, `UNDOCUMENTED_API_ENDPOINT`.
+  - Added hypothesis rules (`APPLICATION_SURFACE_UNKNOWN`, `APPLICATION_MAPPING_STALE`, `UNDOCUMENTED_API_SURFACE_REQUIRES_REVIEW`, `API_CONTRACT_UNVERIFIED`).
+  - Added planner rules (`MAP_APPLICATION`, `VALIDATE_POSTURE`, `VALIDATE_API_CONTRACT`) governed by `LOCAL_SAFE` Policy Gate.
+  - Saturated/idempotent cross-run optimization: zero redundant executions on unchanged state.
+  - Material delta reactivation: targeted re-execution upon new API routes or topology changes.
+- **Frontend Application Intelligence UX**:
+  - Dedicated UI panel in Adaptive tab (`APP_INTELLIGENCE`) with 4 sub-sections:
+    1. Mapping Summary (metric cards for pages, endpoints, APIs, forms, scripts, OpenAPI docs, auth surfaces, and completeness badge).
+    2. Material Changes (categorized delta cards for new/removed endpoints, forms, APIs, scripts, auth surfaces).
+    3. Authorized Worker Activity (structured audit table with selection rationale, Policy Gate result, execution status, findings count, duration).
+    4. Validation Results (status badges: PASS, OBSERVED, CONFIRMED_ABSENT, NOT_APPLICABLE, QUERY_FAILED, BLOCKED, SKIPPED).
+  - Strict security guarantee: zero unsafe `innerHTML` (pure DOM APIs), and absolute prohibition of misleading claims ("SAFE", "SECURE", "NO VULNERABILITIES").
+- **Verification & Quality Gates**:
+  - 226 comprehensive tests with 100% pass rate.
+  - 86% overall code coverage across `backend/`.
+  - Zero warnings or errors on Ruff, MyPy, and Bandit SAST.
+
 ## [1.1.1] — 2026-11-05
 
 ### BreachSignal v1.1.1 — HIBP Evidence Integrity & Adaptive Integration

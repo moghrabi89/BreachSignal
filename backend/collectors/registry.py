@@ -7,6 +7,24 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 
+from backend.adaptive.workers.api_validator import (
+    NAME as API_VALIDATOR_NAME,
+)
+from backend.adaptive.workers.api_validator import (
+    collect_api_validation,
+)
+from backend.adaptive.workers.app_mapper import (
+    NAME as APP_MAPPER_NAME,
+)
+from backend.adaptive.workers.app_mapper import (
+    collect_app_mapping,
+)
+from backend.adaptive.workers.posture_validator import (
+    NAME as POSTURE_VALIDATOR_NAME,
+)
+from backend.adaptive.workers.posture_validator import (
+    collect_posture_validation,
+)
 from backend.collectors import (
     cert_transparency,
     demo,
@@ -150,6 +168,9 @@ ADAPTIVE_SAFE_COLLECTORS: dict[str, tuple[Collector, int]] = {
     cert_transparency.NAME: (cert_transparency.collect, 2),
     github_live.NAME: (github_live.collect, 3),
     hibp.NAME: (hibp.collect, 4),
+    APP_MAPPER_NAME: (collect_app_mapping, 3),
+    POSTURE_VALIDATOR_NAME: (collect_posture_validation, 3),
+    API_VALIDATOR_NAME: (collect_api_validation, 3),
 }
 
 

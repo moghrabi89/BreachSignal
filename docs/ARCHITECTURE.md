@@ -1,4 +1,4 @@
-# Architecture — BreachSignal 1.1.1
+# Architecture — BreachSignal 1.2.0
 
 ## Deployment contract
 
@@ -234,3 +234,45 @@ SSOT; release tests verify restored adaptive readback and FK integrity.
 
 There is no LLM in Adaptive Intelligence v1 and no new offensive scanner,
 broker, Postgres/Neon dependency, multi-tenant control plane, or PWA shell.
+
+## Authorized Validation Workers v1 (v1.2.0)
+
+BreachSignal v1.2.0 introduces the Authorized Validation Workers layer, transitioning from passive observation to active, bounded application understanding:
+
+```text
+Discovery / Initial Observation
+  -> ApplicationMapper (Passive crawler & HTML/JS parser)
+  -> Evidence Graph Integration (APPLICATION, PAGE, ENDPOINT, FORM, SCRIPT, AUTH_SURFACE, OPENAPI_DOCUMENT)
+  -> HypothesisEngine (APPLICATION_SURFACE_UNKNOWN, API_CONTRACT_UNVERIFIED)
+  -> DeterministicPlanner (Priority scoring & material delta gating)
+  -> LOCAL_SAFE PolicyGate (Authorization & boundary enforcement)
+  -> Authorized Workers:
+     * SecurityPostureValidator (Non-destructive HTTP/TLS posture checks)
+     * ApiContractValidator (OpenAPI 3.x / Swagger 2.0 contract verification)
+  -> Normalized Evidence (POSTURE_FINDING, API_CONTRACT_FINDING, UNDOCUMENTED_API_ENDPOINT)
+  -> Saturation / Idempotent Caching (Zero redundant executions)
+  -> Frontend Application Intelligence UX (Pure DOM, zero unsafe innerHTML)
+```
+
+### 1. Application Mapping Subsystem (`ApplicationMapper`)
+- Operates strictly within caller-specified boundaries (`allowed_host`, private/loopback IP rejection).
+- Passive crawl limits: `max_pages=20`, `max_depth=2`, `timeout=15s`, `concurrency=4`.
+- Extracts structured topology: pages, endpoints, forms, scripts, OpenAPI specifications, and auth surfaces.
+
+### 2. Authorized Safe Validation Workers
+- **`SecurityPostureValidator`**:
+  - Context-aware HTTP/TLS checks using read-only requests (`GET`/`HEAD`).
+  - Covers HSTS, CSP, Cookies (Secure/HttpOnly/SameSite), CORS wildcard credentials, debug methods (`TRACE`/`TRACK`), and internal status leakage.
+- **`ApiContractValidator`**:
+  - OpenAPI 3.x and Swagger 2.0 schema parsing (JSON and YAML).
+  - External `$ref` blocking (`SCHEMA_EXTERNAL_REF_BLOCKED`) to prevent SSRF.
+  - Path-template correlation (`/users/{id}` vs observed `/users/42`).
+  - Identifies shadow/undocumented API routes (`UNDOCUMENTED_API_ENDPOINT`) as hypotheses with INFO severity.
+  - Detects deprecated exposed routes and missing security declarations.
+  - Strictly read-only (`GET`/`HEAD`/`OPTIONS`); mutation methods (`POST`, `PUT`, `PATCH`, `DELETE`) are strictly rejected.
+
+### 3. Governance and Safety Invariants
+- `LOCAL_SAFE` policy profile permits safe internal analysis while blocking external and mutation requests.
+- Idempotent cross-run optimization: identical state yields zero redundant worker executions and saturates immediately.
+- Material delta reactivation: changes in topology or new routes reactivate targeted validation workers.
+- The UI adheres strictly to non-misleading semantics: never renders "SAFE", "SECURE", or "NO VULNERABILITIES".

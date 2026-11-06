@@ -316,6 +316,15 @@ class HypothesisEngine:
         )
         if surface_change:
             created.append(surface_change)
+        created.extend(
+            self._generate_application_hypotheses(
+                run_id=run_id,
+                target=target,
+                snapshot=snapshot,
+                evidence_rows=evidence_rows,
+                delta=delta,
+            )
+        )
 
         # Return a canonical database readback rather than in-memory objects.
         return self.summaries_for_run(run_id)
@@ -750,6 +759,212 @@ class HypothesisEngine:
             str(evidence["id"]),
             reason=f"Material surface delta detected ({len(relevant)} change(s)).",
         )
+
+    def _generate_application_hypotheses(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        snapshot: dict[str, Any],
+        evidence_rows: list[dict[str, Any]],
+        delta: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+
+        # Scope guard: only generate application hypotheses when application mapping
+        # is in scope (via delta, trigger, or presence of application topology in graph).
+        app_in_scope = (
+            bool(delta.get("app_delta"))
+            or bool(delta.get("app_surface"))
+            or str(delta.get("trigger", "")) in {"APP_MAPPER", "APPLICATION_MAPPING", "WEB_MAP"}
+            or any(
+                str(e.get("entity_type")) in {"APPLICATION", "PAGE", "FORM", "SCRIPT", "OPENAPI_DOCUMENT", "AUTH_SURFACE"}
+                for e in snapshot.get("entities", [])
+            )
+            or any(
+                str(o.get("observation_type", "")).startswith("APPLICATION_")
+                for o in snapshot.get("observations", [])
+            )
+        )
+        if not app_in_scope:
+            return results
+
+        # Find web surface evidence: Live Surface OSINT with http_security or web endpoint/technology
+        surface_evidence = next(
+            (
+                row
+                for row in evidence_rows
+                if str(row.get("collector", "")).startswith("Live Surface OSINT")
+                and self._evidence_origin(row) == "LIVE"
+                and any(k in str(row.get("observation_value_json", "")) for k in ("http_security", "server_banner", "final_url"))
+            ),
+            None,
+        )
+        if not surface_evidence:
+            surface_evidence = next(
+                (
+                    row
+                    for row in evidence_rows
+                    if self._evidence_origin(row) in self.LIVE_OR_MANUAL
+                    and str(row.get("observation_type", "")).startswith("APPLICATION_")
+                ),
+                None,
+            )
+        if not surface_evidence:
+            surface_evidence = next(
+                (
+                    row
+                    for row in evidence_rows
+                    if self._evidence_origin(row) in self.LIVE_OR_MANUAL
+                ),
+                None,
+            )
+        if not surface_evidence:
+            return results
+
+        entities = snapshot.get("entities", [])
+        has_app_entity = any(
+            str(e.get("entity_type")) == "APPLICATION"
+            and str(e.get("natural_key", "")).lower() == target.lower()
+            for e in entities
+        )
+        observations = snapshot.get("observations", [])
+        topo_obs = next(
+            (
+                o for o in observations
+                if str(o.get("observation_type")) == "APPLICATION_TOPOLOGY"
+            ),
+            None,
+        )
+
+        if not has_app_entity or not topo_obs:
+            hypothesis = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.APPLICATION_SURFACE_UNKNOWN,
+                natural_key=f"app-surface:{target}",
+                statement=(
+                    f"Web surface evidence observed for '{target}', but application topology "
+                    "is unmapped; passive application mapping is recommended."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypothesis["id"]),
+                    str(surface_evidence["id"]),
+                    reason="Web surface observed without application topology mapping.",
+                )
+            )
+        else:
+            is_first_run = bool(delta.get("is_first_run", False))
+            is_stale_or_incomplete = False
+            raw_val = topo_obs.get("value_json", "{}")
+            try:
+                topo_val = json.loads(raw_val) if isinstance(raw_val, str) else raw_val
+            except (TypeError, ValueError):
+                topo_val = {}
+            if isinstance(topo_val, dict):
+                comp = str(topo_val.get("completeness", "")).upper()
+                if comp in {"FAILED", "PARTIAL", "LIMIT_REACHED"}:
+                    is_stale_or_incomplete = True
+
+            if not is_first_run and delta:
+                material_count = sum(
+                    len(delta.get(k, []))
+                    for k in (
+                        "added_entities",
+                        "removed_entities",
+                        "added_relationships",
+                        "removed_relationships",
+                        "changed_observations",
+                    )
+                )
+                if material_count > 0:
+                    is_stale_or_incomplete = True
+
+            if is_stale_or_incomplete:
+                app_evidence = next(
+                    (
+                        row for row in evidence_rows
+                        if str(row.get("observation_type")) in {
+                            "APPLICATION_TOPOLOGY",
+                            "APPLICATION_MAPPING_FAILURE",
+                        }
+                    ),
+                    surface_evidence,
+                )
+                hypothesis = self.create_hypothesis(
+                    run_id=run_id,
+                    target=target,
+                    hypothesis_type=HypothesisType.APPLICATION_MAPPING_STALE,
+                    natural_key=f"app-stale:{target}",
+                    statement=(
+                        f"Application mapping for '{target}' is stale or incomplete relative "
+                        "to material surface changes; passive application mapping retest is recommended."
+                    ),
+                )
+                results.append(
+                    self.support_hypothesis(
+                        str(hypothesis["id"]),
+                        str(app_evidence["id"]),
+                        reason="Application mapping is stale or incomplete relative to current surface delta.",
+                    )
+                )
+
+        # Check API surface hypotheses when an OpenAPI document or shadow API observations exist
+        has_openapi_doc = any(
+            str(e.get("entity_type")) == "OPENAPI_DOCUMENT"
+            for e in entities
+        ) or any(
+            str(o.get("observation_type")) == "APPLICATION_OPENAPI_DISCOVERED"
+            for o in observations
+        )
+        api_assessment_obs = next(
+            (o for o in observations if str(o.get("observation_type")) == "API_CONTRACT_ASSESSMENT"),
+            None,
+        )
+        undocumented_obs = [
+            o for o in observations if str(o.get("observation_type")) == "UNDOCUMENTED_API_ENDPOINT"
+        ]
+
+        if undocumented_obs:
+            hypo_undoc = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.UNDOCUMENTED_API_SURFACE_REQUIRES_REVIEW,
+                natural_key=f"api-undoc:{target}",
+                statement=(
+                    f"Undocumented API surface detected for '{target}' ({len(undocumented_obs)} endpoint(s)); "
+                    "contract exposure review and verification is recommended."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypo_undoc["id"]),
+                    str(surface_evidence["id"]),
+                    reason="Undocumented endpoints observed outside documented OpenAPI specification.",
+                )
+            )
+        elif has_openapi_doc and not api_assessment_obs:
+            hypo_api = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.API_CONTRACT_UNVERIFIED,
+                natural_key=f"api-unverified:{target}",
+                statement=(
+                    f"API specification or endpoints discovered for '{target}', but API contract "
+                    "validation has not been conducted; contract and exposure verification is recommended."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypo_api["id"]),
+                    str(surface_evidence["id"]),
+                    reason="OpenAPI schema or API endpoints discovered without contract validation.",
+                )
+            )
+
+        return results
 
     def _first_evidence(
         self,

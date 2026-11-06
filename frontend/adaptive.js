@@ -21,19 +21,116 @@
     return new Intl.DateTimeFormat("ar-JO",{dateStyle:"medium",timeStyle:"short"}).format(date);
   }
   function statusLabel(value){
-    var labels={CREATED:"تم الإنشاء",RUNNING:"قيد التشغيل",COMPLETED:"مكتملة",FAILED:"فشلت",SATURATED:"وصلت إلى التشبع",OPEN:"مفتوحة",SUPPORTED:"مدعومة",WEAKENED:"أضعفها الدليل",CONTRADICTED:"تعارضها أدلة",CONFIRMED:"مؤكدة بالأدلة",REJECTED:"مرفوضة",SELECTED:"مختار",SKIPPED:"متخطى",BLOCKED:"محجوب بالسياسة",DEFERRED:"مؤجل",EXECUTED_YIELD:"نُفّذ وأنتج دليلاً",EXECUTED_NO_YIELD:"نُفّذ دون دليل جديد",SKIPPED_DUPLICATE:"تخطي لتكرار الإجراء",BLOCKED_SCOPE:"محجوب خارج النطاق"};
+    var labels={
+      CREATED:"تم الإنشاء",RUNNING:"قيد التشغيل",COMPLETED:"مكتملة",FAILED:"فشلت",SATURATED:"وصلت إلى التشبع",
+      OPEN:"مفتوحة",SUPPORTED:"مدعومة",WEAKENED:"أضعفها الدليل",CONTRADICTED:"تعارضها أدلة",CONFIRMED:"مؤكدة بالأدلة",REJECTED:"مرفوضة",
+      SELECTED:"مختار",SKIPPED:"متخطى",BLOCKED:"محجوب بالسياسة",DEFERRED:"مؤجل",
+      EXECUTED_YIELD:"نُفّذ وأنتج دليلاً",EXECUTED_NO_YIELD:"نُفّذ دون دليل جديد",SKIPPED_DUPLICATE:"تخطي لتكرار الإجراء",BLOCKED_SCOPE:"محجوب خارج النطاق",
+      COMPLETE:"مكتمل",PARTIAL:"جزئي",LIMIT_REACHED:"بلغ الحد الأقصى",NOT_MAPPED:"غير مستكشف بعد",
+      PASS:"مطابق للفحص",OBSERVED:"مرصود",CONFIRMED_ABSENT:"مؤكد الغياب",NOT_APPLICABLE:"غير منطبق",
+      QUERY_FAILED:"فشل الاستعلام",OBSERVED_NOT_DOCUMENTED:"مرصود غير موثق"
+    };
     return labels[String(value||"").toUpperCase()]||String(value||"—");
   }
   function actionLabel(value){
-    var labels={SURFACE_RECHECK:"إعادة فحص السطح",DNS_RECHECK:"إعادة فحص DNS",BOUNDED_DNS_RETRY:"إعادة محاولة DNS محدودة",EXTERNAL_SCAN_RECHECK:"إعادة فحص خارجي",SATURATION_REVIEW:"مراجعة التشبع"};
+    var labels={
+      SURFACE_RECHECK:"إعادة فحص السطح",DNS_RECHECK:"إعادة فحص DNS",BOUNDED_DNS_RETRY:"إعادة محاولة DNS محدودة",
+      EXTERNAL_SCAN_RECHECK:"إعادة فحص خارجي",SATURATION_REVIEW:"مراجعة التشبع",
+      MAP_APPLICATION:"استكشاف بنية وتطبيق الويب",
+      VALIDATE_POSTURE:"التحقق من الوضع الأمني للتطبيق",
+      VALIDATE_API_CONTRACT:"التحقق من عقد ومواصفة API",
+      HTTP_PROBE:"فحص اتصال HTTP",
+      SCHEMA_FETCH:"جلب مواصفة API"
+    };
     return labels[String(value||"").toUpperCase()]||String(value||"—");
   }
   function hypothesisLabel(value){
-    var labels={NEW_SUBDOMAIN_REQUIRES_SURFACE_REVIEW:"نطاق فرعي جديد يحتاج مراجعة السطح",TECHNOLOGY_EXPOSURE_REQUIRES_CONTEXT:"تقنية مكشوفة تحتاج سياقاً إضافياً",DNS_HYGIENE_GAP:"فجوة محتملة في نظافة DNS",EXTERNAL_SCAN_SIGNAL_REQUIRES_CORRELATION:"إشارة فحص خارجي تحتاج ربطاً",SURFACE_CHANGE_REQUIRES_RETEST:"تغير في السطح يحتاج إعادة تحقق"};
+    var labels={
+      NEW_SUBDOMAIN_REQUIRES_SURFACE_REVIEW:"نطاق فرعي جديد يحتاج مراجعة السطح",
+      TECHNOLOGY_EXPOSURE_REQUIRES_CONTEXT:"تقنية مكشوفة تحتاج سياقاً إضافياً",
+      DNS_HYGIENE_GAP:"فجوة محتملة في نظافة DNS",
+      EXTERNAL_SCAN_SIGNAL_REQUIRES_CORRELATION:"إشارة فحص خارجي تحتاج ربطاً",
+      SURFACE_CHANGE_REQUIRES_RETEST:"تغير في السطح يحتاج إعادة تحقق",
+      APPLICATION_SURFACE_UNKNOWN:"بنية التطبيق غير مستكشفة بعد",
+      APPLICATION_MAPPING_STALE:"خريطة التطبيق قديمة وتحتاج تحديثاً",
+      UNDOCUMENTED_API_SURFACE_REQUIRES_REVIEW:"واجهات API غير موثقة تحتاج مراجعة",
+      API_CONTRACT_UNVERIFIED:"عقد API يحتاج تحققاً وقراءة للمواصفة"
+    };
     return labels[String(value||"").toUpperCase()]||String(value||"—");
   }
+  function collectorLabel(value){
+    var labels={
+      ApplicationMapper:"مستكشف التطبيق (ApplicationMapper)",
+      SecurityPostureValidator:"مدقق الوضع الأمني (SecurityPostureValidator)",
+      ApiContractValidator:"مدقق عقد API (ApiContractValidator)",
+      CertificateTransparencyCollector:"شفافية الشهادات (CT)",
+      DnsResolverCollector:"محلل DNS",
+      SurfaceScannerCollector:"فاحص السطح (HTTP/TLS)",
+      UrlscanCollector:"Urlscan.io",
+      HibpCollector:"Have I Been Pwned (HIBP)"
+    };
+    return labels[String(value||"")]||String(value||"—");
+  }
+  function ruleLabel(value){
+    var labels={
+      TLS_V1_0_V1_1_SUPPORTED:"دعم بروتوكولات TLS القديمة (TLS 1.0/1.1)",
+      HSTS_HEADER_MISSING:"غياب ترويسة HSTS للأمان الصارم",
+      COOKIES_MISSING_SECURE_HTTPONLY:"كوكيز تفتقر إلى خصائص Secure / HttpOnly",
+      CORS_WILDCARD_ON_AUTHENTICATED_ROUTE:"ترخيص CORS عام (*) على مسار مصادق عليه",
+      DEBUG_HTTP_METHODS_ENABLED:"تفعيل أساليب HTTP تصحيحية (TRACE/TRACK)",
+      STATUS_PAGE_LEAK:"تسريب صفحات حالة داخلية أو بيئات تشغيل",
+      UNDOCUMENTED_API_ENDPOINT:"نقطة نهاية API مرصودة وغير موثقة في المواصفة",
+      DEPRECATED_ENDPOINT_EXPOSED:"نقطة نهاية مهملة (Deprecated) معروضة",
+      SECURITY_MISSING_ON_OPERATION:"غياب تعريفات الأمان والمصادقة عن العملية",
+      WEAK_AUTH_SCHEME:"استخدام مخطط مصادقة ضعيف أو غير مشفر",
+      SCHEMA_EXTERNAL_REF_BLOCKED:"حجب مراجع خارجية ($ref) لحماية بيئة التنفيذ",
+      QUERY_FAILED:"تعذر استيفاء الاستعلام بالكامل"
+    };
+    return labels[String(value||"")]||String(value||"—");
+  }
+  function validationBadge(status,severity){
+    var st=String(status||"").toUpperCase();
+    var sev=String(severity||"").toUpperCase();
+    var cls="badge";
+    if(st==="PASS"||st==="CONFIRMED_ABSENT")cls="badge badge-emerald";
+    else if(st==="OBSERVED"||st==="OBSERVED_NOT_DOCUMENTED"){
+      cls=(sev==="CRITICAL"||sev==="HIGH")?"badge badge-crimson":"badge badge-amber";
+    }else if(st==="QUERY_FAILED"||st==="BLOCKED"){
+      cls="badge badge-amber";
+    }else if(st==="FAILED"){
+      cls="badge badge-crimson";
+    }
+    return node("span",cls,statusLabel(st));
+  }
+  function completenessBadge(status){
+    var st=String(status||"UNKNOWN").toUpperCase();
+    var cls="badge";
+    if(st==="COMPLETE")cls="badge badge-cyan";
+    else if(st==="PARTIAL"||st==="LIMIT_REACHED")cls="badge badge-amber";
+    else if(st==="FAILED")cls="badge badge-crimson";
+    return node("span",cls,statusLabel(st));
+  }
+  function severityBadge(severity){
+    var sev=String(severity||"INFO").toUpperCase();
+    var cls="badge";
+    if(sev==="CRITICAL"||sev==="HIGH")cls="badge badge-crimson";
+    else if(sev==="MEDIUM"||sev==="WARN")cls="badge badge-amber";
+    else if(sev==="LOW")cls="badge badge-cyan";
+    return node("span",cls,sev);
+  }
   function stopLabel(value){
-    var labels={COMPLETED:"اكتملت الدورة دون حاجة إلى إجراء إضافي.",NO_MATERIAL_DELTA:"لم تتغير الأدلة بصورة مادية، لذلك أُغلقت الفروع الزائدة.",REPEATED_NO_YIELD:"تكررت إجراءات دون إنتاج دليل جديد، فتم إيقاف الفرع.",DUPLICATE_OR_RETRY_SATURATION:"الإجراءات المتبقية مكررة أو بلغت حد إعادة المحاولة.",HYPOTHESES_CLOSED:"كل الفرضيات ذات الصلة أصبحت مغلقة.",MAX_COLLECTOR_EXECUTIONS:"تم بلوغ الحد الآمن لعدد عمليات الجمع في الدورة.",MAX_PLANNER_ITERATIONS:"تم بلوغ الحد الآمن لعدد دورات التخطيط.",RUN_TIMEOUT:"توقفت الدورة عند حد الزمن الآمن.",CANCELLED:"أُلغيت الدورة قبل استكمال التنفيذ.",NO_SELECTED_ACTION:"لم يجد المخطط إجراءً تالياً مبرراً."};
+    var labels={
+      COMPLETED:"اكتملت الدورة دون حاجة إلى إجراء إضافي.",
+      NO_MATERIAL_DELTA:"لم تتغير الأدلة بصورة مادية، لذلك أُغلقت الفروع الزائدة.",
+      REPEATED_NO_YIELD:"تكررت إجراءات دون إنتاج دليل جديد، فتم إيقاف الفرع.",
+      DUPLICATE_OR_RETRY_SATURATION:"الإجراءات المتبقية مكررة أو بلغت حد إعادة المحاولة.",
+      HYPOTHESES_CLOSED:"كل الفرضيات ذات الصلة أصبحت مغلقة.",
+      MAX_COLLECTOR_EXECUTIONS:"تم بلوغ الحد الآمن لعدد عمليات الجمع في الدورة.",
+      MAX_PLANNER_ITERATIONS:"تم بلوغ الحد الآمن لعدد دورات التخطيط.",
+      RUN_TIMEOUT:"توقفت الدورة عند حد الزمن الآمن.",
+      CANCELLED:"أُلغيت الدورة قبل استكمال التنفيذ.",
+      NO_SELECTED_ACTION:"لم يجد المخطط إجراءً تالياً مبرراً."
+    };
     var normalized=String(value||"").toUpperCase();
     if(labels[normalized])return labels[normalized];
     if(normalized.indexOf("FAILED:")===0)return "فشلت الدورة أثناء التنفيذ؛ راجع سجل التدقيق.";
@@ -134,7 +231,8 @@
     var counts=detail.counts||{};
     var delta=detail.material_delta||{};
     var loop=run.provenance&&run.provenance.adaptive_loop_result?run.provenance.adaptive_loop_result:{};
-    var observations=(payload.observations||[]).filter(function(item){return item.observation_type!=="COLLECTOR_RAW";});
+    var rawObservations=payload.observations||[];
+    var observations=rawObservations.filter(function(item){return item.observation_type!=="COLLECTOR_RAW";});
     var hypotheses=payload.hypotheses||[];
     var decisions=payload.decisions||[];
     var groups=[
@@ -150,6 +248,7 @@
     summary.appendChild(summaryCard("سلامة القراءة",detail.integrity_ok?"PASS":"CHECK","SQLite schema v"+fmtNumber(detail.schema_version)));
     container.appendChild(summary);
 
+    // Changes Section
     var changes=panel("WHAT_CHANGED","ما الذي تغيّر؟");
     changes.id="adaptive-material-section";
     var hasChanges=false;
@@ -169,11 +268,254 @@
     if(!hasChanges)changes.appendChild(node("div","adaptive-inline-empty","لا يوجد تغير مادي مقارنة بالحالة السابقة."));
     container.appendChild(changes);
 
+    // === Application Intelligence Panel (Phase 8) ===
+    var appIntel=panel("APP_INTELLIGENCE","ذكاء واستكشاف التطبيق والتحقق الآمن (Application Intelligence)");
+    appIntel.id="adaptive-app-intelligence-section";
+
+    // 1. Mapping Summary Sub-section
+    var topoObs=observations.find(function(o){return o.observation_type==="APPLICATION_TOPOLOGY";});
+    var topo=topoObs&&topoObs.value&&typeof topoObs.value==="object"?topoObs.value:null;
+    var apiAssessmentObs=observations.find(function(o){return o.observation_type==="API_CONTRACT_ASSESSMENT";});
+    var apiAssessment=apiAssessmentObs&&apiAssessmentObs.value&&typeof apiAssessmentObs.value==="object"?apiAssessmentObs.value:null;
+    var postureAssessmentObs=observations.find(function(o){return o.observation_type==="SECURITY_POSTURE_ASSESSMENT";});
+    var postureAssessment=postureAssessmentObs&&postureAssessmentObs.value&&typeof postureAssessmentObs.value==="object"?postureAssessmentObs.value:null;
+
+    function countObs(type){
+      return observations.filter(function(o){return o.observation_type===type;}).length;
+    }
+
+    var pagesCount=topo&&topo.pages_count!==undefined?topo.pages_count:countObs("APPLICATION_PAGE_DISCOVERED");
+    var endpointsCount=topo&&topo.endpoints_count!==undefined?topo.endpoints_count:countObs("APPLICATION_ENDPOINT_DISCOVERED");
+    var formsCount=topo&&topo.forms_count!==undefined?topo.forms_count:countObs("APPLICATION_FORM_DISCOVERED");
+    var scriptsCount=topo&&topo.scripts_count!==undefined?topo.scripts_count:countObs("APPLICATION_SCRIPT_DISCOVERED");
+    var authSurfacesCount=topo&&topo.auth_surfaces_count!==undefined?topo.auth_surfaces_count:countObs("APPLICATION_AUTH_SURFACE_DISCOVERED");
+    var openapiDocsCount=topo&&topo.openapi_docs_count!==undefined?topo.openapi_docs_count:(apiAssessment&&apiAssessment.schema_url?1:countObs("APPLICATION_OPENAPI_DISCOVERED"));
+    var apisCount=apiAssessment&&apiAssessment.total_operations!==undefined?apiAssessment.total_operations:(apiAssessment&&apiAssessment.documented_paths_count!==undefined?apiAssessment.documented_paths_count:countObs("UNDOCUMENTED_API_ENDPOINT"));
+
+    var mappingCompleteness=(topo&&topo.completeness)||(apiAssessment&&apiAssessment.completeness)||(endpointsCount>0?"COMPLETE":"NOT_MAPPED");
+    var mappingDuration=topo&&topo.crawl_duration_ms?fmtNumber(topo.crawl_duration_ms)+" ms":(topoObs&&topoObs.provenance&&topoObs.provenance.duration_ms?fmtNumber(topoObs.provenance.duration_ms)+" ms":"—");
+
+    var summarySection=node("div","app-intel-sub-section");
+    var summaryHeader=node("div","app-intel-sub-header");
+    summaryHeader.appendChild(node("h4","","ملخص استكشاف طوبولوجيا التطبيق (Application Mapping Summary)"));
+    var summaryHeaderMeta=node("div");
+    summaryHeaderMeta.appendChild(completenessBadge(mappingCompleteness));
+    summaryHeader.appendChild(summaryHeaderMeta);
+    summarySection.appendChild(summaryHeader);
+
+    var mappingGrid=node("div","app-mapping-grid");
+    function appCard(label,val,sub){
+      var card=node("div","app-mapping-card");
+      card.appendChild(node("span","",label));
+      card.appendChild(node("strong","",val));
+      card.appendChild(node("small","",sub));
+      return card;
+    }
+    mappingGrid.appendChild(appCard("صفحات الويب (Pages)",fmtNumber(pagesCount),"تم استكشافها"));
+    mappingGrid.appendChild(appCard("نقاط النهاية (Endpoints)",fmtNumber(endpointsCount),"مسارات نشطة"));
+    mappingGrid.appendChild(appCard("واجهات برمجة التطبيقات (APIs)",fmtNumber(apisCount),apiAssessment&&apiAssessment.spec_version?("OpenAPI "+apiAssessment.spec_version):"عمليات ومسارات"));
+    mappingGrid.appendChild(appCard("النماذج (Forms)",fmtNumber(formsCount),"حقول إدخال مدققة"));
+    mappingGrid.appendChild(appCard("السكربتات (Scripts)",fmtNumber(scriptsCount),"ملفات جافاسكربت"));
+    mappingGrid.appendChild(appCard("وثائق OpenAPI",fmtNumber(openapiDocsCount),openapiDocsCount?"مواصفة مقروءة":"غير متوفرة"));
+    mappingGrid.appendChild(appCard("أسطح المصادقة (Auth Surfaces)",fmtNumber(authSurfacesCount),"صفحات دخول وتسجيل"));
+    mappingGrid.appendChild(appCard("اكتمال الاستكشاف والمدة",statusLabel(mappingCompleteness),"المدة: "+mappingDuration));
+    summarySection.appendChild(mappingGrid);
+    appIntel.appendChild(summarySection);
+
+    // 2. Material Changes Sub-section
+    var changesSection=node("div","app-intel-sub-section");
+    var changesHeader=node("div","app-intel-sub-header");
+    changesHeader.appendChild(node("h4","","التغييرات المادية في طوبولوجيا التطبيق (Material Changes)"));
+    changesSection.appendChild(changesHeader);
+
+    var appChanges=[
+      {
+        title:"نقاط نهاية مضافة (New Endpoints)",
+        items:(delta.added_entities||[]).filter(function(k){return k.indexOf("ENDPOINT:")===0||k.indexOf("PAGE:")===0;})
+          .concat((delta.added_observations||[]).filter(function(k){return k.indexOf("APPLICATION_ENDPOINT_DISCOVERED:")===0||k.indexOf("APPLICATION_PAGE_DISCOVERED:")===0;}))
+      },
+      {
+        title:"نقاط نهاية محذوفة (Endpoints Removed)",
+        items:(delta.removed_entities||[]).filter(function(k){return k.indexOf("ENDPOINT:")===0||k.indexOf("PAGE:")===0;})
+          .concat((delta.removed_observations||[]).filter(function(k){return k.indexOf("APPLICATION_ENDPOINT_DISCOVERED:")===0||k.indexOf("APPLICATION_PAGE_DISCOVERED:")===0;}))
+      },
+      {
+        title:"نماذج جديدة (New Forms)",
+        items:(delta.added_entities||[]).filter(function(k){return k.indexOf("FORM:")===0;})
+          .concat((delta.added_observations||[]).filter(function(k){return k.indexOf("APPLICATION_FORM_DISCOVERED:")===0;}))
+      },
+      {
+        title:"واجهات API جديدة (New APIs / Shadow APIs)",
+        items:(delta.added_entities||[]).filter(function(k){return k.indexOf("API_ENDPOINT:")===0||k.indexOf("OPENAPI_DOCUMENT:")===0;})
+          .concat((delta.added_observations||[]).filter(function(k){return k.indexOf("UNDOCUMENTED_API_ENDPOINT:")===0||k.indexOf("API_CONTRACT_FINDING:")===0;}))
+      },
+      {
+        title:"سكربتات برمجية جديدة (New Scripts)",
+        items:(delta.added_entities||[]).filter(function(k){return k.indexOf("SCRIPT:")===0;})
+          .concat((delta.added_observations||[]).filter(function(k){return k.indexOf("APPLICATION_SCRIPT_DISCOVERED:")===0;}))
+      },
+      {
+        title:"أسطح مصادقة جديدة (New Auth Surfaces)",
+        items:(delta.added_entities||[]).filter(function(k){return k.indexOf("AUTH_SURFACE:")===0;})
+          .concat((delta.added_observations||[]).filter(function(k){return k.indexOf("APPLICATION_AUTH_SURFACE_DISCOVERED:")===0;}))
+      }
+    ];
+
+    var hasAppChanges=false;
+    var appChangesGrid=node("div","app-delta-group");
+    appChanges.forEach(function(cat){
+      if(!cat.items.length)return;
+      hasAppChanges=true;
+      var card=node("div","adaptive-delta-card");
+      var head=node("div","adaptive-delta-head");
+      head.appendChild(node("strong","",cat.title));
+      head.appendChild(badge(fmtNumber(cat.items.length),"badge-cyan"));
+      card.appendChild(head);
+      var list=node("ul");
+      cat.items.slice(0,6).forEach(function(it){list.appendChild(node("li","",it));});
+      card.appendChild(list);
+      if(cat.items.length>6)card.appendChild(node("small","","+ "+fmtNumber(cat.items.length-6)+" عناصر أخرى"));
+      appChangesGrid.appendChild(card);
+    });
+
+    if(hasAppChanges){
+      changesSection.appendChild(appChangesGrid);
+    }else{
+      changesSection.appendChild(node("div","adaptive-inline-empty","لم تسفر هذه الدورة عن تغييرات مادية جديدة في بنية أو نقاط نهاية التطبيق (No material delta in application surface)."));
+    }
+    appIntel.appendChild(changesSection);
+
+    // 3. Worker Activity Sub-section
+    var workerSection=node("div","app-intel-sub-section");
+    var workerHeader=node("div","app-intel-sub-header");
+    workerHeader.appendChild(node("h4","","نشاط عمال التحقق المصرح لهم (Authorized Worker Activity)"));
+    workerSection.appendChild(workerHeader);
+
+    var appWorkerNames=["ApplicationMapper","SecurityPostureValidator","ApiContractValidator"];
+    var workerDecisions=decisions.filter(function(d){return appWorkerNames.indexOf(d.collector)!==-1;});
+    var workerRows=[];
+
+    appWorkerNames.forEach(function(wName){
+      var dec=workerDecisions.find(function(d){return d.collector===wName;});
+      var wObs=observations.filter(function(o){return o.collector===wName;});
+      if(!dec&&!wObs.length)return;
+
+      var reason=(dec&&(dec.reason||dec.rationale))||(wName==="ApplicationMapper"?"استكشاف طوبولوجيا وبنية التطبيق":(wName==="SecurityPostureValidator"?"فحص الوضع الأمني ومحددات النطاق":"التحقق من عقد ومواصفات API"));
+      var policyResult=(dec&&dec.decision==="BLOCKED")?node("span","badge badge-amber","محجوب بالسياسة (BLOCKED)"):node("span","badge badge-cyan","مصرح به (PASS)");
+      var execStatus=dec?dec.status:(wObs.length?"EXECUTED_YIELD":"SKIPPED");
+
+      var findingsCount=0;
+      var durationText="—";
+      if(wName==="ApplicationMapper"){
+        findingsCount=0;
+        if(topo&&topo.crawl_duration_ms)durationText=fmtNumber(topo.crawl_duration_ms)+" ms";
+      }else if(wName==="SecurityPostureValidator"){
+        findingsCount=countObs("POSTURE_FINDING")||(postureAssessment?postureAssessment.findings_count:0);
+        if(postureAssessmentObs&&postureAssessmentObs.provenance&&postureAssessmentObs.provenance.duration_ms){
+          durationText=fmtNumber(postureAssessmentObs.provenance.duration_ms)+" ms";
+        }
+      }else if(wName==="ApiContractValidator"){
+        findingsCount=countObs("API_CONTRACT_FINDING")+countObs("UNDOCUMENTED_API_ENDPOINT");
+        if(apiAssessmentObs&&apiAssessmentObs.provenance&&apiAssessmentObs.provenance.duration_ms){
+          durationText=fmtNumber(apiAssessmentObs.provenance.duration_ms)+" ms";
+        }
+      }
+
+      workerRows.push({
+        values:[
+          textPair(collectorLabel(wName),wName),
+          reason,
+          policyResult,
+          badge(statusLabel(execStatus),"adaptive-status-"+String(execStatus).toLowerCase()),
+          fmtNumber(findingsCount),
+          durationText
+        ]
+      });
+    });
+
+    if(workerRows.length){
+      workerSection.appendChild(table(["العامل (Worker)","سبب الاختيار (Trigger / Rationale)","فحص السياسة (Policy)","حالة التنفيذ","النتائج المرصودة","المدة"],workerRows));
+    }else{
+      workerSection.appendChild(node("div","adaptive-inline-empty","لم تتطلب هذه الدورة تشغيل عمال تحقق التطبيق (لم تكن هناك شروط تفعيل أو تم الوصول للتشبع مسبقاً)."));
+    }
+    appIntel.appendChild(workerSection);
+
+    // 4. Validation Results Sub-section
+    var validationSection=node("div","app-intel-sub-section");
+    var validationHeader=node("div","app-intel-sub-header");
+    validationHeader.appendChild(node("h4","","نتائج فحوصات الوضع الأمني وعقود API (Validation Results)"));
+    validationSection.appendChild(validationHeader);
+
+    var postureFindings=observations.filter(function(o){return o.observation_type==="POSTURE_FINDING";});
+    var apiFindings=observations.filter(function(o){return o.observation_type==="API_CONTRACT_FINDING";});
+    var undocApiObs=observations.filter(function(o){return o.observation_type==="UNDOCUMENTED_API_ENDPOINT";});
+
+    var validationItems=[];
+    postureFindings.forEach(function(o){
+      var v=o.value||{};
+      validationItems.push({
+        status:v.status||"OBSERVED",
+        severity:v.severity||"MEDIUM",
+        rule_id:v.rule_id||"POSTURE_CHECK",
+        target:v.target_url||v.url||run.target,
+        evidence:v.evidence||v.description||"—"
+      });
+    });
+    apiFindings.forEach(function(o){
+      var v=o.value||{};
+      var targetStr=(v.method?v.method+" ":"")+(v.path||run.target);
+      validationItems.push({
+        status:v.status||"OBSERVED",
+        severity:v.severity||"MEDIUM",
+        rule_id:v.rule_id||"API_CONTRACT_FINDING",
+        target:targetStr,
+        evidence:v.evidence||v.description||v.detail||"—"
+      });
+    });
+    undocApiObs.forEach(function(o){
+      var v=o.value||{};
+      validationItems.push({
+        status:"OBSERVED",
+        severity:"INFO",
+        rule_id:"UNDOCUMENTED_API_ENDPOINT",
+        target:v.path||o.natural_key||"—",
+        evidence:"مسار API نشط مرصود لم يرد في وثيقة OpenAPI المتاحة"
+      });
+    });
+
+    if(validationItems.length){
+      var valRows=validationItems.map(function(item){
+        return {
+          values:[
+            validationBadge(item.status,item.severity),
+            severityBadge(item.severity),
+            textPair(ruleLabel(item.rule_id),item.rule_id),
+            item.target||"—",
+            item.evidence||"—"
+          ]
+        };
+      });
+      validationSection.appendChild(table(["الحالة (Status)","الخطورة","فحص التحقق (Rule)","الهدف / المسار","الدليل المرصود"],valRows));
+    }else{
+      var safeEmptyBox=node("div","adaptive-inline-empty");
+      safeEmptyBox.appendChild(node("strong","","لم تسفر الفحوصات المنفذة عن أي انحرافات أو نتائج سلبية مرصودة."));
+      safeEmptyBox.appendChild(node("p","scan-footnote","ملاحظة: هذا الفحص محدود وآمن في نطاق أهدافه المصرح بها، ولا يُعتبر ضماناً شاملاً لخلو التطبيق من الثغرات."));
+      validationSection.appendChild(safeEmptyBox);
+    }
+
+    var disclaimer=node("div","app-disclaimer-note");
+    disclaimer.appendChild(node("strong","","مبدأ الحوكمة الآمنة: "));
+    disclaimer.appendChild(document.createTextNode("تخضع كافة أدوات استكشاف التطبيق وعمال التحقق لسياسة فحص صارمة، غير تخريبية، ومحدودة (Strictly non-destructive, read-only, and bounded). لا تمثل النتائج فحصاً شاملاً لكافة فئات الثغرات."));
+    validationSection.appendChild(disclaimer);
+
+    appIntel.appendChild(validationSection);
+    container.appendChild(appIntel);
+
     var evidence=panel("EVIDENCE","الأدلة المرصودة");
     evidence.id="adaptive-evidence-section";
     if(observations.length){
       var evidenceRows=observations.slice(0,80).map(function(item){
-        return {values:[originCell(item),item.observation_type||"—",textPair(item.natural_key,item.collector),Math.round(Number(item.confidence||0)*100)+"%",fmtTime(item.observed_at)]};
+        return {values:[originCell(item),item.observation_type||"—",textPair(item.natural_key,collectorLabel(item.collector)),Math.round(Number(item.confidence||0)*100)+"%",fmtTime(item.observed_at)]};
       });
       evidence.appendChild(table(["الأصل","نوع الدليل","القيمة / المصدر","الثقة","الرصد"],evidenceRows));
     }else evidence.appendChild(node("div","adaptive-inline-empty","لا توجد ملاحظات دليل قابلة للعرض في هذه الدورة."));
@@ -195,7 +537,7 @@
     if(decisions.length){
       var decisionRows=decisions.map(function(item){
         var target=item.input&&item.input.target?item.input.target:run.target;
-        return {className:"decision-"+String(item.decision||"").toLowerCase(),values:[badge(statusLabel(item.decision),"adaptive-decision-"+String(item.decision||"").toLowerCase()),textPair(actionLabel(item.action),item.collector),target||"—",item.reason||item.rationale||"—",item.policy_profile||item.policy_class||"—",statusLabel(item.status)]};
+        return {className:"decision-"+String(item.decision||"").toLowerCase(),values:[badge(statusLabel(item.decision),"adaptive-decision-"+String(item.decision||"").toLowerCase()),textPair(actionLabel(item.action),collectorLabel(item.collector)),target||"—",item.reason||item.rationale||"—",item.policy_profile||item.policy_class||"—",statusLabel(item.status)]};
       });
       decisionsPanel.appendChild(table(["القرار","الإجراء","الهدف","السبب","السياسة","حالة التنفيذ"],decisionRows));
     }else decisionsPanel.appendChild(node("div","adaptive-inline-empty","لا توجد قرارات مخطط محفوظة لهذه الدورة."));

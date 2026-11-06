@@ -1,6 +1,6 @@
-# BreachSignal 1.1.1 — منصة استخبارات تهديدات محلية موثوقة
+# BreachSignal 1.2.0 — منصة استخبارات تهديدات محلية موثوقة مع عمال التحقق المصرح لهم
 
-منصة CTI محلية بالكامل (FastAPI + SQLite + واجهة عربية) لربط الأصول بطبقات الرصد، وتقييم المخاطر بشكل قابل للتفسير، وتصدير النتائج بصيغة STIX 2.1. الإصدار 1.1.1 يرفع موثوقية أدلة Have I Been Pwned (HIBP) API v3 عبر ضبط سلامة الأدلة (Evidence Integrity)، وفصل قدرة الفحص (hibp_enabled)، والتكامل التكيفي كـ Adaptive Safe Collector ضمن بنية **واحدة لكل شركة (Single-Instance)** ومسؤول محلي واحد وقاعدة بيانات SQLite ومفاتيح API وإدارة جلسات آمنة.
+منصة CTI محلية بالكامل (FastAPI + SQLite + واجهة عربية) لربط الأصول بطبقات الرصد، وتقييم المخاطر بشكل قابل للتفسير، وتصدير النتائج بصيغة STIX 2.1. الإصدار 1.2.0 يضيف قدرة استكشاف طوبولوجيا وبنية تطبيقات الويب (Application Mapping) وعمال التحقق الآمن المصرح لهم (Authorized Validation Workers: SecurityPostureValidator و ApiContractValidator) المتكاملين مع محرك الذكاء التكيفي ورسم الأدلة البياني (Evidence Graph) ضمن بنية **واحدة لكل شركة (Single-Instance)** ومسؤول محلي واحد وقاعدة بيانات SQLite Schema v8 ومفاتيح API وإدارة جلسات آمنة.
 
 > **تنبيه جوهري:** الطبقات المسماة «محاكاة» لا تزحف إلى Tor أو Telegram أو أسواق بيانات المسروقات. البيانات التي تنتجها **بيانات عرض تجريبي حتمية** وموسومة `SIMULATED` و`[DEMO]`، وليست دليلاً على اختراق. الطبقات الحية الوحيدة هي Surface OSINT وCertificate Transparency وGitHub Code Search (عند وجود توكن) وurlscan.io (عند التفعيل الصريح) وHave I Been Pwned (عند توفر المفتاح). التفاصيل في [مصفوفة القدرات](#مصفوفة-القدرات-الحقيقية).
 
@@ -81,6 +81,9 @@ Collector evidence
 | urlscan.io (External Active Scan) | **LIVE شرطي** | إرسال الهدف خارجياً إلى urlscan.io عند التفعيل الصريح (`urlscan_enabled=true`)، والرؤية `unlisted` افتراضياً |
 | GitHub Code Search | **LIVE شرطي** | يعمل فقط عند ضبط `GITHUB_TOKEN`، وإلا يظهر `skipped` بوضوح |
 | Have I Been Pwned (HIBP) | **LIVE شرطي** | استعلام HIBP v3 لكشف اختراقات النطاق وعناوين البريد المسربة مع فصل الفشل عن الخلو من التسريبات والتكامل مع Adaptive Planner عند ضبط `HIBP_API_KEY`، وإلا `skipped` |
+| Application Mapping (`ApplicationMapper`) | **REAL (محلي وآمن)** | زاحف ومحلل HTML/JS غير تخريبي ومحدود الميزانية لاستكشاف صفحات ونقاط نهاية ونماذج وسكربتات ومواصفات OpenAPI وأسطح مصادقة التطبيق |
+| Security Posture Validator | **REAL (محلي وآمن)** | فحوصات سياقية للوضع الأمني بروتوكول HTTP/TLS (HSTS، CSP، CORS، Cookies، Debug methods) عبر طلبات GET/HEAD فقط |
+| API Contract Validator | **REAL (محلي وآمن)** | قراءة وتحليل مواصفات OpenAPI 3.x / Swagger 2.0 وكشف واجهات API غير الموثقة (Shadow APIs) والعمليات المهملة ومطابقة المسارات، مع حجب مراجع `$ref` الخارجية |
 | Code & Paste Recon | **SIMULATED** | بيانات حتمية؛ لا يتم استدعاء GitHub/GitLab/Pastebin |
 | Stealer Log Monitor | **SIMULATED + إدخال يدوي حقيقي** | سجلات تجريبية؛ ويوجد محلل يدوي يخفي كلمات المرور ولا يخزنها |
 | TELEINT (Telegram/Discord) | **SIMULATED** | لا يوجد اتصال بأي API تراسل |
@@ -378,5 +381,7 @@ MIT — انظر [LICENSE](LICENSE).
 ---
 
 ## الإصدار
+
+**v1.2.0** — برنامج عمال التحقق المصرح لهم (Authorized Validation Workers v1) واستكشاف طوبولوجيا التطبيق (Application Mapping)، عمال الفحص الآمن (`SecurityPostureValidator` و `ApiContractValidator`)، ربط الأدلة مع رسم بياني SQLite Schema v8، وإدارة الحالة التكيفية بواجهة مستخدم متقدمة وآمنة.
 
 **v1.1.1** — سلامة أدلة Have I Been Pwned (HIBP Evidence Integrity)، فصل حالات الفشل عن الخلو من التسريبات (QUERY_FAILED != NO_BREACHES)، فصل قدرة الفحص (hibp_enabled)، تكامل Safe Collector مع Adaptive Intelligence، وتصحيح دلالات MITRE ATT&CK وSTIX 2.1.

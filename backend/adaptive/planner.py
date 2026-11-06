@@ -12,6 +12,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 from backend.adaptive.contracts import PlannerDecisionType, stable_adaptive_id
+from backend.adaptive.workers.api_validator import NAME as API_VALIDATOR_COLLECTOR
+from backend.adaptive.workers.app_mapper import NAME as APP_MAPPER_COLLECTOR
+from backend.adaptive.workers.posture_validator import NAME as POSTURE_VALIDATOR_COLLECTOR
 from backend.collectors.cert_transparency import NAME as CT_COLLECTOR
 from backend.collectors.dns_hygiene import NAME as DNS_COLLECTOR
 from backend.collectors.github_live import NAME as GITHUB_COLLECTOR
@@ -54,6 +57,9 @@ class RuleRegistry:
         "SURFACE_CHANGE",
         "REPEATED_NO_YIELD",
         "BREACH_INTELLIGENCE",
+        "APPLICATION_MAPPING",
+        "POSTURE_VALIDATION",
+        "API_CONTRACT_VALIDATION",
     )
     DNS_FAILURES = {"TIMEOUT", "QUERY_FAILED", "MALFORMED_RESPONSE"}
 
@@ -178,6 +184,87 @@ class RuleRegistry:
                     )
                 )
 
+            elif hypothesis_type == "APPLICATION_SURFACE_UNKNOWN":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="APPLICATION_MAPPING",
+                        trigger="web surface observed without application topology mapping",
+                        action_type="MAP_APPLICATION",
+                        collector_name=APP_MAPPER_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=18.0,
+                        execution_cost=8.0,
+                        policy_risk=0.0,
+                        policy_class="LOCAL_SAFE",
+                    )
+                )
+
+            elif hypothesis_type == "APPLICATION_MAPPING_STALE":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="APPLICATION_MAPPING",
+                        trigger="stale or incomplete application mapping with material delta",
+                        action_type="MAP_APPLICATION",
+                        collector_name=APP_MAPPER_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=18.0 if not no_delta else 2.0,
+                        expected_information_gain=16.0,
+                        execution_cost=8.0,
+                        policy_risk=0.0,
+                        policy_class="LOCAL_SAFE",
+                    )
+                )
+
+            elif hypothesis_type == "UNDOCUMENTED_API_SURFACE_REQUIRES_REVIEW":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="API_CONTRACT_VALIDATION",
+                        trigger="undocumented API surface detected, contract verification required",
+                        action_type="VALIDATE_API_CONTRACT",
+                        collector_name=API_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "OPENAPI_DOCUMENT", target)
+                        or self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=18.0 if not no_delta else 2.0,
+                        expected_information_gain=18.0,
+                        execution_cost=5.0,
+                        policy_risk=0.0,
+                        policy_class="LOCAL_SAFE",
+                    )
+                )
+
+            elif hypothesis_type == "API_CONTRACT_UNVERIFIED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="API_CONTRACT_VALIDATION",
+                        trigger="discovered OpenAPI document or API surface requires contract verification",
+                        action_type="VALIDATE_API_CONTRACT",
+                        collector_name=API_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "OPENAPI_DOCUMENT", target)
+                        or self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=18.0 if not no_delta else 2.0,
+                        expected_information_gain=18.0,
+                        execution_cost=5.0,
+                        policy_risk=0.0,
+                        policy_class="LOCAL_SAFE",
+                    )
+                )
+
         for evidence in evidence_rows:
             observation_type = str(evidence.get("observation_type", ""))
             if not observation_type.startswith("DNS_"):
@@ -257,6 +344,161 @@ class RuleRegistry:
                     evidence_strength=20.0 if not is_redundant else 5.0,
                     novelty=18.0 if not is_redundant else 2.0,
                     expected_information_gain=16.0 if not is_redundant else 4.0,
+                    execution_cost=5.0,
+                    policy_risk=0.0,
+                    policy_class="LOCAL_SAFE",
+                )
+            )
+
+        has_app_delta = False
+        app_stale_or_failed = False
+        app_recent_authoritative = False
+
+        for item in material_delta.get("added_entities", []):
+            item_str = str(item).lower()
+            if any(k in item_str for k in ("page:", "form:", "script:", "application:", "openapi_document:", "auth_surface:")):
+                has_app_delta = True
+        for item in material_delta.get("added_observations", []):
+            item_str = str(item).lower()
+            if "application" in item_str:
+                has_app_delta = True
+        if (
+            material_delta.get("app_delta")
+            or material_delta.get("app_surface")
+            or material_delta.get("trigger") in {"APP_MAPPER", "APPLICATION_MAPPING"}
+        ):
+            has_app_delta = True
+
+        for evidence in evidence_rows:
+            obs_type = str(evidence.get("observation_type", ""))
+            collector = str(evidence.get("collector", ""))
+            if "application" in collector.lower() or obs_type.startswith("APPLICATION_"):
+                try:
+                    val = json.loads(str(evidence.get("observation_value_json") or "{}"))
+                    details = val.get("details", {}) if isinstance(val, dict) else {}
+                    if not details and isinstance(val, dict):
+                        details = val
+                    comp = str(details.get("completeness", "")).upper()
+                    if comp == "COMPLETE":
+                        app_recent_authoritative = True
+                    elif comp in {"FAILED", "PARTIAL", "LIMIT_REACHED"}:
+                        app_stale_or_failed = True
+                except (TypeError, ValueError):
+                    pass
+
+        if has_app_delta or app_stale_or_failed:
+            is_redundant = app_recent_authoritative and no_delta
+            generated.append(
+                RuleCandidate(
+                    rule_id="APPLICATION_MAPPING",
+                    trigger=(
+                        "stale or failed application mapping requires refresh"
+                        if app_stale_or_failed
+                        else "material application delta observed"
+                    ),
+                    action_type="MAP_APPLICATION",
+                    collector_name=APP_MAPPER_COLLECTOR,
+                    target=target,
+                    hypothesis_id=None,
+                    target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                    or self._entity_id(snapshot, "DOMAIN", target),
+                    evidence_strength=20.0 if not is_redundant else 5.0,
+                    novelty=18.0 if not is_redundant else 2.0,
+                    expected_information_gain=16.0 if not is_redundant else 4.0,
+                    execution_cost=8.0,
+                    policy_risk=0.0,
+                    policy_class="LOCAL_SAFE",
+                )
+            )
+
+        # Security Posture Validator Governance
+        has_posture_trigger = (
+            bool(material_delta.get("posture_check"))
+            or str(material_delta.get("trigger", "")) in {"POSTURE", "POSTURE_VALIDATOR"}
+            or any("posture" in str(item).lower() for item in material_delta.get("added_observations", []))
+        )
+        has_app_topology = any(
+            str(e.get("entity_type")) in {"APPLICATION", "PAGE"}
+            for e in snapshot.get("entities", [])
+        )
+        posture_recent_authoritative = False
+        for evidence in evidence_rows:
+            obs_type = str(evidence.get("observation_type", ""))
+            collector = str(evidence.get("collector", ""))
+            if "posture" in collector.lower() or obs_type == "SECURITY_POSTURE_ASSESSMENT":
+                posture_recent_authoritative = True
+
+        if (has_app_topology and (has_posture_trigger or not posture_recent_authoritative)) or (has_posture_trigger and not no_delta):
+            is_posture_redundant = posture_recent_authoritative and no_delta
+            generated.append(
+                RuleCandidate(
+                    rule_id="POSTURE_VALIDATION",
+                    trigger=(
+                        "discovered application surface requires security posture validation"
+                        if not posture_recent_authoritative
+                        else "application delta requires security posture re-assessment"
+                    ),
+                    action_type="VALIDATE_POSTURE",
+                    collector_name=POSTURE_VALIDATOR_COLLECTOR,
+                    target=target,
+                    hypothesis_id=None,
+                    target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                    or self._entity_id(snapshot, "DOMAIN", target),
+                    evidence_strength=20.0 if not is_posture_redundant else 5.0,
+                    novelty=18.0 if not is_posture_redundant else 2.0,
+                    expected_information_gain=18.0 if not is_posture_redundant else 4.0,
+                    execution_cost=5.0,
+                    policy_risk=0.0,
+                    policy_class="LOCAL_SAFE",
+                )
+            )
+
+        # API Contract Validator Governance
+        has_api_trigger = (
+            bool(material_delta.get("api_check"))
+            or bool(material_delta.get("api_delta"))
+            or str(material_delta.get("trigger", "")) in {"API_VALIDATOR", "API_CONTRACT", "OPENAPI"}
+            or any(
+                str(item).startswith("APPLICATION_OPENAPI")
+                or "openapi" in str(item).lower()
+                or "undocumented_api" in str(item).lower()
+                for item in material_delta.get("added_observations", [])
+            )
+        )
+        has_api_topology = any(
+            str(e.get("entity_type")) == "OPENAPI_DOCUMENT"
+            for e in snapshot.get("entities", [])
+        ) or any(
+            str(o.get("observation_type")) in {"APPLICATION_OPENAPI_DISCOVERED", "UNDOCUMENTED_API_ENDPOINT"}
+            for o in snapshot.get("observations", [])
+        )
+        api_recent_authoritative = False
+        for evidence in evidence_rows:
+            obs_type = str(evidence.get("observation_type", ""))
+            collector = str(evidence.get("collector", ""))
+            if collector == API_VALIDATOR_COLLECTOR or obs_type == "API_CONTRACT_ASSESSMENT":
+                api_recent_authoritative = True
+
+        if (has_api_topology and (has_api_trigger or not api_recent_authoritative)) or (has_api_trigger and not no_delta):
+            is_api_redundant = api_recent_authoritative and no_delta
+            generated.append(
+                RuleCandidate(
+                    rule_id="API_CONTRACT_VALIDATION",
+                    trigger=(
+                        "discovered OpenAPI specification requires contract verification"
+                        if not api_recent_authoritative
+                        else "API surface delta requires contract re-validation"
+                    ),
+                    action_type="VALIDATE_API_CONTRACT",
+                    collector_name=API_VALIDATOR_COLLECTOR,
+                    target=target,
+                    hypothesis_id=None,
+                    target_entity_id=self._entity_id(snapshot, "OPENAPI_DOCUMENT", target)
+                    or self._entity_id(snapshot, "APPLICATION", target)
+                    or self._entity_id(snapshot, "DOMAIN", target),
+                    evidence_strength=20.0 if not is_api_redundant else 5.0,
+                    novelty=18.0 if not is_api_redundant else 2.0,
+                    expected_information_gain=18.0 if not is_api_redundant else 4.0,
                     execution_cost=5.0,
                     policy_risk=0.0,
                     policy_class="LOCAL_SAFE",
@@ -389,6 +631,9 @@ class PolicyGate:
         CT_COLLECTOR,
         GITHUB_COLLECTOR,
         HIBP_COLLECTOR,
+        APP_MAPPER_COLLECTOR,
+        POSTURE_VALIDATOR_COLLECTOR,
+        API_VALIDATOR_COLLECTOR,
     )
 
     def policy_for_run(self, run_id: str) -> dict[str, Any]:
@@ -419,6 +664,10 @@ class PolicyGate:
         if candidate.collector_name == URLSCAN_COLLECTOR:
             if not bool(policy.get("external_submission_allowed", False)):
                 return False, "External submission is disabled by LOCAL_SAFE policy."
+
+        if candidate.collector_name in {APP_MAPPER_COLLECTOR, POSTURE_VALIDATOR_COLLECTOR, API_VALIDATOR_COLLECTOR}:
+            if not candidate.target or not candidate.target.strip():
+                return False, f"Target must be non-empty for {candidate.collector_name}."
 
         allowed = {str(value) for value in policy.get("allowed_collectors", [])}
         if candidate.collector_name not in allowed:

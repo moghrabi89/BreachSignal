@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from backend.adaptive.contracts import stable_adaptive_id
+from backend.adaptive.contracts import stable_adaptive_id, utc_now_iso
 from backend.adaptive.graph import EvidenceGraphService
 from backend.adaptive.hypotheses import HypothesisEngine
 from backend.adaptive.normalizer import EvidenceBundle, ObservationNormalizer
@@ -316,6 +316,13 @@ class AdaptiveRunService:
                         "iterations": iterations,
                         "collector_executions": executions,
                         "stop_reason": stop_reason,
+                        "last_material_change": utc_now_iso() if (final_delta.get("added_entities") or final_delta.get("added_observations")) else None,
+                        "last_authoritative_at": utc_now_iso() if terminal_status in {"COMPLETED", "SATURATED"} else None,
+                        "yield_history": {
+                            "iterations": iterations,
+                            "executions": executions,
+                            "has_material_yield": bool(final_delta.get("added_entities") or final_delta.get("added_observations")),
+                        },
                     }
                 },
             )

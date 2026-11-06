@@ -7,11 +7,16 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from backend.adaptive import DeterministicPlanner, EvidenceGraphService, HypothesisEngine, ObservationNormalizer
-from backend.collectors.base import CollectorOutcome
-from backend.collectors.surface_osint import NAME as SURFACE_COLLECTOR
-from backend.collectors.urlscan import NAME as URLSCAN_COLLECTOR
-from backend.database import Database
+from backend.adaptive import (  # noqa: E402
+    DeterministicPlanner,
+    EvidenceGraphService,
+    HypothesisEngine,
+    ObservationNormalizer,
+)
+from backend.collectors.base import CollectorOutcome  # noqa: E402
+from backend.collectors.surface_osint import NAME as SURFACE_COLLECTOR  # noqa: E402
+from backend.collectors.urlscan import NAME as URLSCAN_COLLECTOR  # noqa: E402
+from backend.database import Database  # noqa: E402
 
 
 def main() -> None:

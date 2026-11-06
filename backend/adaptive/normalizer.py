@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from backend.adaptive.app_contracts import normalize_app_url
 from backend.adaptive.contracts import stable_adaptive_id
 from backend.collectors.base import CollectorOutcome
 
@@ -135,6 +136,43 @@ class ObservationNormalizer:
                     target, run_id, root, outcome, entities, relationships, observations,
                     evidence_links
                 )
+            elif outcome.name.startswith("ApplicationMapper") or outcome.name.startswith("Application Mapper"):
+                self._normalize_application_mapping(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
+            elif outcome.name.startswith("SecurityPostureValidator") or outcome.name.startswith("Security Posture"):
+                self._normalize_posture_validation(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
+            elif outcome.name.startswith("ApiContractValidator") or outcome.name.startswith("API Contract"):
+                self._normalize_api_contract_validation(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
+
+        mapping_metadata: dict[str, Any] | None = None
+        for outcome in outcomes:
+            if "mapping_completeness" in outcome.details:
+                mapping_metadata = outcome.details["mapping_completeness"]
+            elif "completeness" in outcome.details and "Application" in outcome.name:
+                comp = str(outcome.details["completeness"]).upper()
+                mapping_metadata = {
+                    "status": comp,
+                    "complete": comp == "COMPLETE",
+                    "partial": comp == "PARTIAL",
+                    "limit_reached": comp == "LIMIT_REACHED",
+                    "failed": comp == "FAILED",
+                }
+
+        run_provenance: dict[str, Any] = {
+            "normalizer": self.VERSION,
+            "source": "existing_collectors",
+            "collector_count": len(outcomes),
+        }
+        if mapping_metadata:
+            run_provenance["mapping_completeness"] = mapping_metadata
 
         run = {
             "id": run_id,
@@ -146,11 +184,7 @@ class ObservationNormalizer:
             "completed_at": _now(),
             "created_at": created_at,
             "updated_at": _now(),
-            "provenance": {
-                "normalizer": self.VERSION,
-                "source": "existing_collectors",
-                "collector_count": len(outcomes),
-            },
+            "provenance": run_provenance,
         }
         return EvidenceBundle(
             run=run,
@@ -655,6 +689,845 @@ class ObservationNormalizer:
                 source_entity_id=root["id"],
                 target_entity_id=technology["id"],
                 relationship_type="URLSCAN_SERVER",
+                provenance=provenance,
+            )
+
+    def normalize_mapping_result(
+        self,
+        *,
+        target: str,
+        run_id: str,
+        result: Any,
+        previous_run_id: str | None = None,
+        trigger: str = "APPLICATION_MAPPER",
+    ) -> EvidenceBundle:
+        outcome = result.as_collector_outcome()
+        return self.normalize_outcomes(
+            target=target,
+            run_id=run_id,
+            outcomes=[outcome],
+            previous_run_id=previous_run_id,
+            trigger=trigger,
+        )
+
+    def _normalize_application_mapping(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+
+        app_entity = self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="APPLICATION",
+            natural_key=clean_target,
+            label=f"Application [{clean_target}]",
+            attributes={"identity_key": stable_adaptive_id("app-entity", "APPLICATION", clean_target)},
+        )
+        self._add_relationship(
+            relationships,
+            run_id=run_id,
+            source_entity_id=root["id"],
+            target_entity_id=app_entity["id"],
+            relationship_type="EXPOSES_APPLICATION",
+            provenance=provenance,
+        )
+
+        observed_at = self._observed_at(details)
+
+        topology_summary = {
+            "target": clean_target,
+            "completeness": details.get("completeness", "COMPLETE"),
+            "pages_count": len(details.get("pages", [])),
+            "endpoints_count": len(details.get("endpoints", [])),
+            "forms_count": len(details.get("forms", [])),
+            "scripts_count": len(details.get("scripts", [])),
+            "openapi_docs_count": len(details.get("openapi_docs", [])),
+            "auth_surfaces_count": len(details.get("auth_surfaces", [])),
+            "failures_count": len(details.get("failures", [])),
+        }
+        topo_obs = self._add_observation(
+            observations,
+            run_id=run_id,
+            entity_id=app_entity["id"],
+            collector=outcome.name,
+            observation_type="APPLICATION_TOPOLOGY",
+            natural_key=f"topology:{clean_target}",
+            value=topology_summary,
+            confidence=1.0,
+            provenance=provenance,
+            observed_at=observed_at,
+        )
+        self._add_evidence(
+            evidence_links,
+            run_id=run_id,
+            observation_id=topo_obs["id"],
+            entity_id=app_entity["id"],
+            evidence_type="APPLICATION_TOPOLOGY",
+            artifact_ref=f"topology:{clean_target}",
+            provenance=provenance,
+        )
+
+        for page in details.get("pages", []):
+            page_url = str(page.get("discovered_url") or page.get("url") or "")
+            norm = normalize_app_url(page_url, allowed_host=clean_target)
+            if norm:
+                page_key = norm.identity_url
+                page_ent = self._ensure_entity(
+                    entities,
+                    run_id=run_id,
+                    target=clean_target,
+                    entity_type="PAGE",
+                    natural_key=page_key,
+                    label=norm.path,
+                    attributes={"url": norm.identity_url, "path": norm.path, "title": page.get("title", "")},
+                )
+                self._add_relationship(
+                    relationships,
+                    run_id=run_id,
+                    source_entity_id=app_entity["id"],
+                    target_entity_id=page_ent["id"],
+                    relationship_type="HAS_PAGE",
+                    provenance=provenance,
+                )
+                obs = self._add_observation(
+                    observations,
+                    run_id=run_id,
+                    entity_id=page_ent["id"],
+                    collector=outcome.name,
+                    observation_type="APPLICATION_PAGE_DISCOVERED",
+                    natural_key=page_key,
+                    value=page,
+                    confidence=float(page.get("confidence", 0.9)),
+                    provenance=provenance,
+                    observed_at=observed_at,
+                )
+                self._add_evidence(
+                    evidence_links,
+                    run_id=run_id,
+                    observation_id=obs["id"],
+                    entity_id=page_ent["id"],
+                    evidence_type="HTTP_PAGE",
+                    artifact_ref=page_key,
+                    provenance=provenance,
+                )
+
+        for endpoint in details.get("endpoints", []):
+            method = str(endpoint.get("method") or "GET").upper()
+            path = str(endpoint.get("path") or "/")
+            ep_key = f"{method} {path}"
+            etype = "API_ENDPOINT" if endpoint.get("is_api") else "ENDPOINT"
+            ep_ent = self._ensure_entity(
+                entities,
+                run_id=run_id,
+                target=clean_target,
+                entity_type=etype,
+                natural_key=ep_key,
+                label=ep_key,
+                attributes={
+                    "method": method,
+                    "path": path,
+                    "is_api": bool(endpoint.get("is_api", False)),
+                    "content_type": endpoint.get("content_type", ""),
+                },
+            )
+            self._add_relationship(
+                relationships,
+                run_id=run_id,
+                source_entity_id=app_entity["id"],
+                target_entity_id=ep_ent["id"],
+                relationship_type="EXPOSES_ENDPOINT",
+                provenance=provenance,
+            )
+            disc_from = str(endpoint.get("discovered_from") or "")
+            norm_disc = normalize_app_url(disc_from, allowed_host=clean_target) if disc_from else None
+            if norm_disc:
+                disc_page_ent = self._ensure_entity(
+                    entities,
+                    run_id=run_id,
+                    target=clean_target,
+                    entity_type="PAGE",
+                    natural_key=norm_disc.identity_url,
+                    label=norm_disc.path,
+                    attributes={"url": norm_disc.identity_url, "path": norm_disc.path},
+                )
+                self._add_relationship(
+                    relationships,
+                    run_id=run_id,
+                    source_entity_id=disc_page_ent["id"],
+                    target_entity_id=ep_ent["id"],
+                    relationship_type="REFERENCES_ENDPOINT",
+                    provenance=provenance,
+                )
+            obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=ep_ent["id"],
+                collector=outcome.name,
+                observation_type="APPLICATION_ENDPOINT_DISCOVERED",
+                natural_key=ep_key,
+                value=endpoint,
+                confidence=float(endpoint.get("confidence", 0.8)),
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=obs["id"],
+                entity_id=ep_ent["id"],
+                evidence_type="HTTP_ENDPOINT",
+                artifact_ref=ep_key,
+                provenance=provenance,
+            )
+
+        for form in details.get("forms", []):
+            action = str(form.get("action_url") or "/")
+            f_method = str(form.get("method") or "GET").upper()
+            src_url = str(form.get("source_url") or "")
+            norm_src = normalize_app_url(src_url, allowed_host=clean_target)
+            norm_act = normalize_app_url(action, base_url=src_url, allowed_host=clean_target)
+            form_key = f"{norm_src.path if norm_src else src_url} -> {f_method} {norm_act.path if norm_act else action}"
+            form_ent = self._ensure_entity(
+                entities,
+                run_id=run_id,
+                target=clean_target,
+                entity_type="FORM",
+                natural_key=form_key,
+                label=f"Form [{f_method} {norm_act.path if norm_act else action}]",
+                attributes={
+                    "action": norm_act.sanitized_url if norm_act else action,
+                    "method": f_method,
+                    "has_password": bool(form.get("has_password_field", False)),
+                    "is_auth": bool(form.get("is_auth_surface", False)),
+                },
+            )
+            if norm_src:
+                parent_page_ent = self._ensure_entity(
+                    entities,
+                    run_id=run_id,
+                    target=clean_target,
+                    entity_type="PAGE",
+                    natural_key=norm_src.identity_url,
+                    label=norm_src.path,
+                    attributes={"url": norm_src.identity_url, "path": norm_src.path},
+                )
+                self._add_relationship(
+                    relationships,
+                    run_id=run_id,
+                    source_entity_id=parent_page_ent["id"],
+                    target_entity_id=form_ent["id"],
+                    relationship_type="HAS_FORM",
+                    provenance=provenance,
+                )
+            if norm_act:
+                target_ep_ent = self._ensure_entity(
+                    entities,
+                    run_id=run_id,
+                    target=clean_target,
+                    entity_type="ENDPOINT",
+                    natural_key=f"{f_method} {norm_act.path}",
+                    label=f"{f_method} {norm_act.path}",
+                    attributes={"method": f_method, "path": norm_act.path},
+                )
+                self._add_relationship(
+                    relationships,
+                    run_id=run_id,
+                    source_entity_id=form_ent["id"],
+                    target_entity_id=target_ep_ent["id"],
+                    relationship_type="SUBMITS_TO",
+                    provenance=provenance,
+                )
+            obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=form_ent["id"],
+                collector=outcome.name,
+                observation_type="APPLICATION_FORM_DISCOVERED",
+                natural_key=form_key,
+                value=form,
+                confidence=float(form.get("confidence", 0.8)),
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=obs["id"],
+                entity_id=form_ent["id"],
+                evidence_type="HTML_FORM",
+                artifact_ref=form_key,
+                provenance=provenance,
+            )
+
+        for script in details.get("scripts", []):
+            script_url = str(script.get("script_url") or "")
+            norm_script = normalize_app_url(script_url, allowed_host=clean_target)
+            script_key = norm_script.identity_url if norm_script else script_url
+            script_ent = self._ensure_entity(
+                entities,
+                run_id=run_id,
+                target=clean_target,
+                entity_type="SCRIPT",
+                natural_key=script_key,
+                label=norm_script.path if norm_script else script_url,
+                attributes={
+                    "url": script_key,
+                    "is_external": bool(script.get("is_external", False)),
+                },
+            )
+            src_page_url = str(script.get("source_url") or "")
+            norm_src_page = normalize_app_url(src_page_url, allowed_host=clean_target)
+            if norm_src_page:
+                parent_p = self._ensure_entity(
+                    entities,
+                    run_id=run_id,
+                    target=clean_target,
+                    entity_type="PAGE",
+                    natural_key=norm_src_page.identity_url,
+                    label=norm_src_page.path,
+                    attributes={"url": norm_src_page.identity_url, "path": norm_src_page.path},
+                )
+                self._add_relationship(
+                    relationships,
+                    run_id=run_id,
+                    source_entity_id=parent_p["id"],
+                    target_entity_id=script_ent["id"],
+                    relationship_type="LOADS_SCRIPT",
+                    provenance=provenance,
+                )
+            for ref_ep in script.get("endpoints_referenced", []):
+                parts = str(ref_ep).split(" ", 1)
+                r_method = parts[0] if len(parts) == 2 else "GET"
+                r_path = parts[1] if len(parts) == 2 else parts[0]
+                ref_ent = self._ensure_entity(
+                    entities,
+                    run_id=run_id,
+                    target=clean_target,
+                    entity_type="API_ENDPOINT",
+                    natural_key=f"{r_method} {r_path}",
+                    label=f"{r_method} {r_path}",
+                    attributes={"method": r_method, "path": r_path, "is_api": True},
+                )
+                self._add_relationship(
+                    relationships,
+                    run_id=run_id,
+                    source_entity_id=script_ent["id"],
+                    target_entity_id=ref_ent["id"],
+                    relationship_type="REFERENCES_ENDPOINT",
+                    provenance=provenance,
+                )
+            obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=script_ent["id"],
+                collector=outcome.name,
+                observation_type="APPLICATION_SCRIPT_DISCOVERED",
+                natural_key=script_key,
+                value=script,
+                confidence=float(script.get("confidence", 0.8)),
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=obs["id"],
+                entity_id=script_ent["id"],
+                evidence_type="SCRIPT_TAG",
+                artifact_ref=script_key,
+                provenance=provenance,
+            )
+
+        for doc in details.get("openapi_docs", []):
+            schema_url = str(doc.get("schema_url") or "")
+            norm_doc = normalize_app_url(schema_url, allowed_host=clean_target)
+            doc_key = norm_doc.identity_url if norm_doc else schema_url
+            openapi_ent = self._ensure_entity(
+                entities,
+                run_id=run_id,
+                target=clean_target,
+                entity_type="OPENAPI_DOCUMENT",
+                natural_key=doc_key,
+                label=str(doc.get("title") or "OpenAPI Spec"),
+                attributes={
+                    "url": doc_key,
+                    "spec_version": str(doc.get("spec_version") or "3.0.0"),
+                    "title": str(doc.get("title") or ""),
+                    "endpoints_count": int(doc.get("endpoints_count", 0)),
+                },
+            )
+            self._add_relationship(
+                relationships,
+                run_id=run_id,
+                source_entity_id=app_entity["id"],
+                target_entity_id=openapi_ent["id"],
+                relationship_type="DEFINES_ENDPOINT",
+                provenance=provenance,
+            )
+            obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=openapi_ent["id"],
+                collector=outcome.name,
+                observation_type="APPLICATION_OPENAPI_DISCOVERED",
+                natural_key=doc_key,
+                value=doc,
+                confidence=float(doc.get("confidence", 0.9)),
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=obs["id"],
+                entity_id=openapi_ent["id"],
+                evidence_type="OPENAPI_SCHEMA",
+                artifact_ref=doc_key,
+                provenance=provenance,
+            )
+
+        for auth in details.get("auth_surfaces", []):
+            login_url = str(auth.get("login_url") or "")
+            auth_type = str(auth.get("auth_type") or "LOGIN_FORM")
+            auth_key = f"{auth_type}:{login_url}"
+            auth_ent = self._ensure_entity(
+                entities,
+                run_id=run_id,
+                target=clean_target,
+                entity_type="AUTH_SURFACE",
+                natural_key=auth_key,
+                label=f"AuthSurface [{auth_type}]",
+                attributes={
+                    "auth_type": auth_type,
+                    "login_url": login_url,
+                    "form_action": str(auth.get("form_action") or ""),
+                    "indicators": auth.get("indicators", []),
+                },
+            )
+            norm_login = normalize_app_url(login_url, allowed_host=clean_target)
+            if norm_login:
+                login_page_ent = self._ensure_entity(
+                    entities,
+                    run_id=run_id,
+                    target=clean_target,
+                    entity_type="PAGE",
+                    natural_key=norm_login.identity_url,
+                    label=norm_login.path,
+                    attributes={"url": norm_login.identity_url, "path": norm_login.path},
+                )
+                self._add_relationship(
+                    relationships,
+                    run_id=run_id,
+                    source_entity_id=login_page_ent["id"],
+                    target_entity_id=auth_ent["id"],
+                    relationship_type="REQUIRES_AUTH_HINT",
+                    provenance=provenance,
+                )
+            obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=auth_ent["id"],
+                collector=outcome.name,
+                observation_type="APPLICATION_AUTH_SURFACE",
+                natural_key=auth_key,
+                value=auth,
+                confidence=float(auth.get("confidence", 0.9)),
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=obs["id"],
+                entity_id=auth_ent["id"],
+                evidence_type="AUTH_SURFACE",
+                artifact_ref=auth_key,
+                provenance=provenance,
+            )
+
+        for failure in details.get("failures", []):
+            fail_key = f"{failure.get('error_type', 'UNKNOWN')}:{failure.get('source_url', '')}"
+            self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="APPLICATION_MAPPING_FAILURE",
+                natural_key=fail_key,
+                value=failure,
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+
+    def _normalize_posture_validation(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+
+        app_entity = self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="APPLICATION",
+            natural_key=clean_target,
+            label=f"Application [{clean_target}]",
+            attributes={"identity_key": stable_adaptive_id("app-entity", "APPLICATION", clean_target)},
+        )
+        self._add_relationship(
+            relationships,
+            run_id=run_id,
+            source_entity_id=root["id"],
+            target_entity_id=app_entity["id"],
+            relationship_type="EXPOSES_APPLICATION",
+            provenance=provenance,
+        )
+
+        observed_at = self._observed_at(details)
+        total_inspected = int(details.get("total_inspected", 0))
+        findings_list = details.get("findings") or outcome.findings or []
+
+        assessment_val = {
+            "target": clean_target,
+            "total_inspected": total_inspected,
+            "findings_count": len(findings_list),
+            "completeness": details.get("completeness", "COMPLETE"),
+            "stats": details.get("stats", {}),
+        }
+        obs = self._add_observation(
+            observations,
+            run_id=run_id,
+            entity_id=app_entity["id"],
+            collector=outcome.name,
+            observation_type="SECURITY_POSTURE_ASSESSMENT",
+            natural_key=f"posture:{clean_target}",
+            value=assessment_val,
+            confidence=1.0,
+            provenance=provenance,
+            observed_at=observed_at,
+        )
+        self._add_evidence(
+            evidence_links,
+            run_id=run_id,
+            observation_id=obs["id"],
+            entity_id=app_entity["id"],
+            evidence_type="POSTURE_ASSESSMENT",
+            artifact_ref=f"posture:{clean_target}",
+            provenance=provenance,
+        )
+
+        for ep in details.get("endpoint_results", []):
+            ep_url = str(ep.get("url") or "")
+            norm_ep = normalize_app_url(ep_url, allowed_host=clean_target)
+            if norm_ep:
+                ep_ent = self._ensure_entity(
+                    entities,
+                    run_id=run_id,
+                    target=clean_target,
+                    entity_type="ENDPOINT",
+                    natural_key=f"{ep.get('method', 'GET')} {norm_ep.path}",
+                    label=f"{ep.get('method', 'GET')} {norm_ep.path}",
+                    attributes={
+                        "url": norm_ep.identity_url,
+                        "path": norm_ep.path,
+                        "method": ep.get("method", "GET"),
+                        "status_code": ep.get("status_code", 200),
+                        "is_api": bool(ep.get("is_api", False)),
+                    },
+                )
+                self._add_relationship(
+                    relationships,
+                    run_id=run_id,
+                    source_entity_id=app_entity["id"],
+                    target_entity_id=ep_ent["id"],
+                    relationship_type="EXPOSES_ENDPOINT",
+                    provenance=provenance,
+                )
+
+        for finding in findings_list:
+            rule_id = str(finding.get("rule_id", "UNKNOWN"))
+            t_url = str(finding.get("target_url", clean_target))
+            finding_key = f"posture-finding:{rule_id}:{t_url}"
+            f_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="POSTURE_FINDING",
+                natural_key=finding_key,
+                value=dict(finding),
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=f_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="SECURITY_FINDING",
+                artifact_ref=finding_key,
+                provenance=provenance,
+            )
+
+    def _normalize_api_contract_validation(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+
+        app_entity = self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="APPLICATION",
+            natural_key=clean_target,
+            label=f"Application [{clean_target}]",
+            attributes={"identity_key": stable_adaptive_id("app-entity", "APPLICATION", clean_target)},
+        )
+        self._add_relationship(
+            relationships,
+            run_id=run_id,
+            source_entity_id=root["id"],
+            target_entity_id=app_entity["id"],
+            relationship_type="EXPOSES_APPLICATION",
+            provenance=provenance,
+        )
+
+        observed_at = self._observed_at(details)
+        schema_url = str(details.get("schema_url", ""))
+        spec_version = str(details.get("spec_version", ""))
+        title = str(details.get("title", ""))
+
+        openapi_entity: dict[str, Any] | None = None
+        if schema_url or spec_version:
+            openapi_key = schema_url or f"openapi:{clean_target}"
+            openapi_entity = self._ensure_entity(
+                entities,
+                run_id=run_id,
+                target=clean_target,
+                entity_type="OPENAPI_DOCUMENT",
+                natural_key=openapi_key,
+                label=f"OpenAPI Spec ({spec_version or '3.0'})",
+                attributes={
+                    "schema_url": schema_url,
+                    "spec_version": spec_version,
+                    "title": title,
+                    "total_operations": int(details.get("total_operations", 0)),
+                },
+            )
+            self._add_relationship(
+                relationships,
+                run_id=run_id,
+                source_entity_id=app_entity["id"],
+                target_entity_id=openapi_entity["id"],
+                relationship_type="DEFINES_ENDPOINT",
+                provenance=provenance,
+            )
+
+        # Record overall API contract assessment observation
+        assessment_val = {
+            "target": clean_target,
+            "schema_url": schema_url,
+            "spec_version": spec_version,
+            "title": title,
+            "total_operations": int(details.get("total_operations", 0)),
+            "documented_paths_count": len(details.get("documented_paths", [])),
+            "observed_paths_count": len(details.get("observed_paths", [])),
+            "undocumented_endpoints_count": len(details.get("undocumented_endpoints", [])),
+            "unobserved_endpoints_count": len(details.get("unobserved_endpoints", [])),
+            "deprecated_endpoints_count": len(details.get("deprecated_endpoints", [])),
+            "findings_count": len(details.get("findings", [])),
+            "completeness": str(details.get("completeness", "COMPLETE")).upper(),
+            "notes": outcome.notes,
+        }
+        assessment_obs = self._add_observation(
+            observations,
+            run_id=run_id,
+            entity_id=app_entity["id"],
+            collector=outcome.name,
+            observation_type="API_CONTRACT_ASSESSMENT",
+            natural_key=f"api_contract_assessment:{clean_target}",
+            value=assessment_val,
+            confidence=0.95,
+            provenance=provenance,
+            observed_at=observed_at,
+        )
+        self._add_evidence(
+            evidence_links,
+            run_id=run_id,
+            observation_id=assessment_obs["id"],
+            entity_id=app_entity["id"],
+            evidence_type="API_CONTRACT_METRICS",
+            artifact_ref="api_contract_summary",
+            provenance=provenance,
+        )
+        if openapi_entity:
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=assessment_obs["id"],
+                entity_id=openapi_entity["id"],
+                evidence_type="OPENAPI_SCHEMA_EVIDENCE",
+                artifact_ref=schema_url or "openapi.json",
+                provenance=provenance,
+            )
+
+        # Normalize operations as API_ENDPOINT entities
+        for op in details.get("operations", []):
+            if not isinstance(op, dict):
+                continue
+            op_path = str(op.get("path", "")).strip()
+            op_method = str(op.get("method", "GET")).upper()
+            if not op_path:
+                continue
+            ep_key = f"{clean_target}:{op_method}:{op_path}"
+            ep_entity = self._ensure_entity(
+                entities,
+                run_id=run_id,
+                target=clean_target,
+                entity_type="API_ENDPOINT",
+                natural_key=ep_key,
+                label=f"{op_method} {op_path}",
+                attributes={
+                    "path": op_path,
+                    "method": op_method,
+                    "requires_auth": bool(op.get("requires_auth", False)),
+                    "deprecated": bool(op.get("deprecated", False)),
+                    "summary": str(op.get("summary", "")),
+                },
+            )
+            self._add_relationship(
+                relationships,
+                run_id=run_id,
+                source_entity_id=app_entity["id"],
+                target_entity_id=ep_entity["id"],
+                relationship_type="EXPOSES_ENDPOINT",
+                provenance=provenance,
+            )
+            if openapi_entity:
+                self._add_relationship(
+                    relationships,
+                    run_id=run_id,
+                    source_entity_id=openapi_entity["id"],
+                    target_entity_id=ep_entity["id"],
+                    relationship_type="DEFINES_ENDPOINT",
+                    provenance=provenance,
+                )
+
+        # Normalize undocumented endpoints as API_ENDPOINT entities + observations
+        for undoc_path in details.get("undocumented_endpoints", []):
+            clean_undoc = str(undoc_path).strip()
+            if not clean_undoc:
+                continue
+            undoc_ep_key = f"{clean_target}:undoc:{clean_undoc}"
+            undoc_entity = self._ensure_entity(
+                entities,
+                run_id=run_id,
+                target=clean_target,
+                entity_type="API_ENDPOINT",
+                natural_key=undoc_ep_key,
+                label=f"[Undocumented] {clean_undoc}",
+                attributes={
+                    "path": clean_undoc,
+                    "is_api": True,
+                    "documented": False,
+                    "status": "OBSERVED_NOT_DOCUMENTED",
+                },
+            )
+            self._add_relationship(
+                relationships,
+                run_id=run_id,
+                source_entity_id=app_entity["id"],
+                target_entity_id=undoc_entity["id"],
+                relationship_type="EXPOSES_ENDPOINT",
+                provenance=provenance,
+            )
+            undoc_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=undoc_entity["id"],
+                collector=outcome.name,
+                observation_type="UNDOCUMENTED_API_ENDPOINT",
+                natural_key=f"undoc_api:{clean_target}:{clean_undoc}",
+                value={
+                    "target": clean_target,
+                    "path": clean_undoc,
+                    "status": "OBSERVED_NOT_DOCUMENTED",
+                    "review_required": True,
+                },
+                confidence=0.85,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=undoc_obs["id"],
+                entity_id=undoc_entity["id"],
+                evidence_type="SHADOW_API_EXPOSURE",
+                artifact_ref=clean_undoc,
+                provenance=provenance,
+            )
+
+        # Normalize findings as API_CONTRACT_FINDING observations
+        findings_list = details.get("findings") or outcome.findings or []
+        for finding in findings_list:
+            if not isinstance(finding, dict):
+                continue
+            rule_id = str(finding.get("rule_id", "API_CONTRACT_FINDING"))
+            f_path = str(finding.get("path", ""))
+            f_method = str(finding.get("method", ""))
+            finding_key = f"{rule_id}:{f_path}:{f_method}".rstrip(":")
+            f_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="API_CONTRACT_FINDING",
+                natural_key=f"api_finding:{clean_target}:{finding_key}",
+                value=finding,
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=f_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="SECURITY_FINDING",
+                artifact_ref=finding_key,
                 provenance=provenance,
             )
 

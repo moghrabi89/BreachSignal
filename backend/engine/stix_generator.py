@@ -15,8 +15,8 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-import stix2
-from stix2.v21 import AttackPattern, Bundle, Identity, Indicator, Relationship
+import stix2  # type: ignore[import-untyped]
+from stix2.v21 import AttackPattern, Bundle, Identity, Indicator, Relationship  # type: ignore[import-untyped]
 
 from backend.engine.nlp_extractor import ThreatEntityExtractor
 

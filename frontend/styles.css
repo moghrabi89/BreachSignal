@@ -1822,3 +1822,79 @@ body {
 .adaptive-stop-meta strong{color:var(--text-main)}
 @media(max-width:900px){.adaptive-concept-grid,.adaptive-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.adaptive-stop-panel{grid-template-columns:1fr}}
 @media(max-width:560px){.adaptive-concept-grid,.adaptive-summary-grid{grid-template-columns:1fr}.adaptive-hero-header,.adaptive-toolbar{align-items:stretch}.adaptive-run-picker{min-width:0;width:100%}.adaptive-intelligence-layout .cyber-panel{padding:1rem}}
+
+/* Application Intelligence & Safe Validation Workers (Phase 8) */
+.app-intel-sub-section {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.app-intel-sub-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.app-intel-sub-header h4 {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.app-mapping-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+.app-mapping-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: rgba(4, 7, 16, 0.55);
+  padding: 0.75rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.app-mapping-card span,
+.app-mapping-card small {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+.app-mapping-card strong {
+  color: var(--neon-cyan);
+  font-family: var(--font-code);
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+.app-delta-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+.app-disclaimer-note {
+  border-right: 3px solid var(--neon-cyan);
+  background: rgba(0, 242, 254, 0.05);
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  line-height: 1.6;
+}
+@media (max-width: 900px) {
+  .app-mapping-grid,
+  .app-delta-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .app-mapping-grid,
+  .app-delta-group {
+    grid-template-columns: 1fr;
+  }
+}
