@@ -181,6 +181,20 @@ class ObservationNormalizer:
                     target, run_id, root, outcome, entities, relationships, observations,
                     evidence_links
                 )
+            elif outcome.name in (
+                "SqlInjectionValidator",
+                "XssValidator",
+                "SstiValidator",
+                "SsrfValidator",
+                "LfiValidator",
+                "CommandInjectionValidator",
+                "ApiInputValidator",
+                "GraphqlInputValidator",
+            ):
+                self._normalize_dast_validation(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
 
         mapping_metadata: dict[str, Any] | None = None
         for outcome in outcomes:
@@ -2155,6 +2169,68 @@ class ObservationNormalizer:
                 observation_id=f_obs["id"],
                 entity_id=root["id"],
                 evidence_type="SECURITY_FINDING",
+                artifact_ref=f_key,
+                provenance=provenance,
+            )
+
+    def _normalize_dast_validation(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+        observed_at = self._observed_at(details)
+
+        app_entity = self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="APPLICATION",
+            natural_key=clean_target,
+            label=f"Application [{clean_target}]",
+            attributes={"identity_key": stable_adaptive_id("app-entity", "APPLICATION", clean_target)},
+        )
+
+        for finding in outcome.findings:
+            if not isinstance(finding, dict):
+                continue
+            f_title = str(finding.get("title", "Injection Finding"))
+            f_param = str(finding.get("parameter", "unknown"))
+            f_verdict = str(finding.get("verdict", "CONFIRMED"))
+            f_key = f"dast_finding:{outcome.name}:{clean_target}:{f_param}"
+            f_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="INJECTION_SIGNAL_OBSERVED",
+                natural_key=f_key,
+                value={
+                    "title": f_title,
+                    "parameter": f_param,
+                    "verdict": f_verdict,
+                    "proof_summary": finding.get("proof_summary", ""),
+                    "confidence": finding.get("confidence", 0.8),
+                    "evidence_id": finding.get("evidence_id", ""),
+                },
+                confidence=float(finding.get("confidence", 0.8)),
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=f_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="DAST_EXPLOITABILITY_EVIDENCE",
                 artifact_ref=f_key,
                 provenance=provenance,
             )

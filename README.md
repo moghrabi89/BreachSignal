@@ -1,4 +1,4 @@
-# BreachSignal 1.4.0 — منصة استخبارات تهديدات محلية موثوقة مع استكشاف التطبيق المصادق وتدقيق الصلاحيات وسير العمل
+# BreachSignal 1.5.0 — منصة استخبارات تهديدات محلية موثوقة مع الفحص الديناميكي والتحقق من ثغرات الحقن (DAST & Injection Validation v1)
 
 منصة CTI محلية بالكامل (FastAPI + SQLite + واجهة عربية) لربط الأصول بطبقات الرصد، وتقييم المخاطر بشكل قابل للتفسير، وتصدير النتائج بصيغة STIX 2.1. الإصدار 1.4.0 يقدم حزمة استكشاف وفحص التطبيقات المصادق عليها (Authenticated Application Understanding & Workflow Validation v1) عبر الزحف المصادق المقيد (`AuthenticatedApplicationMapper`)، ونمذجة حالات وانتقالات سير العمل (`Workflow` و `WorkflowTransition`)، ومدقق الفروقات بين الأدوار (`AuthenticatedDifferentialValidator`)، ومدقق حدود الجلسات وCSRF والانتقالات (`BoundaryValidator`)، مع حظر قاطع لأي تعديلات تلقائية (Mutation Guard)، المتكاملين تكاملاً كاملاً مع محرك التخطيط التكيفي ورسم الأدلة البياني (Evidence Graph) ضمن بنية **واحدة لكل شركة (Single-Instance)** ومسؤول محلي واحد وقاعدة بيانات SQLite Schema v8.
 

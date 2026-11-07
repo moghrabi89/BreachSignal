@@ -30,6 +30,14 @@ AUTH_MATRIX_COLLECTOR = "AuthorizationMatrixManager"
 AUTH_APP_MAPPER_COLLECTOR = "AuthenticatedApplicationMapper"
 AUTH_DIFF_VALIDATOR_COLLECTOR = "AuthenticatedDifferentialValidator"
 BOUNDARY_VALIDATOR_COLLECTOR = "BoundaryValidator"
+SQLI_VALIDATOR_COLLECTOR = "SqlInjectionValidator"
+XSS_VALIDATOR_COLLECTOR = "XssValidator"
+SSTI_VALIDATOR_COLLECTOR = "SstiValidator"
+SSRF_VALIDATOR_COLLECTOR = "SsrfValidator"
+LFI_VALIDATOR_COLLECTOR = "LfiValidator"
+CMD_VALIDATOR_COLLECTOR = "CommandInjectionValidator"
+API_INPUT_VALIDATOR_COLLECTOR = "ApiInputValidator"
+GQL_VALIDATOR_COLLECTOR = "GraphqlInputValidator"
 
 
 def _now() -> str:
@@ -83,6 +91,15 @@ class RuleRegistry:
         "VALIDATE_STATE_TRANSITION",
         "VALIDATE_CSRF_BOUNDARY",
         "RETEST_AUTHENTICATED_DELTA",
+        "VALIDATE_SQL_INJECTION",
+        "VALIDATE_XSS",
+        "VALIDATE_SSTI",
+        "VALIDATE_SSRF",
+        "VALIDATE_FILE_INCLUSION",
+        "VALIDATE_COMMAND_INJECTION",
+        "VALIDATE_API_INPUT",
+        "VALIDATE_GRAPHQL_INPUT",
+        "RETEST_INJECTION_FINDING",
     )
     DNS_FAILURES = {"TIMEOUT", "QUERY_FAILED", "MALFORMED_RESPONSE"}
 
@@ -452,6 +469,186 @@ class RuleRegistry:
                         execution_cost=6.0,
                         policy_risk=2.0,
                         policy_class="AUTHENTICATED_APP_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "SQL_INJECTION_SUSPECTED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_SQL_INJECTION",
+                        trigger="SQL injection indicators or relevant input parameters observed",
+                        action_type="VALIDATE_SQL_INJECTION",
+                        collector_name=SQLI_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=20.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="DAST_INJECTION_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "XSS_SUSPECTED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_XSS",
+                        trigger="Reflected parameter or XSS indicators warrant context verification",
+                        action_type="VALIDATE_XSS",
+                        collector_name=XSS_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=20.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="DAST_INJECTION_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "SSTI_SUSPECTED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_SSTI",
+                        trigger="Template rendering parameter observed requiring expression verification",
+                        action_type="VALIDATE_SSTI",
+                        collector_name=SSTI_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=20.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="DAST_INJECTION_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "SSRF_SUSPECTED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_SSRF",
+                        trigger="URL/URI parameter observed requiring loopback/callback boundary verification",
+                        action_type="VALIDATE_SSRF",
+                        collector_name=SSRF_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=20.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="DAST_INJECTION_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "FILE_INCLUSION_SUSPECTED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_FILE_INCLUSION",
+                        trigger="File or document path parameter observed requiring traversal verification",
+                        action_type="VALIDATE_FILE_INCLUSION",
+                        collector_name=LFI_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=20.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="DAST_INJECTION_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "COMMAND_INJECTION_SUSPECTED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_COMMAND_INJECTION",
+                        trigger="Host/system tool parameter observed requiring command separator verification",
+                        action_type="VALIDATE_COMMAND_INJECTION",
+                        collector_name=CMD_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=20.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="DAST_INJECTION_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "API_INPUT_VALIDATION_SUSPECTED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_API_INPUT",
+                        trigger="Typed API input surface requiring schema constraint verification",
+                        action_type="VALIDATE_API_INPUT",
+                        collector_name=API_INPUT_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=20.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="DAST_INJECTION_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "GRAPHQL_INPUT_SUSPECTED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_GRAPHQL_INPUT",
+                        trigger="GraphQL endpoint discovered with mapped operations/arguments",
+                        action_type="VALIDATE_GRAPHQL_INPUT",
+                        collector_name=GQL_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=20.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="DAST_INJECTION_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "INJECTION_FINDING_RETEST_REQUIRED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="RETEST_INJECTION_FINDING",
+                        trigger="Material change or delta warrants retesting injection finding",
+                        action_type="RETEST_INJECTION_FINDING",
+                        collector_name=SQLI_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=22.0,
+                        expected_information_gain=22.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="DAST_INJECTION_VALIDATION",
                     )
                 )
 
@@ -887,6 +1084,18 @@ class PolicyGate:
         BOUNDARY_VALIDATOR_COLLECTOR,
     )
 
+    DAST_COLLECTORS = (
+        *AUTHENTICATED_APP_COLLECTORS,
+        SQLI_VALIDATOR_COLLECTOR,
+        XSS_VALIDATOR_COLLECTOR,
+        SSTI_VALIDATOR_COLLECTOR,
+        SSRF_VALIDATOR_COLLECTOR,
+        LFI_VALIDATOR_COLLECTOR,
+        CMD_VALIDATOR_COLLECTOR,
+        API_INPUT_VALIDATOR_COLLECTOR,
+        GQL_VALIDATOR_COLLECTOR,
+    )
+
     def policy_for_run(
         self,
         run_id: str,
@@ -897,9 +1106,13 @@ class PolicyGate:
         max_auth_validations: int = 10,
     ) -> dict[str, Any]:
         now = _now()
+        is_dast = profile == "DAST_INJECTION_VALIDATION"
         is_auth_app = profile == "AUTHENTICATED_APP_VALIDATION"
-        is_auth = is_auth_app or profile == "AUTHORIZED_VALIDATION" or authorized_validation_allowed
-        if is_auth_app:
+        is_auth = is_dast or is_auth_app or profile == "AUTHORIZED_VALIDATION" or authorized_validation_allowed
+        if is_dast:
+            allowed = list(self.DAST_COLLECTORS)
+            active_profile = "DAST_INJECTION_VALIDATION"
+        elif is_auth_app:
             allowed = list(self.AUTHENTICATED_APP_COLLECTORS)
             active_profile = "AUTHENTICATED_APP_VALIDATION"
         elif is_auth:
@@ -935,9 +1148,9 @@ class PolicyGate:
         if candidate.collector_name == AUTH_MATRIX_COLLECTOR:
             return True, "Authorization matrix compilation is analytical and LOCAL_SAFE."
 
-        if candidate.policy_class in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION"):
+        if candidate.policy_class in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION"):
             profile_allowed = (
-                policy.get("profile") in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION")
+                policy.get("profile") in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION")
                 or bool(policy.get("authorized_validation_allowed", False))
             )
             if not profile_allowed:
@@ -1035,8 +1248,15 @@ class DeterministicPlanner:
             if not isinstance(provenance, dict):
                 provenance = {}
 
+        is_dast = bool(
+            self.policy_profile == "DAST_INJECTION_VALIDATION"
+            or str(run.get("scope_preset", "")).upper() == "DAST_INJECTION_VALIDATION"
+            or provenance.get("dast_injection_validation") is True
+            or (material_delta and material_delta.get("dast_injection_validation") is True)
+        )
         is_auth_app = bool(
-            self.policy_profile == "AUTHENTICATED_APP_VALIDATION"
+            is_dast
+            or self.policy_profile == "AUTHENTICATED_APP_VALIDATION"
             or str(run.get("scope_preset", "")).upper() == "AUTHENTICATED_APP_VALIDATION"
             or provenance.get("authenticated_app_validation") is True
             or (material_delta and material_delta.get("authenticated_app_validation") is True)
@@ -1044,11 +1264,13 @@ class DeterministicPlanner:
         auth_val_requested = bool(
             is_auth_app
             or self.authorized_validation_allowed
-            or self.policy_profile in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION")
+            or self.policy_profile in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION")
             or provenance.get("authorized_validation") is True
             or (material_delta and material_delta.get("authorized_validation") is True)
         )
-        if is_auth_app:
+        if is_dast:
+            policy_profile = "DAST_INJECTION_VALIDATION"
+        elif is_auth_app:
             policy_profile = "AUTHENTICATED_APP_VALIDATION"
         elif auth_val_requested:
             policy_profile = "AUTHORIZED_VALIDATION"

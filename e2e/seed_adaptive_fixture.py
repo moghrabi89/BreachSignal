@@ -192,6 +192,29 @@ def main() -> None:
                 "findings_count": 0,
             },
         ),
+        CollectorOutcome(
+            name="SqlInjectionValidator",
+            layer=8,
+            status="ok",
+            data_origin="LIVE",
+            findings=[
+                {
+                    "title": "SQL Injection Signal in parameter 'item_id'",
+                    "severity": "CRITICAL",
+                    "verdict": "CONFIRMED",
+                    "parameter": "item_id",
+                    "proof_summary": "Controlled boolean differential confirmed on item_id",
+                    "confidence": 0.95,
+                    "evidence_id": "inj-ev-sqli-e2e",
+                    "target": "example.com",
+                }
+            ],
+            details={
+                "target": "example.com",
+                "parameters_evaluated": 1,
+                "findings_count": 1,
+            },
+        ),
     ]
 
     graph = EvidenceGraphService(db)

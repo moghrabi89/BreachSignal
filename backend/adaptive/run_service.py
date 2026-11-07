@@ -113,8 +113,17 @@ class AdaptiveRunService:
         if not isinstance(prov_dict, dict):
             prov_dict = {}
 
+        is_dast = (
+            self.policy_profile == "DAST_INJECTION_VALIDATION"
+            or str(run.get("scope_preset", "")).upper() == "DAST_INJECTION_VALIDATION"
+            or str(prov_dict.get("scope_preset", "")).upper() == "DAST_INJECTION_VALIDATION"
+            or bool(run.get("dast_injection_validation"))
+            or bool(prov_dict.get("dast_injection_validation"))
+            or (isinstance(material_delta, dict) and bool(material_delta.get("dast_injection_validation")))
+        )
         is_auth_app = (
-            self.policy_profile == "AUTHENTICATED_APP_VALIDATION"
+            is_dast
+            or self.policy_profile == "AUTHENTICATED_APP_VALIDATION"
             or str(run.get("scope_preset", "")).upper() == "AUTHENTICATED_APP_VALIDATION"
             or str(prov_dict.get("scope_preset", "")).upper() == "AUTHENTICATED_APP_VALIDATION"
             or bool(run.get("authenticated_app_validation"))
@@ -131,11 +140,12 @@ class AdaptiveRunService:
             or (isinstance(material_delta, dict) and bool(material_delta.get("authorized_validation")))
         )
         if auth_allowed:
+            selected_profile = "DAST_INJECTION_VALIDATION" if is_dast else ("AUTHENTICATED_APP_VALIDATION" if is_auth_app else "AUTHORIZED_VALIDATION")
             self.planner = DeterministicPlanner(
                 self.db,
                 actor=self.actor,
                 authorized_validation_allowed=True,
-                policy_profile="AUTHENTICATED_APP_VALIDATION" if is_auth_app else "AUTHORIZED_VALIDATION",
+                policy_profile=selected_profile,
             )
         bounds = {
             "max_planner_iterations": self.limits.max_planner_iterations,

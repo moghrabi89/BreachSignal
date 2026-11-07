@@ -340,6 +340,17 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   assert.match(authAppIntelContent, /Admin portal restricted \(403 for Standard User\)/);
   assert.match(authAppIntelContent, /مبدأ الحوكمة الآمنة لسير العمل/);
 
+  // === DAST & Injection Validation UI Assertions (Phase 9) ===
+  await page.waitForSelector("#adaptive-dast-intelligence-section", { timeout: 5_000 });
+  const dastIntelContent = await page.textContent("#adaptive-dast-intelligence-section");
+  assert.match(dastIntelContent, /استخبارات التحقق الديناميكي والحقن/);
+  assert.match(dastIntelContent, /نتائج الفحص وإثباتات القابلية للاستغلال/);
+  assert.match(dastIntelContent, /SQL Injection Signal in parameter 'item_id'/);
+  assert.match(dastIntelContent, /item_id/);
+  assert.match(dastIntelContent, /CONFIRMED/);
+  assert.match(dastIntelContent, /Controlled boolean differential confirmed on item_id/);
+  assert.match(dastIntelContent, /حوكمة سلامة الحمولات والحدود الوقائية/);
+
   const auditViewports = [
     { name: "mobile", width: 375, height: 667 },
     { name: "tablet", width: 768, height: 1024 },

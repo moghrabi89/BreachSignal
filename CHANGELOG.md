@@ -2,6 +2,46 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.5.0] — 2026-11-07
+
+### BreachSignal v1.5.0 — DAST & Injection Validation v1
+- **DAST Contracts & Payload Safety Model (`backend/adaptive/dast_contracts.py`)**:
+  - Typed enums: `InjectionFamily` (SQLI, XSS, SSTI, SSRF, LFI_RFI, COMMAND_INJECTION, API_SCHEMA, GRAPHQL), `InputLocation`, `PayloadSafetyClass`, `ExploitabilityVerdict`, `DastObservationType`.
+  - Strict payload safety classes (`OBSERVATIONAL`, `NON_MUTATING`, `LOW_IMPACT_PROBE`, `CONTROLLED_SIDE_EFFECT`, `HIGH_RISK`, `DESTRUCTIVE`, `UNKNOWN`).
+  - First-class contracts: `PayloadCandidate`, `ValidationRequest`, `ValidationObservation`, `InjectionEvidence`.
+  - Negative control definitions and stop-on-first-proof guarantees.
+- **Targeted Input Surface Model (`backend/adaptive/input_surface.py`)**:
+  - `InputSurface`, `InputParameter`, `InputProvenance`, `InputConstraint`, `InputType`, `InputEncoding`.
+  - Evidence-backed typed parameter prioritization via `calculate_applicability(family)` scoring.
+- **Bounded SQL Injection Validator (`backend/adaptive/workers/sqli_validator.py`)**:
+  - Non-destructive error signals across SQLite, PostgreSQL, MySQL, MSSQL, Oracle.
+  - Controlled boolean differential verification with strict request budgets (max 4 per input).
+- **Targeted XSS Validator (`backend/adaptive/workers/xss_validator.py`)**:
+  - Context-aware validation (HTML body, attributes, JavaScript) distinguishing mere reflection from exploitable context (`Reflection != Vulnerability`).
+  - Safe non-malicious delimiter breakout probes and negative control HTML entity verification.
+- **SSTI, SSRF, and LFI/RFI Bounded Validators (`backend/adaptive/workers/ssti_ssrf_lfi_validators.py`)**:
+  - SSTI: harmless mathematical evaluation probes (`{{7*7}} -> 49`) distinguishing literal reflection from template execution.
+  - SSRF: bounded controlled local loopback and callback verification without attacking cloud metadata.
+  - LFI/RFI: harmless path traversal verification against seeded fixture files without OS file leaks.
+- **Command Injection, API & GraphQL Validators (`backend/adaptive/workers/command_api_validators.py`)**:
+  - Command Injection: harmless deterministic token echo markers, strictly non-destructive.
+  - API Schema Validation: type/bound/enum constraint enforcement verification.
+  - GraphQL Validator: bounded argument and query validation when GraphQL is positively identified.
+- **Planner & Policy Gate Integration (`backend/adaptive/planner.py`, `backend/adaptive/contracts.py`)**:
+  - New policy profile `DAST_INJECTION_VALIDATION` with `DAST_COLLECTORS` allowlist.
+  - Planner actions: `VALIDATE_SQL_INJECTION`, `VALIDATE_XSS`, `VALIDATE_SSTI`, `VALIDATE_SSRF`, `VALIDATE_FILE_INCLUSION`, `VALIDATE_COMMAND_INJECTION`, `VALIDATE_API_INPUT`, `VALIDATE_GRAPHQL_INPUT`, `RETEST_INJECTION_FINDING`.
+  - Injected hypothesis types in `backend/adaptive/contracts.py`.
+- **Collector Registry & Normalizer Integration (`backend/collectors/registry.py`, `backend/adaptive/normalizer.py`, `backend/adaptive/run_service.py`)**:
+  - Registered all DAST collectors in `ADAPTIVE_SAFE_COLLECTORS`.
+  - Added `_normalize_dast_validation` in `ObservationNormalizer`.
+  - Supported `DAST_INJECTION_VALIDATION` in `AdaptiveRunService`.
+- **Multi-Run Lifecycle Verification (`tests/test_dast_loop_integration.py`)**:
+  - Run A (initial validation) -> Run B (saturation with zero redundant executions) -> Run C (targeted retest on material delta).
+- **Frontend DAST Intelligence UX & Playwright E2E (`frontend/adaptive.js`, `e2e/seed_adaptive_fixture.py`, `e2e/browser.test.mjs`)**:
+  - `#adaptive-dast-intelligence-section` with Exploitability Verdicts table and Payload Safety Governance notes.
+  - Pure DOM implementation, zero innerHTML, zero raw secrets, RTL-safe.
+  - Dedicated Chromium E2E assertions for DAST intelligence rendering.
+
 ## [1.4.0] — 2026-11-07
 
 ### BreachSignal v1.4.0 — Authenticated Application Understanding & Workflow Validation v1

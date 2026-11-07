@@ -49,17 +49,39 @@ from backend.adaptive.workers.boundary_validator import (
 from backend.adaptive.workers.boundary_validator import (
     collect_boundary_validation,
 )
+from backend.adaptive.workers.command_api_validators import (
+    collect_api_input_validation,
+    collect_command_injection_validation,
+    collect_graphql_input_validation,
+)
 from backend.adaptive.workers.posture_validator import (
     NAME as POSTURE_VALIDATOR_NAME,
 )
 from backend.adaptive.workers.posture_validator import (
     collect_posture_validation,
 )
+from backend.adaptive.workers.sqli_validator import (
+    NAME as SQLI_VALIDATOR_NAME,
+)
+from backend.adaptive.workers.sqli_validator import (
+    collect_sqli_validation,
+)
+from backend.adaptive.workers.ssti_ssrf_lfi_validators import (
+    collect_lfi_validation,
+    collect_ssrf_validation,
+    collect_ssti_validation,
+)
 from backend.adaptive.workers.token_observer import (
     NAME as TOKEN_OBSERVER_NAME,
 )
 from backend.adaptive.workers.token_observer import (
     collect_token_observation,
+)
+from backend.adaptive.workers.xss_validator import (
+    NAME as XSS_VALIDATOR_NAME,
+)
+from backend.adaptive.workers.xss_validator import (
+    collect_xss_validation,
 )
 from backend.collectors import (
     cert_transparency,
@@ -213,6 +235,14 @@ ADAPTIVE_SAFE_COLLECTORS: dict[str, tuple[Collector, int]] = {
     AUTH_APP_MAPPER_NAME: (collect_auth_app_mapping, 8),
     AUTH_DIFF_VALIDATOR_NAME: (collect_auth_diff_validation, 8),
     BOUNDARY_VALIDATOR_NAME: (collect_boundary_validation, 8),
+    SQLI_VALIDATOR_NAME: (collect_sqli_validation, 8),
+    XSS_VALIDATOR_NAME: (collect_xss_validation, 8),
+    "SstiValidator": (collect_ssti_validation, 8),
+    "SsrfValidator": (collect_ssrf_validation, 8),
+    "LfiValidator": (collect_lfi_validation, 8),
+    "CommandInjectionValidator": (collect_command_injection_validation, 8),
+    "ApiInputValidator": (collect_api_input_validation, 8),
+    "GraphqlInputValidator": (collect_graphql_input_validation, 8),
 }
 
 

@@ -795,6 +795,54 @@
     authAppIntel.appendChild(authDiffSection);
     container.appendChild(authAppIntel);
 
+    // === DAST & Injection Validation Intelligence Panel (Phase 9) ===
+    var dastIntel=panel("DAST_INTELLIGENCE","استخبارات التحقق الديناميكي والحقن (DAST & Injection Validation Intelligence)");
+    dastIntel.id="adaptive-dast-intelligence-section";
+
+    var dastVerdictsSection=node("div","app-intel-sub-section");
+    var dastVerdictsHeader=node("div","app-intel-sub-header");
+    dastVerdictsHeader.appendChild(node("h4","","نتائج الفحص وإثباتات القابلية للاستغلال (DAST Exploitability Verdicts)"));
+    dastVerdictsSection.appendChild(dastVerdictsHeader);
+
+    var dastObs=observations.filter(function(o){
+      return o.observation_type==="INJECTION_SIGNAL_OBSERVED"||(o.natural_key&&o.natural_key.indexOf("dast_finding:")===0);
+    });
+
+    var dastRows=[];
+    dastObs.forEach(function(o){
+      var v=o.value||{};
+      var verd=String(v.verdict||"CONFIRMED").toUpperCase();
+      var verdClass="badge-emerald";
+      if(verd==="CONFIRMED"){
+        verdClass="badge-crimson";
+      }else if(verd==="SQL_ERROR_SIGNAL"||verd==="CONTROL_DIFFERENTIAL_OBSERVED"||verd==="TIMING_SIGNAL_OBSERVED"){
+        verdClass="badge-amber";
+      }
+      dastRows.push({
+        values:[
+          v.title||o.natural_key||"—",
+          v.parameter||"—",
+          badge(verd,verdClass),
+          Math.round(Number(v.confidence||o.confidence||0.8)*100)+"%",
+          v.proof_summary||"—"
+        ]
+      });
+    });
+
+    if(dastRows.length){
+      dastVerdictsSection.appendChild(table(["العنوان / المؤشر","المعامل المستهدف","النتيجة الجنائية (Verdict)","الثقة","ملخص الإثبات (Proof Summary)"],dastRows));
+    }else{
+      dastVerdictsSection.appendChild(node("div","adaptive-inline-empty","لم تسفر الدورة عن مؤشرات استغلال أو ثغرات حقن مؤكدة."));
+    }
+    dastIntel.appendChild(dastVerdictsSection);
+
+    var dastDisclaimer=node("div","app-disclaimer-note");
+    dastDisclaimer.appendChild(node("strong","","حوكمة سلامة الحمولات والحدود الوقائية (Payload Safety & Stop-on-Proof): "));
+    dastDisclaimer.appendChild(document.createTextNode("تقتصر جميع اختبارات الحقن الديناميكي على حمولات قياس آمنة وغير مدمجة وغير متلفة (LOW_IMPACT_PROBE / Non-destructive canaries). يتم التوقف فور إثبات النتيجة (Stop-on-first-proof) بميزانية محدودة (أقصى 4 طلبات لكل معامل) لضمان استقرار الهدف ومنع الإغراق."));
+    dastIntel.appendChild(dastDisclaimer);
+
+    container.appendChild(dastIntel);
+
     var evidence=panel("EVIDENCE","الأدلة المرصودة");
     evidence.id="adaptive-evidence-section";
     if(observations.length){
