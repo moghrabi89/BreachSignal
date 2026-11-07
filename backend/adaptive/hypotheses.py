@@ -343,6 +343,42 @@ class HypothesisEngine:
                 delta=delta,
             )
         )
+        created.extend(
+            self._generate_dast_hypotheses(
+                run_id=run_id,
+                target=target,
+                snapshot=snapshot,
+                evidence_rows=evidence_rows,
+                delta=delta,
+            )
+        )
+        created.extend(
+            self._generate_business_logic_hypotheses(
+                run_id=run_id,
+                target=target,
+                snapshot=snapshot,
+                evidence_rows=evidence_rows,
+                delta=delta,
+            )
+        )
+        created.extend(
+            self._generate_exploitability_hypotheses(
+                run_id=run_id,
+                target=target,
+                snapshot=snapshot,
+                evidence_rows=evidence_rows,
+                delta=delta,
+            )
+        )
+        created.extend(
+            self._generate_retest_hypotheses(
+                run_id=run_id,
+                target=target,
+                snapshot=snapshot,
+                evidence_rows=evidence_rows,
+                delta=delta,
+            )
+        )
 
         # Return a canonical database readback rather than in-memory objects.
         return self.summaries_for_run(run_id)
@@ -1320,6 +1356,263 @@ class HypothesisEngine:
                     )
                 )
 
+        return results
+
+    def _generate_dast_hypotheses(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        snapshot: dict[str, Any],
+        evidence_rows: list[dict[str, Any]],
+        delta: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        observations = snapshot.get("observations", [])
+        evidence_link_id: str | None = None
+        for row in evidence_rows:
+            if self._evidence_origin(row) in self.LIVE_OR_MANUAL:
+                evidence_link_id = str(row["id"])
+                break
+        if not evidence_link_id:
+            return results
+
+        for obs in observations:
+            prov = obs.get("provenance_json") or obs.get("provenance") or {}
+            if isinstance(prov, str):
+                try:
+                    prov = json.loads(prov)
+                except (TypeError, ValueError):
+                    prov = {}
+            if str(prov.get("data_origin", "")).upper() == "SIMULATED":
+                continue
+            obs_type = str(obs.get("observation_type", ""))
+            val = obs.get("value_json", {})
+            if isinstance(val, str):
+                try:
+                    val = json.loads(val)
+                except (TypeError, ValueError):
+                    val = {}
+
+            if obs_type in {
+                "APPLICATION_ENDPOINT_DISCOVERED",
+                "APPLICATION_FORM_DISCOVERED",
+                "PARAMETER_OBSERVED",
+                "INPUT_PARAMETER_OBSERVED",
+            }:
+                ep_path = str(val.get("path") or val.get("endpoint_path") or val.get("action_url") or "/api")
+                params = val.get("parameters") or val.get("fields") or val.get("inputs") or []
+                param_name = "id"
+                if params and isinstance(params, list):
+                    first_p = params[0]
+                    param_name = str(first_p.get("name") or "id") if isinstance(first_p, dict) else str(first_p)
+                elif val.get("name"):
+                    param_name = str(val.get("name"))
+
+                hypo_sqli = self.create_hypothesis(
+                    run_id=run_id,
+                    target=target,
+                    hypothesis_type=HypothesisType.SQL_INJECTION_SUSPECTED,
+                    natural_key=f"dast:sqli:{target}:{ep_path}:{param_name}",
+                    statement=(
+                        f"Input surface at '{ep_path}' with parameter '{param_name}' observed; "
+                        "bounded non-destructive SQL injection verification is required."
+                    ),
+                )
+                results.append(
+                    self.support_hypothesis(
+                        str(hypo_sqli["id"]),
+                        evidence_link_id,
+                        reason="Input parameter observed on application surface requiring targeted DAST injection validation.",
+                    )
+                )
+                break
+        return results
+
+    def _generate_business_logic_hypotheses(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        snapshot: dict[str, Any],
+        evidence_rows: list[dict[str, Any]],
+        delta: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        observations = snapshot.get("observations", [])
+        evidence_link_id: str | None = None
+        for row in evidence_rows:
+            if self._evidence_origin(row) in self.LIVE_OR_MANUAL:
+                evidence_link_id = str(row["id"])
+                break
+        if not evidence_link_id:
+            return results
+
+        has_checkout = False
+        has_redeem = False
+        has_limit = False
+        has_approval = False
+
+        for obs in observations:
+            prov = obs.get("provenance_json") or obs.get("provenance") or {}
+            if isinstance(prov, str):
+                try:
+                    prov = json.loads(prov)
+                except (TypeError, ValueError):
+                    prov = {}
+            if str(prov.get("data_origin", "")).upper() == "SIMULATED":
+                continue
+            val = obs.get("value_json", {})
+            if isinstance(val, str):
+                try:
+                    val = json.loads(val)
+                except (TypeError, ValueError):
+                    val = {}
+            path = str(val.get("path") or val.get("target_operation") or "").lower()
+            if "checkout" in path or "confirm" in path or "sequence" in path:
+                has_checkout = True
+            if "redeem" in path or "voucher" in path or "promo" in path or "token" in path:
+                has_redeem = True
+            if "cart" in path or "item" in path or "limit" in path:
+                has_limit = True
+            if "approve" in path or "order" in path or "dual" in path:
+                has_approval = True
+
+        if has_checkout:
+            hypo_seq = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.SEQUENCE_INVARIANT_SUSPECTED,
+                natural_key=f"bl:seq:{target}:checkout",
+                statement="Prerequisite ordering and multi-step sequence invariant requires verification.",
+            )
+            results.append(self.support_hypothesis(str(hypo_seq["id"]), evidence_link_id, reason="Multi-step sequence observed."))
+
+        if has_redeem:
+            hypo_rep = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.REPLAY_SUSPECTED,
+                natural_key=f"bl:replay:{target}:redeem",
+                statement="Single-use token or voucher redemption requires duplicate submission and replay verification.",
+            )
+            results.append(self.support_hypothesis(str(hypo_rep["id"]), evidence_link_id, reason="Single-use operation observed."))
+
+        if has_limit:
+            hypo_lim = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.LIMIT_INVARIANT_SUSPECTED,
+                natural_key=f"bl:limit:{target}:items",
+                statement="Numeric quantity or threshold parameter requires limit and boundary verification.",
+            )
+            results.append(self.support_hypothesis(str(hypo_lim["id"]), evidence_link_id, reason="Numeric parameter observed."))
+
+        if has_approval:
+            hypo_app = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.APPROVAL_CHAIN_SUSPECTED,
+                natural_key=f"bl:approval:{target}:order",
+                statement="Privileged action or state lock requires approval chain separation of duties verification.",
+            )
+            results.append(self.support_hypothesis(str(hypo_app["id"]), evidence_link_id, reason="Approval workflow observed."))
+
+        return results
+
+    def _generate_exploitability_hypotheses(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        snapshot: dict[str, Any],
+        evidence_rows: list[dict[str, Any]],
+        delta: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        observations = snapshot.get("observations", [])
+        evidence_link_id: str | None = None
+        for row in evidence_rows:
+            if self._evidence_origin(row) in self.LIVE_OR_MANUAL:
+                evidence_link_id = str(row["id"])
+                break
+        if not evidence_link_id:
+            return results
+
+        for obs in observations:
+            prov = obs.get("provenance_json") or obs.get("provenance") or {}
+            if isinstance(prov, str):
+                try:
+                    prov = json.loads(prov)
+                except (TypeError, ValueError):
+                    prov = {}
+            if str(prov.get("data_origin", "")).upper() == "SIMULATED":
+                continue
+            obs_type = str(obs.get("observation_type", ""))
+            val = obs.get("value_json", {})
+            if isinstance(val, str):
+                try:
+                    val = json.loads(val)
+                except (TypeError, ValueError):
+                    val = {}
+            if "INJECTION" in obs_type or "VULNERABILITY" in obs_type or val.get("has_violations") or val.get("findings"):
+                hypo_exp = self.create_hypothesis(
+                    run_id=run_id,
+                    target=target,
+                    hypothesis_type=HypothesisType.EXPLOITABILITY_SUSPECTED,
+                    natural_key=f"exploit:{target}:{obs_type.lower()}",
+                    statement=f"Confirmed security weakness or violation in '{obs_type}' warrants controlled exploitability proof.",
+                )
+                results.append(self.support_hypothesis(str(hypo_exp["id"]), evidence_link_id, reason="Security weakness observed requiring safe proof."))
+                break
+        return results
+
+    def _generate_retest_hypotheses(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        snapshot: dict[str, Any],
+        evidence_rows: list[dict[str, Any]],
+        delta: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        observations = snapshot.get("observations", [])
+        evidence_link_id: str | None = None
+        for row in evidence_rows:
+            if self._evidence_origin(row) in self.LIVE_OR_MANUAL:
+                evidence_link_id = str(row["id"])
+                break
+        if not evidence_link_id:
+            return results
+
+        for obs in observations:
+            prov = obs.get("provenance_json") or obs.get("provenance") or {}
+            if isinstance(prov, str):
+                try:
+                    prov = json.loads(prov)
+                except (TypeError, ValueError):
+                    prov = {}
+            if str(prov.get("data_origin", "")).upper() == "SIMULATED":
+                continue
+            obs_type = str(obs.get("observation_type", ""))
+            val = obs.get("value_json", {})
+            if isinstance(val, str):
+                try:
+                    val = json.loads(val)
+                except (TypeError, ValueError):
+                    val = {}
+            if obs_type in {"FINDING_LIFECYCLE_RECORD", "REMEDIATION_CLAIM_RECORD"}:
+                fid = str(val.get("finding_id") or "finding-01")
+                hypo_retest = self.create_hypothesis(
+                    run_id=run_id,
+                    target=target,
+                    hypothesis_type=HypothesisType.RETEST_PENDING_REQUIRES_VALIDATION,
+                    natural_key=f"retest:{target}:{fid}",
+                    statement=f"Remediation claim or retest pending for finding '{fid}' requires authoritative verification.",
+                )
+                results.append(self.support_hypothesis(str(hypo_retest["id"]), evidence_link_id, reason="Lifecycle record requires retest verification."))
+                break
         return results
 
     def _first_evidence(

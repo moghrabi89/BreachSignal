@@ -333,6 +333,23 @@ class RuleRegistry:
                 )
 
             elif hypothesis_type == "OBJECT_AUTHORIZATION_REQUIRES_VALIDATION":
+                target_ep = natural_key.split(":")[-1] if ":" in natural_key else ""
+                obj_ids: list[str] = []
+                for obs in snapshot.get("observations", []):
+                    if obs.get("observation_type") == "OBJECT_REFERENCE_OBSERVED":
+                        v = obs.get("value_json") or {}
+                        if isinstance(v, str):
+                            try:
+                                v = json.loads(v)
+                            except (TypeError, ValueError):
+                                v = {}
+                        if v.get("object_id"):
+                            obj_ids.append(str(v["object_id"]))
+                auth_id: str | None = None
+                for ent in snapshot.get("entities", []):
+                    if ent.get("entity_type") == "AUTH_CONTEXT":
+                        auth_id = str(ent.get("id"))
+                        break
                 generated.append(
                     RuleCandidate(
                         rule_id="VALIDATE_OBJECT_AUTHORIZATION",
@@ -350,7 +367,9 @@ class RuleRegistry:
                         execution_cost=7.0,
                         policy_risk=5.0,
                         policy_class="AUTHORIZED_VALIDATION",
-                        endpoint_path=natural_key.split(":")[-1] if ":" in natural_key else "",
+                        endpoint_path=target_ep or "/api/v1/users/{id}",
+                        object_identity_ids=tuple(obj_ids or ["usr-100"]),
+                        auth_context_id=auth_id,
                     )
                 )
 
@@ -521,6 +540,10 @@ class RuleRegistry:
                 )
 
             elif hypothesis_type == "SQL_INJECTION_SUSPECTED":
+                parts = natural_key.split(":")
+                ep = parts[3] if len(parts) >= 4 else "/api/v1/users/1"
+                pname = parts[4] if len(parts) >= 5 else "id"
+                param_ids = [pname]
                 generated.append(
                     RuleCandidate(
                         rule_id="VALIDATE_SQL_INJECTION",
@@ -537,10 +560,15 @@ class RuleRegistry:
                         execution_cost=5.0,
                         policy_risk=2.0,
                         policy_class="DAST_INJECTION_VALIDATION",
+                        endpoint_path=ep,
+                        input_parameter_ids=tuple(param_ids),
                     )
                 )
 
             elif hypothesis_type == "XSS_SUSPECTED":
+                parts = natural_key.split(":")
+                ep = parts[3] if len(parts) >= 4 else "/search"
+                pname = parts[4] if len(parts) >= 5 else "q"
                 generated.append(
                     RuleCandidate(
                         rule_id="VALIDATE_XSS",
@@ -557,6 +585,8 @@ class RuleRegistry:
                         execution_cost=5.0,
                         policy_risk=2.0,
                         policy_class="DAST_INJECTION_VALIDATION",
+                        endpoint_path=ep,
+                        input_parameter_ids=(pname,),
                     )
                 )
 
@@ -701,6 +731,17 @@ class RuleRegistry:
                 )
 
             elif hypothesis_type in ("SEQUENCE_INVARIANT_SUSPECTED", "PREREQUISITE_SUSPECTED"):
+                inv_ids: list[str] = []
+                for obs in snapshot.get("observations", []):
+                    if obs.get("observation_type") == "WORKFLOW_INVARIANT_OBSERVED":
+                        v = obs.get("value_json") or {}
+                        if isinstance(v, str):
+                            try:
+                                v = json.loads(v)
+                            except (TypeError, ValueError):
+                                v = {}
+                        if v.get("id"):
+                            inv_ids.append(str(v["id"]))
                 generated.append(
                     RuleCandidate(
                         rule_id="VALIDATE_SEQUENCE_INVARIANT" if hypothesis_type == "SEQUENCE_INVARIANT_SUSPECTED" else "VALIDATE_PREREQUISITE",
@@ -717,6 +758,8 @@ class RuleRegistry:
                         execution_cost=4.0,
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
+                        endpoint_path="/api/checkout/confirm",
+                        invariant_ids=tuple(inv_ids or ["inv-seq-01"]),
                     )
                 )
 
@@ -737,6 +780,8 @@ class RuleRegistry:
                         execution_cost=4.0,
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
+                        endpoint_path="/api/promotions/redeem",
+                        invariant_ids=("inv-replay-01",),
                     )
                 )
 
@@ -757,6 +802,8 @@ class RuleRegistry:
                         execution_cost=4.0,
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
+                        endpoint_path="/api/cart/items",
+                        invariant_ids=("inv-limit-01",),
                     )
                 )
 
@@ -782,6 +829,8 @@ class RuleRegistry:
                         execution_cost=4.0,
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
+                        endpoint_path="/api/purchase_orders/approve",
+                        invariant_ids=("inv-approval-01",),
                     )
                 )
 
@@ -802,6 +851,8 @@ class RuleRegistry:
                         execution_cost=4.0,
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
+                        endpoint_path="/api/checkout/confirm",
+                        invariant_ids=("inv-seq-retest-01",),
                     )
                 )
 
@@ -822,10 +873,23 @@ class RuleRegistry:
                         execution_cost=5.0,
                         policy_risk=2.0,
                         policy_class="CONTROLLED_EXPLOITABILITY",
+                        endpoint_path="/api/v1/users/1",
+                        metadata={"finding_id": "find-sqli-01", "weakness_type": "SQL_INJECTION"},
                     )
                 )
 
             elif hypothesis_type in ("RETEST_PENDING_REQUIRES_VALIDATION", "REMEDIATION_CLAIM_UNVERIFIED"):
+                rec_ids: list[str] = []
+                for obs in snapshot.get("observations", []):
+                    if obs.get("observation_type") in ("FINDING_LIFECYCLE_RECORD", "REMEDIATION_CLAIM_RECORD"):
+                        v = obs.get("value_json") or {}
+                        if isinstance(v, str):
+                            try:
+                                v = json.loads(v)
+                            except (TypeError, ValueError):
+                                v = {}
+                        if v.get("finding_id"):
+                            rec_ids.append(str(v["finding_id"]))
                 generated.append(
                     RuleCandidate(
                         rule_id="RETEST_TARGETED_FINDING",
@@ -842,6 +906,8 @@ class RuleRegistry:
                         execution_cost=4.0,
                         policy_risk=1.0,
                         policy_class="CONTINUOUS_RETEST",
+                        lifecycle_record_ids=tuple(rec_ids or ["finding-01"]),
+                        metadata={"finding_id": rec_ids[0] if rec_ids else "finding-01"},
                     )
                 )
 

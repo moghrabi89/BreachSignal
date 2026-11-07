@@ -34,9 +34,13 @@ from backend.adaptive.auth_context import (
     create_anonymous_context,
     create_cookie_context,
 )
+from backend.adaptive.auth_matrix import create_object_identity
+from backend.adaptive.business_logic_contracts import BusinessRuleType, WorkflowInvariant
+from backend.adaptive.contracts import utc_now_iso
 from backend.adaptive.exploitability_contracts import (
     ProofClass,
 )
+from backend.adaptive.input_surface import InputLocation, InputParameter, InputType
 from backend.adaptive.retest_contracts import (
     FindingLifecycleRecord,
     FindingLifecycleState,
@@ -52,6 +56,10 @@ from backend.models import ScanRequest
 def _mock_network_response(url: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
     """Mock the lowest outbound HTTP socket layer while exercising real workers and real registry."""
     u = str(url)
+    headers = kwargs.get("headers") or {}
+    body = kwargs.get("body") or b""
+    body_str = body.decode("utf-8", errors="ignore") if isinstance(body, bytes) else str(body)
+
     if "dns-query" in u:
         return {"status": 200, "headers": {}, "text": json.dumps({"Status": 0, "Answer": [{"type": 1, "data": "93.184.216.34"}]}), "url": u, "ip": "1.1.1.1"}
     if "crt.sh" in u:
@@ -60,6 +68,41 @@ def _mock_network_response(url: str, *args: Any, **kwargs: Any) -> dict[str, Any
         return {"status": 200, "headers": {}, "text": "[]", "url": u, "ip": "104.18.3.111"}
     if "cart" in u:
         return {"status": 200, "headers": {"content-type": "application/json"}, "text": json.dumps({"quantity": 1}), "url": u, "ip": "93.184.216.34"}
+
+    # BOLA Probes
+    if "/api/v1/users/" in u:
+        cookie_hdr = str(headers.get("Cookie") or headers.get("cookie") or "")
+        auth_hdr = str(headers.get("Authorization") or headers.get("authorization") or "")
+        is_owner = "admin" in cookie_hdr.lower() or "admin" in auth_hdr.lower() or "owner" in cookie_hdr.lower()
+        if is_owner:
+            return {
+                "status": 200,
+                "headers": {"content-type": "application/json"},
+                "text": json.dumps({"id": "usr-100", "owner": "Admin Persona", "data": "secret"}),
+                "url": u,
+                "ip": "93.184.216.34",
+            }
+        else:
+            return {
+                "status": 403,
+                "headers": {"content-type": "application/json"},
+                "text": json.dumps({"error": "Forbidden - Access Denied"}),
+                "url": u,
+                "ip": "93.184.216.34",
+            }
+
+    # SQLi Probes
+    if "'" in u or "bs_safe_ctrl" in u or "SELECT" in body_str or "'" in body_str or "sql" in u.lower():
+        if "bs_safe_ctrl" in u or "bs_safe_ctrl" in body_str:
+            return {"status": 200, "headers": {"content-type": "application/json"}, "text": json.dumps({"result": "clean"}), "url": u, "ip": "93.184.216.34"}
+        return {
+            "status": 500,
+            "headers": {"content-type": "application/json"},
+            "text": "syntax error in SQL statement near '1''",
+            "url": u,
+            "ip": "93.184.216.34",
+        }
+
     return {
         "status": 200,
         "headers": {"content-type": "application/json"},
@@ -73,10 +116,16 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
     def setUp(self) -> None:
         self.patchers = [
             mock.patch("backend.security.safe_request", side_effect=_mock_network_response),
+            mock.patch("backend.adaptive.workers.bola_validator.safe_request", side_effect=_mock_network_response),
+            mock.patch("backend.adaptive.workers.bfla_validator.safe_request", side_effect=_mock_network_response),
+            mock.patch("backend.adaptive.workers.sqli_validator.safe_request", side_effect=_mock_network_response),
+            mock.patch("backend.adaptive.workers.xss_validator.safe_request", side_effect=_mock_network_response),
             mock.patch("backend.adaptive.workers.sequence_prereq_validator.safe_request", side_effect=_mock_network_response),
             mock.patch("backend.adaptive.workers.replay_idempotency_validator.safe_request", side_effect=_mock_network_response),
             mock.patch("backend.adaptive.workers.limit_boundary_validator.safe_request", side_effect=_mock_network_response),
             mock.patch("backend.adaptive.workers.approval_state_validator.safe_request", side_effect=_mock_network_response),
+            mock.patch("backend.adaptive.workers.app_mapper.safe_request", side_effect=_mock_network_response),
+            mock.patch("backend.adaptive.workers.auth_app_mapper.safe_request", side_effect=_mock_network_response),
         ]
         for p in self.patchers:
             p.start()
@@ -262,7 +311,7 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
             self.assertTrue(len(ent) >= 1, "Authorization Matrix Entity must be persisted in SQLite")
 
         # -------------------------------------------------------------------
-        # Cap 10 & 11: BOLA & BFLA Validators via Real Registry Dispatch
+        # Cap 8 & 9: BOLA & BFLA Validators via Real Registry Dispatch
         # -------------------------------------------------------------------
         async def run_auth_checks() -> tuple[CollectorOutcome, CollectorOutcome]:
             bola = await run_adaptive_collector(
@@ -272,7 +321,9 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
                 context={
                     "run_id": run_id,
                     "endpoint_template": "/api/v1/users/{id}",
-                    "object_identity": {"object_id": "usr-100", "resource_type": "users", "owner_persona_id": user_ctx.id},
+                    "object_identity": create_object_identity(target, "users", "usr-100", owner_persona_id=admin_ctx.id),
+                    "owner_context": admin_ctx,
+                    "challenger_contexts": [user_ctx],
                 },
             )
             bfla = await run_adaptive_collector(
@@ -290,31 +341,68 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
             return bola, bfla
 
         bola_out, bfla_out = asyncio.run(run_auth_checks())
-        self.assertIn(bola_out.status, ("ok", "completed"))
-        self.assertIn(bfla_out.status, ("ok", "completed"))
+        self.assertEqual(bola_out.status, "completed")
+        self.assertIn(bola_out.details.get("verdict"), ("CONFIRMED_ALIGNED", "CONFIRMED_VIOLATION"))
+        self.assertNotEqual(bola_out.details.get("verdict"), "INCONCLUSIVE", "BOLA must not be inconclusive when owner/challenger are provided")
+        self.assertTrue(len(bola_out.details.get("comparisons", [])) >= 1, "BOLA must execute differential comparisons")
+
+        self.assertEqual(bfla_out.status, "completed")
 
         # -------------------------------------------------------------------
-        # Cap 12: Targeted DAST Validation via Real Registry Dispatch
+        # Cap 11: Targeted DAST Validation via Real Registry Dispatch
         # -------------------------------------------------------------------
         async def run_dast() -> CollectorOutcome:
+            param = InputParameter.create(
+                endpoint_url="https://example.com/api/v1/users/1",
+                name="id",
+                location=InputLocation.QUERY,
+                input_type=InputType.STRING,
+                sample_value="1",
+            )
             return await run_adaptive_collector(
                 "SqlInjectionValidator",
                 target,
                 self.settings,
-                context={"run_id": run_id, "endpoint_path": "/api/v1/users/1", "parameters": []},
+                context={"run_id": run_id, "endpoint_path": "/api/v1/users/1", "parameters": [param]},
             )
 
         dast_out = asyncio.run(run_dast())
         self.assertIn(dast_out.status, ("ok", "completed"))
+        self.assertTrue(dast_out.details.get("parameters_evaluated", 0) >= 1, "Targeted DAST must evaluate at least 1 parameter")
 
         # -------------------------------------------------------------------
-        # Cap 13-16: Business Logic Validators via Real Registry Dispatch
+        # Cap 12-15: Business Logic Validators via Real Registry Dispatch
         # -------------------------------------------------------------------
         async def run_business_logic() -> list[CollectorOutcome]:
-            seq_out = await run_adaptive_collector("sequence_prereq_validator", target, self.settings)
-            rep_out = await run_adaptive_collector("replay_idempotency_validator", target, self.settings)
-            lim_out = await run_adaptive_collector("limit_boundary_validator", target, self.settings)
-            app_out = await run_adaptive_collector("approval_state_validator", target, self.settings)
+            inv_seq = WorkflowInvariant.create(
+                rule_type=BusinessRuleType.SEQUENCE,
+                target_operation="/api/checkout/confirm",
+                description="Checkout confirmation requires prior cart review",
+                prerequisite_operation="/api/cart/review",
+            )
+            inv_rep = WorkflowInvariant.create(
+                rule_type=BusinessRuleType.SINGLE_USE,
+                target_operation="/api/promotions/redeem",
+                description="Promotion voucher can only be used once",
+                is_single_use=True,
+            )
+            inv_lim = WorkflowInvariant.create(
+                rule_type=BusinessRuleType.LIMIT,
+                target_operation="/api/cart/items",
+                description="Item quantity must be a positive integer",
+                min_value=1.0,
+                max_value=100.0,
+            )
+            inv_app = WorkflowInvariant.create(
+                rule_type=BusinessRuleType.APPROVAL,
+                target_operation="/api/purchase_orders/approve",
+                description="Purchase order requires dual-control approval",
+                allowed_roles=["MANAGER", "DIRECTOR"],
+            )
+            seq_out = await run_adaptive_collector("sequence_prereq_validator", target, self.settings, context={"invariants": [inv_seq]})
+            rep_out = await run_adaptive_collector("replay_idempotency_validator", target, self.settings, context={"invariants": [inv_rep]})
+            lim_out = await run_adaptive_collector("limit_boundary_validator", target, self.settings, context={"invariants": [inv_lim]})
+            app_out = await run_adaptive_collector("approval_state_validator", target, self.settings, context={"invariants": [inv_app]})
             return [seq_out, rep_out, lim_out, app_out]
 
         bl_outcomes = asyncio.run(run_business_logic())
@@ -523,6 +611,157 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
         self.assertEqual(dispatch["http_method"], "POST")
         self.assertEqual(dispatch["invariant_ids"], ["inv-seq-checkout"])
         self.assertEqual(dispatch["priority_boost"], 5.0)
+
+    def test_master_production_pipeline_end_to_end_full_reachability(self) -> None:
+        """Prove the complete uncompromised production chain:
+        ScanRequest -> continue_run (Hypotheses -> DeterministicPlanner -> Trace Persistence in SQLite -> RunService -> Full Context Resolver -> Real Registry Dispatch -> Real Worker -> Evidence Normalizer -> SQLite Evidence Graph -> API Readback).
+        """
+        target = "production.example.com"
+        run_id = stable_adaptive_id("adaptive-run", "master-pipeline-e2e")
+
+        # 1. Initialize Run with full authorization
+        self.db.upsert_adaptive_run({
+            "id": run_id,
+            "target": target,
+            "status": "OPEN",
+            "provenance_json": json.dumps({"actor": "master-audit", "policy_profile": "CONTINUOUS_RETEST"}),
+        })
+
+        # 2. Seed Baseline Observations & Context in Evidence Graph
+        admin_ctx = create_cookie_context(
+            name="Admin Persona",
+            cookie_value="admin-secret-cookie",
+            target_domain=target,
+            persona_role=PersonaRole.ADMINISTRATOR,
+            cookie_name="session_token",
+        )
+        user_ctx = create_cookie_context(
+            name="Standard Persona",
+            cookie_value="user-secret-cookie",
+            target_domain=target,
+            persona_role=PersonaRole.STANDARD_USER,
+            cookie_name="session_token",
+        )
+        auth_obs = [
+            build_auth_context_observation(run_id, admin_ctx),
+            build_auth_context_observation(run_id, user_ctx),
+        ]
+
+        app_outcome = CollectorOutcome(
+            name="ApplicationMapper",
+            layer=3,
+            status="ok",
+            data_origin="LIVE",
+            details={
+                "endpoints": [
+                    {"path": "/api/v1/users/{id}", "method": "GET", "requires_auth_hint": True, "parameters": [{"name": "id"}]},
+                    {"path": "/api/checkout/confirm", "method": "POST", "requires_auth_hint": True},
+                    {"path": "/api/promotions/redeem", "method": "POST", "requires_auth_hint": True},
+                    {"path": "/api/cart/items", "method": "POST", "requires_auth_hint": True},
+                    {"path": "/api/purchase_orders/approve", "method": "POST", "requires_auth_hint": True},
+                ],
+                "forms": [
+                    {"action_url": f"https://{target}/api/v1/users/1", "method": "GET", "fields": [{"name": "id"}]}
+                ],
+            },
+        )
+        token_outcome = CollectorOutcome(
+            name="TokenObserver",
+            layer=3,
+            status="ok",
+            data_origin="LIVE",
+            details={"observations": [o.model_dump() for o in auth_obs]},
+        )
+        init_bundle = self.normalizer.normalize_outcomes(
+            target=target, run_id=run_id, outcomes=[app_outcome, token_outcome]
+        )
+        self.graph.commit(init_bundle)
+
+        # Add Object reference observation for BOLA
+        obj_obs_dict = {
+            "id": stable_adaptive_id("obj-obs", run_id, "usr-100"),
+            "run_id": run_id,
+            "entity_id": init_bundle.entities[0]["id"] if init_bundle.entities else None,
+            "collector": "AuthAppMapper",
+            "observation_type": "OBJECT_REFERENCE_OBSERVED",
+            "natural_key": "object_ref:users:usr-100",
+            "value": {"object_id": "usr-100", "resource_type": "users", "owner_persona_id": admin_ctx.id},
+            "confidence": 1.0,
+            "provenance": {"system": "test", "data_origin": "LIVE"},
+        }
+
+        # Add Finding Lifecycle Record for Retest
+        retest_obs_dict = {
+            "id": stable_adaptive_id("retest-obs", run_id, "find-sqli-01"),
+            "run_id": run_id,
+            "entity_id": init_bundle.entities[0]["id"] if init_bundle.entities else None,
+            "collector": "FindingManager",
+            "observation_type": "FINDING_LIFECYCLE_RECORD",
+            "natural_key": f"finding_lifecycle:{target}:find-sqli-01",
+            "value": {
+                "finding_id": "find-sqli-01",
+                "finding_type": "SQLI",
+                "state": "REMEDIATION_REPORTED",
+                "remediation_claim": {
+                    "note": "SQL injection patched with parameterized query",
+                    "code_ref": "commit-e2e-fix",
+                    "claimed_at": utc_now_iso(),
+                },
+            },
+            "confidence": 1.0,
+            "provenance": {"system": "test", "data_origin": "LIVE"},
+        }
+        self.db.upsert_adaptive_observation(obj_obs_dict)
+        self.db.upsert_adaptive_observation(retest_obs_dict)
+
+        # 3. Execute the Autonomous Adaptive Run Loop
+        req = ScanRequest(domain=target, scope_preset="CONTINUOUS_RETEST")
+        run_service = AdaptiveRunService(
+            db=self.db,
+            settings=self.settings,
+            actor="master-acceptance-director",
+        )
+        summary = asyncio.run(
+            run_service.continue_run(
+                run_id=run_id,
+                target=target,
+                criticality="TIER_1",
+                request=req,
+                material_delta={"added_observations": ["app_mapping", "auth_personas"]},
+            )
+        )
+
+        self.assertIn(summary.get("status"), ("COMPLETED", "TERMINATED", "RUNNING", "SATURATED"))
+
+        # 4. Assert Trace Persistence in SQLite
+        with sqlite3.connect(str(self.db_path)) as conn:
+            conn.row_factory = sqlite3.Row
+            traces = conn.execute(
+                "SELECT * FROM planner_traces WHERE run_id = ?",
+                (run_id,),
+            ).fetchall()
+            self.assertTrue(len(traces) >= 1, "Planner traces must be persisted in SQLite")
+
+            # Check that input_state_json in traces contains enriched context IDs
+            enriched_traces = 0
+            for t in traces:
+                inp = json.loads(t["input_state_json"] or "{}")
+                if inp.get("object_identity_ids") or inp.get("input_parameter_ids") or inp.get("invariant_ids") or inp.get("lifecycle_record_ids"):
+                    enriched_traces += 1
+            self.assertTrue(enriched_traces >= 1, "At least one planner decision must persist enriched context IDs")
+
+            # Check that observations exist in SQLite
+            obs_rows = conn.execute(
+                "SELECT DISTINCT observation_type FROM observations WHERE run_id = ?",
+                (run_id,),
+            ).fetchall()
+            obs_types = {r["observation_type"] for r in obs_rows}
+            self.assertTrue(len(obs_types) >= 3, f"Evidence graph must contain multiple observation types: {obs_types}")
+
+        # 5. Assert API Readback from Evidence Graph Snapshot
+        snapshot = self.db.adaptive_graph_snapshot(run_id)
+        self.assertTrue(len(snapshot.get("entities", [])) >= 1, "Snapshot must expose persisted entities")
+        self.assertTrue(len(snapshot.get("observations", [])) >= 1, "Snapshot must expose persisted observations")
 
 
 if __name__ == "__main__":
