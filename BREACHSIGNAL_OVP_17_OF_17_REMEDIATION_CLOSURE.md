@@ -128,11 +128,21 @@ Audit Trail: [OPEN -> REMEDIATION_REPORTED -> CLOSED_VERIFIED -> REGRESSED -> RE
 - **Linting & Code Style:** `ruff check` ➔ **0 errors, 0 warnings**
 - **Static Typing:** `mypy backend` ➔ **0 issues across 69 source files**
 - **Automated Test Suite:** `unittest discover` ➔ **413 / 413 tests PASS (100%)**
-- **Coverage Analysis:** `coverage run & report` ➔ **88% (10,376 statements, 1,221 missed)**
+- **Coverage Analysis:** `coverage run & report` ➔ **88%**
+  - **Local Windows:** `10,376 statements / 1,221 missed / 88%`
+  - **Canonical GitHub Actions CI (Linux Py 3.13, Run 42418118669):** `10,376 statements / 1,232 missed / 88%`
 - **SAST Security Scan:** `bandit -r backend -q -ll` ➔ **0 issues**
 - **Dependency Audit:** `pip-audit -r requirements.txt` ➔ **0 known vulnerabilities**
 - **Committed Secrets:** **0 detected**
 - **Browser Smoke E2E:** `npm --prefix e2e test` ➔ **1/1 PASS (Chromium Playwright, 0 console errors)**
+- **GitHub Actions CI (Run 42418118669):** **7/7 jobs PASS (Green)**
+  - Software Bill of Materials (SBOM) ➔ PASS (14s)
+  - Security gates (pip-audit + Bandit + secret check) ➔ PASS (25s)
+  - Python 3.11 ➔ PASS (1m4s)
+  - Python 3.12 ➔ PASS (56s)
+  - Python 3.13 ➔ PASS (46s, 413 tests, 88% coverage)
+  - Container build ➔ PASS (20s)
+  - Browser E2E (Chromium Playwright) ➔ PASS (56s)
 
 ---
 
@@ -147,3 +157,4 @@ BREACHSIGNAL INTERNAL OVP FUNCTIONAL PARITY: CLOSED / PASS — 17/17 CANONICALLY
 - Final Status:          FULL CANONICAL APPROVAL GRANTED ✅
 ========================================================================================
 ```
+
