@@ -22,6 +22,7 @@ from backend.adaptive.contracts import (
     HypothesisStatus,
     HypothesisType,
 )
+from backend.adaptive.auth_matrix import create_object_identity
 from backend.adaptive.graph import EvidenceBundle, EvidenceGraphService
 from backend.adaptive.planner import (
     BOLA_VALIDATOR_COLLECTOR,
@@ -163,6 +164,18 @@ class AuthLoopIntegrationTests(unittest.IsolatedAsyncioTestCase):
             settings=self.settings,
             collector_runner=mock_runner,
             authorized_validation_allowed=True,
+            runtime_context={
+                "owner_context": self.owner,
+                "challenger_contexts": [self.challenger],
+                "unauthorized_contexts": [self.challenger],
+                "object_identity": create_object_identity(
+                    target_domain=self.target,
+                    resource_type="order",
+                    object_id="ord-1",
+                    owner_persona_id=self.owner.id,
+                ),
+                "endpoint_template": "/api/orders/{id}",
+            },
             limits=AdaptiveRunLimits(max_planner_iterations=2),
         )
         result_a = await service_a.continue_run(

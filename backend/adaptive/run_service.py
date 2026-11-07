@@ -91,6 +91,7 @@ class AdaptiveRunService:
         actor: str = "SOC_AUTOMATION",
         authorized_validation_allowed: bool = False,
         policy_profile: str = "LOCAL_SAFE",
+        runtime_context: dict[str, Any] | None = None,
     ):
         self.db = db
         self.settings = settings
@@ -102,6 +103,8 @@ class AdaptiveRunService:
         self.hypotheses = HypothesisEngine(db, actor=actor)
         self.authorized_validation_allowed = authorized_validation_allowed
         self.policy_profile = policy_profile
+        # Authorized execution material is ephemeral: never persist or serialize it.
+        self.runtime_context = dict(runtime_context or {})
         self.planner = DeterministicPlanner(
             db,
             actor=actor,
@@ -349,6 +352,8 @@ class AdaptiveRunService:
                     dispatch_ctx = self._build_dispatch_context(
                         run_id, row, input_state, before_snapshot
                     )
+                    if self.runtime_context:
+                        dispatch_ctx.update(self.runtime_context)
                     missing_context = self._missing_required_context(
                         str(row["collector_name"]), dispatch_ctx
                     )
