@@ -140,11 +140,21 @@ Audit Trail: [OPEN -> REMEDIATION_REPORTED -> CLOSED_VERIFIED -> REGRESSED -> RE
 - **Linting & Code Style:** `ruff check backend tests` ➔ **0 errors, 0 warnings**
 - **Static Typing:** `mypy backend` ➔ **0 issues across 69 source files**
 - **Automated Test Suite:** `unittest discover` ➔ **414 / 414 tests PASS (100%)**
-- **Coverage Analysis:** `coverage run & report` ➔ **88%** (`10,718 statements / 1,282 missed / 88%`)
+- **Coverage Analysis:** `coverage run & report` ➔ **88%**
+  - **Local Windows:** `10,718 statements / 1,282 missed / 88%`
+  - **Canonical GitHub Actions CI (Linux Py 3.13, Run 42421006906):** `10,718 statements / 1,293 missed / 88%`
 - **SAST Security Scan:** `bandit -r backend -q -ll` ➔ **0 issues**
 - **Dependency Audit:** `pip-audit -r requirements.txt` ➔ **0 known vulnerabilities**
 - **Committed Secrets:** **0 detected**
 - **Browser Smoke E2E:** `npm --prefix e2e test` ➔ **1/1 PASS (Chromium Playwright, 0 console errors)**
+- **GitHub Actions CI (Run 42421006906 on Commit 4f2c035):** **7/7 jobs PASS (Green)**
+  - Software Bill of Materials (SBOM) ➔ PASS (13s)
+  - Security gates (pip-audit + Bandit + secret check) ➔ PASS (23s)
+  - Python 3.11 ➔ PASS (55s, 414 tests)
+  - Python 3.12 ➔ PASS (1m7s, 414 tests)
+  - Python 3.13 ➔ PASS (46s, 414 tests, 88% coverage: 10,718 statements / 1,293 missed)
+  - Container build ➔ PASS (21s)
+  - Browser E2E (Chromium Playwright) ➔ PASS (57s)
 
 ---
 
