@@ -86,7 +86,7 @@ def _as_list(name: str, default: Iterable[str] = ()) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "BreachSignal CTI Platform"
-    version: str = "1.5.0"
+    version: str = "1.8.0"
     environment: str = "development"
     host: str = "127.0.0.1"
     port: int = 8000

@@ -291,7 +291,7 @@ BreachSignal/
 │   ├── security.py            # SSRF protection, HMAC signing & security headers
 │   └── collectors/            # Live, conditional & simulated intelligence collectors
 ├── frontend/                  # Pure DOM Arabic/English responsive UI
-├── tests/                     # 351 unit & integration tests covering all subsystems
+├── tests/                     # 413 unit, integration & E2E acceptance tests covering all subsystems
 ├── e2e/                       # Playwright Chromium E2E browser test suite
 ├── docs/                      # Architectural, API & operational specifications
 │   ├── ARCHITECTURE.md        # System architecture & data flow diagrams
@@ -306,7 +306,9 @@ BreachSignal/
 
 ## Version Release History
 
-- **v1.6.0 — Business Logic Intelligence & Validation v1 (Current):** Evidence-driven workflow and business-rule validation, invariant extraction from application states and input surfaces, bounded sequence & prerequisite validator, replay & idempotency validator, limit & quantity boundary validator, role/state/approval-chain dual-control validator, `BUSINESS_LOGIC_VALIDATION` policy profile, and dedicated Chromium E2E assertions.
+- **v1.8.0 — Continuous Retest, Verified Closure & 17/17 OVP Canonical Closure (Current):** Authoritative targeted retesting against reported remediation claims, zero false closure guarantees (`CLOSED_VERIFIED`), multi-run regression detection (`REGRESSED` -> `REOPENED`), immutable lifecycle audit trail, full typed execution context propagation, advanced policy profile reachability, and complete 17/17 internal OVP capability parity.
+- **v1.7.0 — Controlled Exploitability Proof v1:** Bounded, non-destructive, state-preserving exploitability proof plans (`EXPLOITABILITY_PROOF_PLAN`), mandatory automated rollback and cleanup guarantees, multi-stage attack path correlation, and `CONTROLLED_EXPLOITABILITY` policy profile.
+- **v1.6.0 — Business Logic Intelligence & Validation v1:** Evidence-driven workflow and business-rule validation, invariant extraction from application states and input surfaces, bounded sequence & prerequisite validator, replay & idempotency validator, limit & quantity boundary validator, role/state/approval-chain dual-control validator, `BUSINESS_LOGIC_VALIDATION` policy profile, and dedicated Chromium E2E assertions.
 - **v1.5.0 — DAST & Injection Validation v1:** Evidence-driven targeted DAST engine, payload safety governance (`OBSERVATIONAL`, `NON_MUTATING`, `LOW_IMPACT_PROBE`), bounded SQLi, XSS, SSTI, SSRF, LFI, and Command Injection validators with negative control verification, `DAST_INJECTION_VALIDATION` policy profile, and Chromium E2E assertions.
 - **v1.4.0 — Authenticated Application Understanding & Workflow Validation v1:** Authenticated crawling with Mutation Guard (`AuthenticatedApplicationMapper`), workflow state machine modeling (`Workflow`, `WorkflowTransition`), cross-role privilege differential validator (`AuthenticatedDifferentialValidator`), and session boundary analysis (`BoundaryValidator`).
 - **v1.3.0 — API & Authorization Validation v1:** Authenticated security contexts (`AuthContext`), authorization matrices (`AuthorizationMatrix`), bounded BOLA/BFLA validators, token observer (`TokenObserver`), and `AUTHORIZED_VALIDATION` policy profile.

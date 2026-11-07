@@ -47,6 +47,7 @@ from backend.adaptive.auth_matrix import (
     resolve_authorization_expectation,
 )
 from backend.adaptive.contracts import (
+    AdaptiveExecutionContext,
     AdaptiveRun,
     AdaptiveRunStatus,
     Entity,
@@ -84,6 +85,7 @@ from backend.adaptive.planner import (
 from backend.adaptive.run_service import AdaptiveRunLimits, AdaptiveRunService
 
 __all__ = [
+    "AdaptiveExecutionContext",
     "AdaptiveRun",
     "AdaptiveRunLimits",
     "AdaptiveRunService",

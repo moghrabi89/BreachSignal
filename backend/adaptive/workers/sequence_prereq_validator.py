@@ -192,11 +192,15 @@ async def collect_sequence_prereq_validation(
     domain: str,
     settings: Any,
     invariants: list[WorkflowInvariant] | None = None,
+    *,
+    context: dict[str, Any] | None = None,
+    **kwargs: Any,
 ) -> CollectorOutcome:
     """Asynchronous collector entrypoint for sequence and prerequisite validation."""
     clean_target = domain if domain.startswith("http") else f"https://{domain}"
     validator = SequencePrerequisiteValidator()
-    inv_list = invariants or [
+    ctx = context or kwargs.get("context") or {}
+    inv_list = invariants or ctx.get("invariants") or [
         WorkflowInvariant.create(
             rule_type=BusinessRuleType.SEQUENCE,
             target_operation="/api/checkout/confirm",

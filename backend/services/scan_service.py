@@ -250,8 +250,17 @@ async def run_scan(
         adaptive_readback = graph.commit(bundle)
         material_delta = graph.material_delta_since_prior_run(domain, adaptive_run_id)
         if bool(getattr(settings, "adaptive_execution_enabled", False)):
+            req_profile = (
+                getattr(scan_request, "policy_profile", None)
+                or getattr(scan_request, "scope_preset", None)
+                or "LOCAL_SAFE"
+            )
             adaptive_run = await AdaptiveRunService(
-                db, settings, actor=actor
+                db,
+                settings,
+                actor=actor,
+                authorized_validation_allowed=req_profile != "LOCAL_SAFE",
+                policy_profile=req_profile,
             ).continue_run(
                 run_id=adaptive_run_id,
                 target=domain,

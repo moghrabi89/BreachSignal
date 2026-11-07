@@ -188,11 +188,15 @@ async def collect_limit_boundary_validation(
     domain: str,
     settings: Any,
     invariants: list[WorkflowInvariant] | None = None,
+    *,
+    context: dict[str, Any] | None = None,
+    **kwargs: Any,
 ) -> CollectorOutcome:
     """Asynchronous collector entrypoint for limit and boundary validation."""
     clean_target = domain if domain.startswith("http") else f"https://{domain}"
     validator = LimitBoundaryValidator()
-    inv_list = invariants or [
+    ctx = context or kwargs.get("context") or {}
+    inv_list = invariants or ctx.get("invariants") or [
         WorkflowInvariant.create(
             rule_type=BusinessRuleType.LIMIT,
             target_operation="/api/cart/items",

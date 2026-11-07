@@ -215,6 +215,11 @@ class ObservationNormalizer:
                     target, run_id, root, outcome, entities, relationships, observations,
                     evidence_links
                 )
+            elif outcome.name == "AuthorizationMatrixManager" or outcome.name.startswith("AuthorizationMatrix"):
+                self._normalize_authorization_matrix(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
 
         mapping_metadata: dict[str, Any] | None = None
         for outcome in outcomes:
@@ -2512,6 +2517,65 @@ class ObservationNormalizer:
                 artifact_ref=f_key,
                 provenance=provenance,
             )
+
+    def _normalize_authorization_matrix(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+        observed_at = self._observed_at(details)
+        summary = details.get("summary") or {}
+        mat_dict = details.get("matrix") or {}
+        mat_id = str(mat_dict.get("id") or stable_adaptive_id("auth-mat", run_id, clean_target))
+
+        matrix_entity = self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="AUTHORIZATION_MATRIX",
+            natural_key=f"matrix:{mat_id}",
+            label=f"Authorization Matrix [{clean_target}] ({summary.get('total_entries', 0)} cells)",
+            attributes={**summary, "matrix_id": mat_id},
+        )
+        self._add_relationship(
+            relationships,
+            run_id=run_id,
+            source_entity_id=root["id"],
+            target_entity_id=matrix_entity["id"],
+            relationship_type="HAS_AUTHORIZATION_MATRIX",
+            provenance=provenance,
+        )
+        obs = self._add_observation(
+            observations,
+            run_id=run_id,
+            entity_id=matrix_entity["id"],
+            collector=outcome.name,
+            observation_type="AUTHORIZATION_MATRIX_COMPILED",
+            natural_key=f"auth_matrix:{mat_id}",
+            value=summary,
+            confidence=1.0,
+            provenance=provenance,
+            observed_at=observed_at,
+        )
+        self._add_evidence(
+            evidence_links,
+            run_id=run_id,
+            observation_id=obs["id"],
+            entity_id=matrix_entity["id"],
+            evidence_type="AUTHORIZATION_MATRIX_EVIDENCE",
+            artifact_ref=f"matrix://{mat_id}",
+            provenance=provenance,
+        )
+
 
     def _ensure_entity(
         self,

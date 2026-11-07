@@ -204,6 +204,8 @@ class ScanRequest(BaseModel):
     urlscan_public: bool = False
     hibp_enabled: bool = True
     include_simulated: bool = False
+    scope_preset: str | None = Field(default=None, max_length=80)
+    policy_profile: str | None = Field(default=None, max_length=80)
 
     @field_validator("domain")
     @classmethod

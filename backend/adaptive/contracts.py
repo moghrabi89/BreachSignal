@@ -246,3 +246,46 @@ class PlannerTrace(AdaptiveContract):
     output_state: dict[str, Any] = Field(default_factory=dict)
     rationale: str = ""
     created_at: str = Field(default_factory=utc_now_iso)
+
+
+class AdaptiveExecutionContext(AdaptiveContract):
+    """Typed execution context for dispatching adaptive actions to workers."""
+
+    run_id: str
+    target: str
+    action_type: str
+    collector_name: str
+    policy_class: str = "LOCAL_SAFE"
+    hypothesis_id: str | None = None
+    target_entity_id: str | None = None
+    endpoint_path: str = ""
+    http_method: str = "GET"
+    auth_context_id: str | None = None
+    resource_type: str | None = None
+    input_parameter_ids: tuple[str, ...] = Field(default_factory=tuple)
+    object_identity_ids: tuple[str, ...] = Field(default_factory=tuple)
+    invariant_ids: tuple[str, ...] = Field(default_factory=tuple)
+    lifecycle_record_ids: tuple[str, ...] = Field(default_factory=tuple)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    def to_dispatch_context(self) -> dict[str, Any]:
+        """Convert into standard context dictionary for worker execution."""
+        return {
+            "run_id": self.run_id,
+            "target": self.target,
+            "action_type": self.action_type,
+            "collector_name": self.collector_name,
+            "policy_class": self.policy_class,
+            "hypothesis_id": self.hypothesis_id,
+            "target_entity_id": self.target_entity_id,
+            "endpoint_path": self.endpoint_path,
+            "http_method": self.http_method,
+            "auth_context_id": self.auth_context_id,
+            "resource_type": self.resource_type,
+            "input_parameter_ids": list(self.input_parameter_ids),
+            "object_identity_ids": list(self.object_identity_ids),
+            "invariant_ids": list(self.invariant_ids),
+            "lifecycle_record_ids": list(self.lifecycle_record_ids),
+            **self.metadata,
+        }
+

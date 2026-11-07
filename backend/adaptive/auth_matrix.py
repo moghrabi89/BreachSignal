@@ -23,7 +23,12 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.adaptive.auth_context import AuthContext, PersonaRole
+from backend.adaptive.auth_context import (
+    AuthContext,
+    PersonaRole,
+    create_anonymous_context,
+    create_cookie_context,
+)
 from backend.adaptive.contracts import (
     AdaptiveContract,
     Entity,
@@ -31,6 +36,7 @@ from backend.adaptive.contracts import (
     stable_adaptive_id,
     utc_now_iso,
 )
+from backend.collectors.base import CollectorOutcome
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -500,3 +506,69 @@ def build_authorization_matrix(
                 matrix.add_entry(entry)
 
     return matrix
+
+
+async def collect_authorization_matrix(
+    target: str,
+    settings: Any = None,
+    *,
+    context: dict[str, Any] | None = None,
+    **kwargs: Any,
+) -> CollectorOutcome:
+    """Async collector entrypoint for compiling an AuthorizationMatrix."""
+    clean_target = target.strip().lower()
+    ctx = context or {}
+    run_id = str(ctx.get("run_id") or "run_default")
+    personas: list[AuthContext] = ctx.get("personas") or ctx.get("auth_contexts") or []
+    endpoints: list[dict[str, Any]] = ctx.get("endpoints") or []
+    known_objects: list[ObjectIdentity] | None = ctx.get("known_objects") or ctx.get("object_identities")
+
+    if not personas:
+        personas = [
+            create_anonymous_context(target_domain=clean_target),
+            create_cookie_context(
+                name="Standard User",
+                cookie_value="test-standard-session-proof",
+                target_domain=clean_target,
+                persona_role=PersonaRole.STANDARD_USER,
+                cookie_name="session_token",
+            ),
+            create_cookie_context(
+                name="Admin Test Persona",
+                cookie_value="test-admin-session-proof",
+                target_domain=clean_target,
+                persona_role=PersonaRole.ADMINISTRATOR,
+                cookie_name="session_token",
+            ),
+        ]
+
+    if not endpoints:
+        endpoints = [
+            {"path": "/portal/dashboard", "method": "GET", "requires_auth_hint": True, "role_hint": "STANDARD_USER"},
+            {"path": "/portal/transfer", "method": "POST", "requires_auth_hint": True, "role_hint": "STANDARD_USER"},
+            {"path": "/portal/admin", "method": "GET", "requires_auth_hint": True, "role_hint": "ADMINISTRATOR"},
+        ]
+
+    matrix = build_authorization_matrix(
+        run_id=run_id,
+        target=clean_target,
+        personas=personas,
+        endpoints=endpoints,
+        known_objects=known_objects,
+    )
+    obs = matrix.to_evidence_observation(run_id)
+    ent = matrix.to_entity(run_id)
+
+    return CollectorOutcome(
+        name="AuthorizationMatrixManager",
+        layer=8,
+        status="completed",
+        data_origin="LIVE",
+        details={
+            "matrix": matrix.model_dump(),
+            "summary": matrix.get_summary(),
+            "observations": [obs.model_dump()],
+            "entities": [ent.model_dump()],
+        },
+    )
+

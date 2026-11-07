@@ -8,7 +8,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from backend.adaptive.contracts import stable_adaptive_id, utc_now_iso
+from backend.adaptive.contracts import (
+    AdaptiveExecutionContext,
+    stable_adaptive_id,
+    utc_now_iso,
+)
 from backend.adaptive.graph import EvidenceGraphService
 from backend.adaptive.hypotheses import HypothesisEngine
 from backend.adaptive.normalizer import EvidenceBundle, ObservationNormalizer
@@ -113,8 +117,35 @@ class AdaptiveRunService:
         if not isinstance(prov_dict, dict):
             prov_dict = {}
 
+        is_retest = (
+            self.policy_profile == "CONTINUOUS_RETEST"
+            or str(run.get("scope_preset", "")).upper() == "CONTINUOUS_RETEST"
+            or str(prov_dict.get("scope_preset", "")).upper() == "CONTINUOUS_RETEST"
+            or bool(run.get("continuous_retest"))
+            or bool(prov_dict.get("continuous_retest"))
+            or (isinstance(material_delta, dict) and bool(material_delta.get("continuous_retest")))
+        )
+        is_exploitability = (
+            is_retest
+            or self.policy_profile == "CONTROLLED_EXPLOITABILITY"
+            or str(run.get("scope_preset", "")).upper() == "CONTROLLED_EXPLOITABILITY"
+            or str(prov_dict.get("scope_preset", "")).upper() == "CONTROLLED_EXPLOITABILITY"
+            or bool(run.get("controlled_exploitability"))
+            or bool(prov_dict.get("controlled_exploitability"))
+            or (isinstance(material_delta, dict) and bool(material_delta.get("controlled_exploitability")))
+        )
+        is_business_logic = (
+            is_exploitability
+            or self.policy_profile == "BUSINESS_LOGIC_VALIDATION"
+            or str(run.get("scope_preset", "")).upper() == "BUSINESS_LOGIC_VALIDATION"
+            or str(prov_dict.get("scope_preset", "")).upper() == "BUSINESS_LOGIC_VALIDATION"
+            or bool(run.get("business_logic_validation"))
+            or bool(prov_dict.get("business_logic_validation"))
+            or (isinstance(material_delta, dict) and bool(material_delta.get("business_logic_validation")))
+        )
         is_dast = (
-            self.policy_profile == "DAST_INJECTION_VALIDATION"
+            is_business_logic
+            or self.policy_profile == "DAST_INJECTION_VALIDATION"
             or str(run.get("scope_preset", "")).upper() == "DAST_INJECTION_VALIDATION"
             or str(prov_dict.get("scope_preset", "")).upper() == "DAST_INJECTION_VALIDATION"
             or bool(run.get("dast_injection_validation"))
@@ -139,8 +170,22 @@ class AdaptiveRunService:
             or bool(prov_dict.get("authorized_validation"))
             or (isinstance(material_delta, dict) and bool(material_delta.get("authorized_validation")))
         )
-        if auth_allowed:
-            selected_profile = "DAST_INJECTION_VALIDATION" if is_dast else ("AUTHENTICATED_APP_VALIDATION" if is_auth_app else "AUTHORIZED_VALIDATION")
+        if is_retest:
+            selected_profile = "CONTINUOUS_RETEST"
+        elif is_exploitability:
+            selected_profile = "CONTROLLED_EXPLOITABILITY"
+        elif is_business_logic:
+            selected_profile = "BUSINESS_LOGIC_VALIDATION"
+        elif is_dast:
+            selected_profile = "DAST_INJECTION_VALIDATION"
+        elif is_auth_app:
+            selected_profile = "AUTHENTICATED_APP_VALIDATION"
+        elif auth_allowed:
+            selected_profile = "AUTHORIZED_VALIDATION"
+        else:
+            selected_profile = "LOCAL_SAFE"
+
+        if selected_profile != "LOCAL_SAFE":
             self.planner = DeterministicPlanner(
                 self.db,
                 actor=self.actor,
@@ -280,12 +325,24 @@ class AdaptiveRunService:
 
                     before = self.graph.material_fingerprint(run_id)
                     before_snapshot = self.db.adaptive_graph_snapshot(run_id)
-                    outcome = await self.collector_runner(
-                        str(row["collector_name"]),
-                        action_target,
-                        self.settings,
-                        timeout_seconds=self.limits.action_timeout_seconds,
+                    dispatch_ctx = self._build_dispatch_context(
+                        run_id, row, input_state, before_snapshot
                     )
+                    try:
+                        outcome = await self.collector_runner(
+                            str(row["collector_name"]),
+                            action_target,
+                            self.settings,
+                            timeout_seconds=self.limits.action_timeout_seconds,
+                            context=dispatch_ctx,
+                        )
+                    except TypeError:
+                        outcome = await self.collector_runner(
+                            str(row["collector_name"]),
+                            action_target,
+                            self.settings,
+                            timeout_seconds=self.limits.action_timeout_seconds,
+                        )
                     bundle = self.normalizer.normalize_outcomes(
                         target=action_target,
                         run_id=run_id,
@@ -570,3 +627,53 @@ class AdaptiveRunService:
         except (TypeError, ValueError):
             value = {}
         return value if isinstance(value, dict) else {}
+
+    def _build_dispatch_context(
+        self,
+        run_id: str,
+        row: dict[str, Any],
+        input_state: dict[str, Any],
+        snapshot: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Construct comprehensive typed execution context for worker dispatch."""
+        target = str(input_state.get("target") or snapshot.get("run", {}).get("target", "")).lower()
+        action_type = str(row.get("action_type") or input_state.get("rule_id") or "")
+        collector_name = str(row.get("collector_name") or "")
+
+        ctx_obj = AdaptiveExecutionContext(
+            run_id=run_id,
+            target=target,
+            action_type=action_type,
+            collector_name=collector_name,
+            policy_class=str(row.get("policy_class") or "LOCAL_SAFE"),
+            hypothesis_id=row.get("hypothesis_id") or input_state.get("hypothesis_id"),
+            target_entity_id=row.get("target_entity_id") or input_state.get("target_entity_id"),
+            endpoint_path=str(input_state.get("endpoint_path") or ""),
+            http_method=str(input_state.get("http_method") or "GET"),
+            auth_context_id=input_state.get("auth_context_id"),
+            resource_type=input_state.get("resource_type"),
+            input_parameter_ids=tuple(input_state.get("input_parameter_ids") or ()),
+            object_identity_ids=tuple(input_state.get("object_identity_ids") or ()),
+            invariant_ids=tuple(input_state.get("invariant_ids") or ()),
+            lifecycle_record_ids=tuple(input_state.get("lifecycle_record_ids") or ()),
+            metadata=dict(input_state.get("metadata") or {}),
+        )
+        dispatch_dict = ctx_obj.to_dispatch_context()
+
+        # Context enrichment from evidence graph snapshot:
+        auth_obs = [
+            o for o in snapshot.get("observations", [])
+            if o.get("observation_type") == "AUTH_CONTEXT_OBSERVED"
+        ]
+        if auth_obs:
+            dispatch_dict["auth_observations"] = auth_obs
+
+        ep_entities = [
+            e for e in snapshot.get("entities", [])
+            if e.get("entity_type") in ("ENDPOINT", "APPLICATION")
+        ]
+        if ep_entities:
+            dispatch_dict["endpoint_entities"] = ep_entities
+
+        return dispatch_dict
+

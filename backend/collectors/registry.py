@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from typing import Any
 
+from backend.adaptive.auth_matrix import (
+    collect_authorization_matrix,
+)
 from backend.adaptive.workers.api_validator import (
     NAME as API_VALIDATOR_NAME,
 )
@@ -253,6 +258,8 @@ ADAPTIVE_SAFE_COLLECTORS: dict[str, tuple[Collector, int]] = {
     AUTH_APP_MAPPER_NAME: (collect_auth_app_mapping, 8),
     AUTH_DIFF_VALIDATOR_NAME: (collect_auth_diff_validation, 8),
     BOUNDARY_VALIDATOR_NAME: (collect_boundary_validation, 8),
+    "AuthorizationMatrixManager": (collect_authorization_matrix, 8),
+    "collect_authorization_matrix": (collect_authorization_matrix, 8),
     SQLI_VALIDATOR_NAME: (collect_sqli_validation, 8),
     XSS_VALIDATOR_NAME: (collect_xss_validation, 8),
     "SstiValidator": (collect_ssti_validation, 8),
@@ -276,6 +283,7 @@ async def run_adaptive_collector(
     settings: Settings,
     *,
     timeout_seconds: float | None = None,
+    context: dict[str, Any] | None = None,
 ) -> CollectorOutcome:
     """Execute one existing LOCAL_SAFE collector for an adaptive action."""
     spec = ADAPTIVE_SAFE_COLLECTORS.get(collector_name)
@@ -293,7 +301,24 @@ async def run_adaptive_collector(
     timeout = configured if timeout_seconds is None else min(configured, float(timeout_seconds))
     started = time.perf_counter()
     try:
-        return await asyncio.wait_for(collector(domain, settings), timeout=timeout)
+        sig = inspect.signature(collector)
+        kwargs: dict[str, Any] = {}
+        has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        if "context" in sig.parameters or has_var_kw:
+            kwargs["context"] = context
+        if context:
+            if "invariants" in sig.parameters and "invariants" in context:
+                kwargs["invariants"] = context["invariants"]
+            if "hypotheses" in sig.parameters and "hypotheses" in context:
+                kwargs["hypotheses"] = context["hypotheses"]
+            if "lifecycle_records" in sig.parameters and "lifecycle_records" in context:
+                kwargs["lifecycle_records"] = context["lifecycle_records"]
+            if "parameters" in sig.parameters and "parameters" in context:
+                kwargs["parameters"] = context["parameters"]
+            if "run_id" in sig.parameters and "run_id" in context:
+                kwargs["run_id"] = context["run_id"]
+
+        return await asyncio.wait_for(collector(domain, settings, **kwargs), timeout=timeout)
     except TimeoutError:
         return CollectorOutcome(
             name=collector_name,

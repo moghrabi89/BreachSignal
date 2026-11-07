@@ -7,11 +7,15 @@ collector in this phase.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from backend.adaptive.contracts import PlannerDecisionType, stable_adaptive_id
+from backend.adaptive.contracts import (
+    AdaptiveExecutionContext,
+    PlannerDecisionType,
+    stable_adaptive_id,
+)
 from backend.adaptive.workers.api_validator import NAME as API_VALIDATOR_COLLECTOR
 from backend.adaptive.workers.app_mapper import NAME as APP_MAPPER_COLLECTOR
 from backend.adaptive.workers.posture_validator import NAME as POSTURE_VALIDATOR_COLLECTOR
@@ -70,6 +74,32 @@ class RuleCandidate:
     auth_context_id: str | None = None
     is_mutation: bool = False
     resource_type: str | None = None
+    input_parameter_ids: tuple[str, ...] = ()
+    object_identity_ids: tuple[str, ...] = ()
+    invariant_ids: tuple[str, ...] = ()
+    lifecycle_record_ids: tuple[str, ...] = ()
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def to_execution_context(self, run_id: str) -> AdaptiveExecutionContext:
+        return AdaptiveExecutionContext(
+            run_id=run_id,
+            target=self.target,
+            action_type=self.action_type,
+            collector_name=self.collector_name,
+            policy_class=self.policy_class,
+            hypothesis_id=self.hypothesis_id,
+            target_entity_id=self.target_entity_id,
+            endpoint_path=self.endpoint_path,
+            http_method=self.http_method,
+            auth_context_id=self.auth_context_id,
+            resource_type=self.resource_type,
+            input_parameter_ids=self.input_parameter_ids,
+            object_identity_ids=self.object_identity_ids,
+            invariant_ids=self.invariant_ids,
+            lifecycle_record_ids=self.lifecycle_record_ids,
+            metadata=dict(self.metadata),
+        )
+
 
 
 class RuleRegistry:
@@ -1609,6 +1639,16 @@ class DeterministicPlanner:
                         "criticality": criticality,
                         "no_material_delta": no_delta,
                         "score_components": components,
+                        "endpoint_path": candidate.endpoint_path,
+                        "http_method": candidate.http_method,
+                        "auth_context_id": candidate.auth_context_id,
+                        "resource_type": candidate.resource_type,
+                        "target_entity_id": candidate.target_entity_id,
+                        "input_parameter_ids": list(candidate.input_parameter_ids),
+                        "object_identity_ids": list(candidate.object_identity_ids),
+                        "invariant_ids": list(candidate.invariant_ids),
+                        "lifecycle_record_ids": list(candidate.lifecycle_record_ids),
+                        "metadata": candidate.metadata,
                         "policy": {
                             "profile": policy["profile"],
                             "external_submission_allowed": policy[
