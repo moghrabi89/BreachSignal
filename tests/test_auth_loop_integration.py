@@ -17,12 +17,12 @@ from backend.adaptive.auth_context import (
     build_auth_context_observation,
     create_bearer_context,
 )
+from backend.adaptive.auth_matrix import create_object_identity
 from backend.adaptive.contracts import (
     Hypothesis,
     HypothesisStatus,
     HypothesisType,
 )
-from backend.adaptive.auth_matrix import create_object_identity
 from backend.adaptive.graph import EvidenceBundle, EvidenceGraphService
 from backend.adaptive.planner import (
     BOLA_VALIDATOR_COLLECTOR,
