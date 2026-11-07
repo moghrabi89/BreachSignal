@@ -72,3 +72,24 @@
    - `Observation != Hypothesis != Finding`
 5. **Bounded Execution:** Conservative limits on pages (max 20), depth (max 2), redirects (max 3), per-request timeouts (10s), worker timeouts (30s), and concurrency.
 
+---
+
+## 4. Forensic Closure & Independent Audit Verification
+
+- **Commit Canonical:** `aa390f3c76142cd0078977ad0bd6276ca6cea72b`
+- **Release:** `v1.4.0 — Authenticated Application Understanding & Workflow Validation v1`
+- **Tag:** `v1.4.0` (Annotated; unsigned — earmarked for future GPG/Sigstore supply-chain signing)
+- **CI Run:** `42394317880` (Status: Completed / Conclusion: Success — 7/7 jobs PASS)
+- **Canonical Coverage Breakdown:**
+  - Statements: 8,374
+  - Missed (Canonical CI - Linux runner): **1,123** (86.59% → 87%)
+  - Missed (Local Windows dev environment): 1,112 (delta of 11 statements in OS-conditional process termination logic in `e2e/browser.test.mjs` test runner)
+  - Result: Fully verified and compliant with the `>= 80%` threshold.
+- **MyPy:** 53 source files / 0 issues.
+- **Ruff:** 0 errors.
+- **pip-audit:** 0 known vulnerabilities.
+- **Bandit & Secret Checks:** PASS.
+- **Chromium E2E Acceptance:** PASS (1 suite, 1 pass, 0 fail).
+- **Status:** **CLOSED / PASS — v1.4.0 CANONICAL**
+
+
