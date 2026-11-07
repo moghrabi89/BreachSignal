@@ -1,92 +1,108 @@
-# BreachSignal Full OVP Functional Parity Review & Final Verification
+# BreachSignal — Full OVP Functional Parity Review & Final Verification Checklist
 
-**Status:** CANONICALLY VERIFIED & CLOSED ✅  
-**Release:** BreachSignal v1.8.0  
-**Target Architecture:** Single-company, local-first, single-admin, SQLite Schema v8, zero secret leakage.
+**Release:** v1.8.0  
+**Canonical executable closure SHA:** `515f7733668d3d9538ffdc81a679c8280b9a59b1`  
+**Canonical CI:** `42422434814` — **7/7 PASS**  
+**Status:** **CLOSED / PASS — 17/17 CANONICALLY VERIFIED ✅**
 
 ---
 
-## 1. Executive Summary & Parity Decision
+## 1. Closure Gate
 
-Following the successful implementation, testing, and canonical release of:
-1. **Program A:** Business Logic Intelligence & Validation v1 (Release v1.6.0, Commit `a5f22ca`)
-2. **Program B:** Controlled Exploitability Proof v1 (Release v1.7.0, Commit `b1923dc`)
-3. **Program C:** Continuous Retest & Verified Closure v1 (Release v1.8.0, Commit `a12eb29` / `7ead629`)
+The project may claim OVP functional parity only when the following chain is proven:
 
-This review performs a strict, evidence-based functional parity audit against all required capabilities.
+`Requirement → Code → Planner/Policy → Required Context → Real Registry Dispatch → Worker → Evidence → Persistence → API/UI Readback → Retest/Regression → CI`
 
-### Forensic Parity Verdict:
+All 17 canonical classes satisfy this gate at the current executable closure SHA.
+
+---
+
+## 2. Canonical 17 Taxonomy and Traceability
+
+| # | Capability | Primary implementation | Primary executable tests | Policy / runtime | Status |
+|---|---|---|---|---|---|
+| 1 | Surface OSINT & Discovery | `backend/collectors/surface_osint.py` | `tests/test_collectors.py`, `tests/test_ovp_17_capability_production_closure.py` | LOCAL_SAFE | CLOSED ✅ |
+| 2 | DNS Hygiene & Defenses | `backend/collectors/dns_hygiene.py` | `tests/test_collectors.py` | LOCAL_SAFE | CLOSED ✅ |
+| 3 | Certificate Transparency | `backend/collectors/cert_transparency.py` | `tests/test_collectors.py` | LOCAL_SAFE | CLOSED ✅ |
+| 4 | Credential Exposure & Stealer Ingestion | `backend/collectors/hibp.py`, stealer ingestion path | `tests/test_collectors.py`, `tests/test_platform.py` | LOCAL_SAFE / explicit enablement | CLOSED ✅ |
+| 5 | Application Surface Mapping | `backend/adaptive/workers/app_mapper.py` | `tests/test_app_mapper.py`, `tests/test_app_graph_integration.py` | LOCAL_SAFE | CLOSED ✅ |
+| 6 | Authenticated App Mapping | `backend/adaptive/workers/auth_app_mapper.py` | `tests/test_auth_app_mapper.py`, `tests/test_auth_app_loop_integration.py` | AUTHENTICATED_APP_VALIDATION + ephemeral auth | CLOSED ✅ |
+| 7 | Authorization Matrix Analysis | `backend/adaptive/auth_matrix.py` | `tests/test_auth_matrix.py`, OVP closure suite | LOCAL_SAFE analytical action | CLOSED ✅ |
+| 8 | BOLA / IDOR Detection | `backend/adaptive/workers/bola_validator.py` | `tests/test_bola_validator.py`, `tests/test_auth_loop_integration.py`, OVP closure suite | AUTHORIZED_VALIDATION + ephemeral auth | CLOSED ✅ |
+| 9 | BFLA Detection | `backend/adaptive/workers/bfla_validator.py` | `tests/test_bfla_validator.py`, OVP closure suite | AUTHORIZED_VALIDATION + ephemeral auth | CLOSED ✅ |
+| 10 | Token & Session Telemetry | `backend/adaptive/workers/token_observer.py` | `tests/test_token_observer.py`, `tests/test_boundary_validator.py` | authorized / bounded | CLOSED ✅ |
+| 11 | Targeted DAST Validation | DAST worker set | `tests/test_sqli_validator.py`, `tests/test_xss_validator.py`, `tests/test_ssti_ssrf_lfi_validators.py`, `tests/test_command_api_validators.py`, `tests/test_dast_loop_integration.py` | DAST_INJECTION_VALIDATION | CLOSED ✅ |
+| 12 | Business Logic Sequencing | `sequence_prereq_validator.py` | `tests/test_sequence_prereq_validator.py`, `tests/test_business_logic_loop_integration.py` | BUSINESS_LOGIC_VALIDATION | CLOSED ✅ |
+| 13 | Replay & Idempotency | `replay_idempotency_validator.py` | `tests/test_replay_idempotency_validator.py`, business-logic loop | BUSINESS_LOGIC_VALIDATION | CLOSED ✅ |
+| 14 | Limit & Boundary Enforcement | `limit_boundary_validator.py` | `tests/test_limit_boundary_validator.py`, business-logic loop | BUSINESS_LOGIC_VALIDATION | CLOSED ✅ |
+| 15 | Approval & Separation of Duties | `approval_state_validator.py` | `tests/test_approval_state_validator.py`, business-logic loop | BUSINESS_LOGIC_VALIDATION | CLOSED ✅ |
+| 16 | Controlled Exploitability Proof | `exploitability_prover.py` | `tests/test_exploitability_prover.py`, `tests/test_exploitability_loop_integration.py`, OVP closure suite | CONTROLLED_EXPLOITABILITY | CLOSED ✅ |
+| 17 | Continuous Retest & Closure | `retest_executor.py` + retest contracts | `tests/test_retest_executor.py`, `tests/test_continuous_retest_loop_integration.py`, OVP closure suite | CONTINUOUS_RETEST | CLOSED ✅ |
+
+---
+
+## 3. Mandatory Acceptance Checks
+
+- [x] Strict taxonomy contains exactly 17 capability classes.
+- [x] `AdaptiveExecutionContext` carries durable candidate references.
+- [x] Planner traces persist context identifiers and policy metadata.
+- [x] Production context resolver is evidence-only.
+- [x] Production resolver does not invent object IDs, input parameters, invariants, lifecycle records, exploitability hypotheses, or credentials.
+- [x] Missing required context causes `SKIPPED_CONTEXT`, not worker execution.
+- [x] Missing-context-only iteration terminates as `MISSING_EXECUTION_CONTEXT`.
+- [x] Persisted authentication observations remain redacted.
+- [x] Authorized runtime credentials are supplied through memory-only `runtime_context`.
+- [x] Runtime credentials are not written to SQLite or planner traces.
+- [x] BOLA rejects false `INCONCLUSIVE` closure and requires a differential comparison.
+- [x] Targeted DAST evaluates real typed input parameters.
+- [x] Authorization Matrix dispatch and normalization are registered.
+- [x] Business Logic validators receive evidence-backed invariants.
+- [x] Controlled Exploitability requires hypothesis context in the production loop.
+- [x] Continuous Retest requires lifecycle context in the production loop.
+- [x] Master acceptance starts through real `POST /api/scans`.
+- [x] Persistent scan job is polled through `/api/scans/{job_id}`.
+- [x] Adaptive state is read through protected `/api/adaptive/*` endpoints.
+- [x] Browser readback remains separate from backend capability execution proof.
+- [x] Backup / integrity / regression coverage remains green.
+- [x] Full CI is green on the same executable closure SHA.
+
+---
+
+## 4. Final CI Snapshot
+
+GitHub Actions Run: `42422434814`  
+Commit: `515f7733668d3d9538ffdc81a679c8280b9a59b1`
+
+- Python 3.11 — PASS
+- Python 3.12 — PASS
+- Python 3.13 — PASS
+- Security gates — PASS
+- SBOM — PASS
+- Container build — PASS
+- Browser E2E — PASS
+- Test suite — **415/415 PASS**
+- Coverage — **88% (10,784 statements / 1,335 missed)**
+- Ruff — PASS
+- MyPy — **69 source files / 0 issues**
+- pip-audit — **No known vulnerabilities found**
+- Browser — **1/1 PASS, 0 fail**
+
+SBOM artifact digest:
+
+`sha256:bdb4a90c44cce61d766610b06a1fe0f2ef0d2bde3d7ab2a496cb51e3b9756764`
+
+---
+
+## 5. Final Verification
+
 ```text
-═══════════════════════════════════════════════════════════════════════════════════════
-                      OVP FUNCTIONAL PARITY ACHIEVED — CLOSED / PASS ✅
-═══════════════════════════════════════════════════════════════════════════════════════
+OVP FUNCTIONAL PARITY: CLOSED / PASS
+CANONICAL CAPABILITY TAXONOMY: 17 / 17
+EXECUTABLE CLOSURE SHA: 515f7733668d3d9538ffdc81a679c8280b9a59b1
+CANONICAL CI: 42422434814 — 7 / 7 PASS
+NO SYNTHETIC PRODUCTION CONTEXT
+AUTHORIZED CREDENTIALS: EPHEMERAL / MEMORY-ONLY
+HTTP ENTRYPOINT + API READBACK: VERIFIED
 ```
 
----
-
-## 2. Canonical Capability & Forensic Traceability Matrix
-
-| # | Capability Class | OVP Requirement | BreachSignal Implementation | Tests | Status | Planner & Policy | Frontend Panel | Retest & Closure |
-|---|------------------|-----------------|-----------------------------|-------|--------|------------------|----------------|------------------|
-| 1 | **Surface OSINT & Discovery** | Passive DNS, TLS banners, HTTP security | `backend/collectors/surface_osint.py` | `test_surface_osint.py` | CLOSED ✅ | `SURFACE_COLLECTOR`, `LOCAL_SAFE` | `#tab-radar` | Integrated |
-| 2 | **DNS Hygiene & Defenses** | SPF, DMARC, MX, CAA, TTL, nameserver hygiene | `backend/collectors/dns_hygiene.py` | `test_dns_hygiene.py` | CLOSED ✅ | `DNS_COLLECTOR`, `LOCAL_SAFE` | `#tab-radar` | Integrated |
-| 3 | **Cert Transparency (CT)** | crt.sh subdomains, wildcards, historical certs | `backend/collectors/cert_transparency.py` | `test_cert_transparency.py` | CLOSED ✅ | `CT_COLLECTOR`, `LOCAL_SAFE` | `#tab-radar` | Integrated |
-| 4 | **Credential Exposure (HIBP)** | Corporate domain breaches, stealer exposures | `backend/collectors/hibp.py`, `stealer_ingest.py` | `test_hibp.py`, `test_stealers.py` | CLOSED ✅ | `HIBP_COLLECTOR`, `LOCAL_SAFE` | `#tab-stealers` | Integrated |
-| 5 | **Application Surface Mapping** | Forms, scripts, inputs, endpoints, OpenAPI docs | `backend/adaptive/workers/app_mapper.py` | `test_app_mapper.py` | CLOSED ✅ | `APP_MAPPER_COLLECTOR`, `LOCAL_SAFE` | `#adaptive-app-surface-section` | Integrated |
-| 6 | **Authenticated App Mapping** | Crawling within multi-user authenticated sessions | `backend/adaptive/workers/auth_app_mapper.py`, `auth_nav.py` | `test_auth_app_mapper.py` | CLOSED ✅ | `AUTH_APP_MAPPER_COLLECTOR`, `AUTH_APP` | `#adaptive-auth-surface-section` | Integrated |
-| 7 | **Authorization Matrix Analysis** | Role separation, tenant scoping, privilege bounds | `backend/adaptive/auth_matrix.py` | `test_auth_matrix.py` | CLOSED ✅ | `AUTH_MATRIX_COLLECTOR`, `LOCAL_SAFE` | `#adaptive-matrix-section` | Integrated |
-| 8 | **BOLA / IDOR Detection** | Horizontal privilege escalations, object differentials | `backend/adaptive/workers/bola_validator.py` | `test_bola_validator.py` | CLOSED ✅ | `BOLA_VALIDATOR_COLLECTOR`, `AUTHORIZED_VAL` | `#adaptive-bola-section` | Integrated |
-| 9 | **BFLA Detection** | Vertical administrative privilege escalations | `backend/adaptive/workers/bfla_validator.py` | `test_bfla_validator.py` | CLOSED ✅ | `BFLA_VALIDATOR_COLLECTOR`, `AUTHORIZED_VAL` | `#adaptive-bfla-section` | Integrated |
-| 10 | **Token & Session Telemetry** | Expiration, entropy, revocation, Bearer hygiene | `backend/adaptive/workers/token_observer.py` | `test_token_observer.py` | CLOSED ✅ | `TOKEN_OBSERVER_COLLECTOR`, `AUTHORIZED_VAL` | `#adaptive-tokens-section` | Integrated |
-| 11 | **Targeted DAST Validation** | Non-destructive SQLi, XSS, SSTI, SSRF, LFI, Command | `backend/adaptive/workers/sqli_validator.py`, `xss_validator.py`, etc. | `test_sqli_validator.py`, `test_xss_validator.py` | CLOSED ✅ | `DAST_COLLECTORS`, `DAST_VALIDATION` | `#adaptive-dast-intelligence-section` | Integrated |
-| 12 | **Business Logic Sequencing** | Prerequisite ordering, mandatory prior steps | `backend/adaptive/workers/sequence_prereq_validator.py` | `test_sequence_prereq_validator.py` | CLOSED ✅ | `SEQUENCE_PREREQ_VALIDATOR_COLLECTOR`, `BUSINESS_LOGIC` | `#adaptive-business-logic-section` | Integrated |
-| 13 | **Replay & Idempotency** | Single-use tokens, double submissions, vouchers | `backend/adaptive/workers/replay_idempotency_validator.py` | `test_replay_idempotency_validator.py` | CLOSED ✅ | `REPLAY_IDEMPOTENCY_VALIDATOR_COLLECTOR`, `BUSINESS_LOGIC` | `#adaptive-business-logic-section` | Integrated |
-| 14 | **Limit & Boundary Enforcing** | Negative values, zero quantities, overflow limits | `backend/adaptive/workers/limit_boundary_validator.py` | `test_limit_boundary_validator.py` | CLOSED ✅ | `LIMIT_BOUNDARY_VALIDATOR_COLLECTOR`, `BUSINESS_LOGIC` | `#adaptive-business-logic-section` | Integrated |
-| 15 | **Approval & Separation of Duties** | Multi-party sign-off, state locks, dual-control | `backend/adaptive/workers/approval_state_validator.py` | `test_approval_state_validator.py` | CLOSED ✅ | `APPROVAL_STATE_VALIDATOR_COLLECTOR`, `BUSINESS_LOGIC` | `#adaptive-business-logic-section` | Integrated |
-| 16 | **Controlled Exploitability Proof** | Bounded marker proofs, automatic rollback, impact | `backend/adaptive/workers/exploitability_prover.py` | `test_exploitability_prover.py` | CLOSED ✅ | `EXPLOITABILITY_PROVER_COLLECTOR`, `CONTROLLED_EXP` | `#adaptive-exploitability-section` | Integrated |
-| 17 | **Continuous Retest & Closure** | Zero false closure, regression detection, re-open | `backend/adaptive/workers/retest_executor.py` | `test_retest_executor.py`, `test_retest_planner.py` | CLOSED ✅ | `RETEST_EXECUTOR_COLLECTOR`, `CONTINUOUS_RETEST` | `#adaptive-retest-section` | Integrated |
-
----
-
-## 3. Forensic Quality Gates Audit (Program D Independent Verification)
-
-| Quality Gate | Requirement | Executable CI Truth | Status |
-|--------------|-------------|---------------------|--------|
-| **Program D Commit** | Independent Parity Commit | `62ebdf34d6e94307b954b1089207e40c7d721e85` | PASS ✅ |
-| **Program D CI Run** | Independent GitHub CI | **Run 42407573433** (7/7 jobs PASS) | PASS ✅ |
-| **Unit & Integration Tests** | 100% PASS | 408 / 408 PASS | PASS ✅ |
-| **Python Support** | 3.11, 3.12, 3.13 | 3.11 (50s), 3.12 (44s), 3.13 (57s) PASS | PASS ✅ |
-| **Statement Coverage** | >= 80% | 86% (10,250 statements / 1,413 missed) | PASS ✅ |
-| **Static Type Checking** | 0 MyPy issues | 69 source files / 0 errors | PASS ✅ |
-| **Code Style & Linting** | 0 Ruff issues | 0 errors / 0 warnings | PASS ✅ |
-| **SAST Security Gate** | 0 Bandit issues (Med/High) | 0 issues | PASS ✅ |
-| **Supply Chain Audit** | 0 pip-audit vulnerabilities | 0 vulnerabilities | PASS ✅ |
-| **Secret Scanning** | 0 raw credentials/tokens | 0 committed secrets | PASS ✅ |
-| **Supply Chain SBOM** | CycloneDX JSON SBOM | Generated & Attached in CI (13s) | PASS ✅ |
-| **Container Build** | Hardened container build | PASS in 19s | PASS ✅ |
-| **Browser E2E** | Playwright Chromium | PASS in 50s | PASS ✅ |
-| **Release Tag & Release** | Canonical GitHub Release | `v1.8.0` published on main | PASS ✅ |
-
----
-
-## 4. Parity Scope & Architectural Distinction
-
-1. **Project Canonical Capability Parity (Internal North Star):**
-   - FULL PARITY ACHIEVED: 17/17 capability pillars implemented, integrated, validated, and evidence-backed within BreachSignal's sovereign local-first architecture.
-2. **External Comparative Benchmark Distinction:**
-   - This closure confirms complete functional parity against the canonical project specifications and architectural invariants defined in the BreachSignal Master Prompt. Formal parity against external proprietary OVP products requires separate external benchmark suites.
-
----
-
-## 5. Architectural Invariants Sign-Off
-
-1. **Sovereignty & Isolation:**
-   - Single-company, local SQLite WAL mode (Schema v8), zero multi-tenant cross-contamination.
-2. **Safe Probing & Dual-Control:**
-   - All probing operates under strict mathematical bounds; mutation operations require explicit dual-control authorization and mandatory rollback.
-3. **Evidence-Driven Integrity:**
-   - No findings are invented; every finding is directly traceable to an authoritative collector observation.
-4. **Zero False Closure:**
-   - Findings cannot be closed by user click, commit, or scan omission. Authoritative specialized retest is mandatory.
-5. **Regression Detection:**
-   - Vulnerabilities that reappear automatically transition `CLOSED_VERIFIED -> REGRESSED -> REOPENED` with full historic audit retention.
+Repository governance items such as branch protection and signed commits remain a separate hardening concern and do not change this functional-parity verdict.
