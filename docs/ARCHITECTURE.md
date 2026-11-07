@@ -1,4 +1,4 @@
-# Architecture — BreachSignal 1.3.0
+# Architecture — BreachSignal 1.4.0
 
 ## Deployment contract
 
@@ -338,3 +338,56 @@ Frontend Authorization Intelligence UX (Dedicated UI view, matrix inspector, pur
 - Mutation safety guard: prevents destructive payloads or unauthorized state changes.
 - Multi-iteration loop convergence: full convergence across iterations (Run A discovering topology -> Run B validating authorization -> Run C verifying saturation).
 - Target retest semantics: retesting only triggered when material deltas (new routes, refreshed credentials) appear.
+
+---
+
+## Authenticated Application Understanding & Workflow Validation v1 (v1.4.0)
+
+BreachSignal v1.4.0 introduces session-aware state exploration, workflow modeling, and bounded role-aware validation without uncontrolled fuzzing or state mutation.
+
+```text
+Mapped Application / API Surface
+        ↓
+Authenticated Navigation Context (Same-origin boundary, secret redaction, safe redirection)
+        ↓
+Authenticated Application Mapper (Bounded crawling, HTML parsing, form mutation guard)
+        ↓
+Workflow State & Transition Graph (ApplicationState, WorkflowTransition, TransitionExpectation)
+        ↓
+Evidence Graph & Hypotheses (Role visibility, session boundary, CSRF tier, state transitions)
+        ↓
+Deterministic Planner (Adaptive candidate scoring, novelty, repetition penalties)
+        ↓
+Policy Gate (AUTHENTICATED_APP_VALIDATION profile, Mutation Guard)
+        ↓
+Bounded Validators:
+  * AuthenticatedDifferentialValidator (Role comparative probing, stop-on-first-proof)
+  * BoundaryValidator (Post-logout session invalidation, CSRF defenses, workflow transitions)
+        ↓
+Normalized Evidence (AUTHENTICATED_ROUTE, MUTATION_ACTION, ROLE_ELEMENT, WORKFLOW_TRANSITION)
+        ↓
+Material Delta & Targeted Retest (Run A -> Run B saturation -> Run C targeted retest)
+        ↓
+Authenticated Application Intelligence UX (Pure DOM, zero secrets, interactive panel)
+```
+
+### 1. Authenticated Navigation & Session Contracts (`backend/adaptive/auth_nav.py`)
+- `AuthenticatedNavigationContext` wraps `AuthContext` with strict origin boundaries, header injection controls, and credential redaction.
+- `RequestClass` categorizes actions: `READ_ONLY`, `SAFE_NAVIGATION`, `STATE_OBSERVATION`, `MUTATION_CAPABLE`, `DESTRUCTIVE`, `UNKNOWN`.
+- `SessionState` tracks lifecycle: `ACTIVE`, `EXPIRED`, `REVOKED`, `INVALID`, `UNAUTHENTICATED`.
+
+### 2. Authenticated Application Mapper (`backend/adaptive/workers/auth_app_mapper.py`)
+- Explores authenticated routes, pages, forms, and role-visible elements.
+- Strict Mutation Guard: forms classified as `MUTATION_CAPABLE` are inventoried but never auto-submitted.
+
+### 3. Workflow & Transition Engine (`backend/adaptive/workflow.py`)
+- Models multi-step business logic flows as states and transitions.
+- Evaluates transition expectations (`ALLOW` vs `DENY`) against observed responses.
+
+### 4. Role-Aware Differential & Boundary Validators
+- **`AuthenticatedDifferentialValidator` (`backend/adaptive/workers/auth_diff_validator.py`)**: Comparative probing between authorized personas across privileged/standard routes.
+- **`BoundaryValidator` (`backend/adaptive/workers/boundary_validator.py`)**: Post-logout token invalidation checks, SameSite cookie classification, and CSRF defense assessment.
+
+### 5. Multi-Run Convergence & UX
+- Validated via multi-run lifecycle test `tests/test_auth_app_loop_integration.py` across Run A (discovery), Run B (saturation with zero redundant executions), and Run C (targeted retest).
+- Pure DOM frontend inspection in `frontend/adaptive.js` (`#adaptive-auth-app-intelligence-section`) with full Chromium acceptance tests.

@@ -166,6 +166,21 @@ class ObservationNormalizer:
                     target, run_id, root, outcome, entities, relationships, observations,
                     evidence_links
                 )
+            elif outcome.name.startswith("AuthenticatedApplicationMapper"):
+                self._normalize_authenticated_mapping(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
+            elif outcome.name.startswith("AuthenticatedDifferentialValidator"):
+                self._normalize_authenticated_differential(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
+            elif outcome.name.startswith("BoundaryValidator"):
+                self._normalize_boundary_validation(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
 
         mapping_metadata: dict[str, Any] | None = None
         for outcome in outcomes:
@@ -1883,6 +1898,262 @@ class ObservationNormalizer:
                 run_id=run_id,
                 observation_id=f_obs["id"],
                 entity_id=app_entity["id"],
+                evidence_type="SECURITY_FINDING",
+                artifact_ref=f_key,
+                provenance=provenance,
+            )
+
+    def _normalize_authenticated_mapping(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+        observed_at = self._observed_at(details)
+        persona_id = str(details.get("persona_id") or "default")
+        persona_role = str(details.get("persona_role") or "ANONYMOUS")
+
+        app_entity = self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="APPLICATION",
+            natural_key=clean_target,
+            label=f"Application [{clean_target}]",
+            attributes={"identity_key": stable_adaptive_id("app-entity", "APPLICATION", clean_target)},
+        )
+        self._add_relationship(
+            relationships,
+            run_id=run_id,
+            source_entity_id=root["id"],
+            target_entity_id=app_entity["id"],
+            relationship_type="EXPOSES_APPLICATION",
+            provenance=provenance,
+        )
+
+        for route in details.get("routes", []):
+            if not isinstance(route, dict):
+                continue
+            r_path = str(route.get("path") or route.get("url") or "/")
+            r_method = str(route.get("method") or "GET").upper()
+            r_key = f"auth_route:{clean_target}:{persona_id}:{r_method}:{r_path}"
+            r_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="AUTHENTICATED_ROUTE_OBSERVED",
+                natural_key=r_key,
+                value={
+                    "target": clean_target,
+                    "path": r_path,
+                    "method": r_method,
+                    "persona_id": persona_id,
+                    "persona_role": persona_role,
+                    "status_code": route.get("status_code", 200),
+                    "fingerprint": route.get("fingerprint", ""),
+                },
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=r_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="AUTHENTICATED_ROUTE",
+                artifact_ref=r_key,
+                provenance=provenance,
+            )
+
+        for form in details.get("forms", []):
+            if not isinstance(form, dict):
+                continue
+            f_action = str(form.get("action") or "/")
+            f_key = f"mut_action:{clean_target}:{f_action}"
+            m_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="MUTATION_CAPABLE_ACTION_OBSERVED",
+                natural_key=f_key,
+                value=form,
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=m_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="MUTATION_ACTION",
+                artifact_ref=f_key,
+                provenance=provenance,
+            )
+
+        for elem in details.get("role_elements", []):
+            e_key = f"role_elem:{clean_target}:{persona_role}:{elem}"
+            e_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="ROLE_VISIBLE_RESOURCE",
+                natural_key=e_key,
+                value={"target": clean_target, "element": elem, "role": persona_role},
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=e_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="ROLE_ELEMENT",
+                artifact_ref=e_key,
+                provenance=provenance,
+            )
+
+    def _normalize_authenticated_differential(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+        observed_at = self._observed_at(details)
+        route = str(details.get("route") or "/api")
+
+        app_entity = self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="APPLICATION",
+            natural_key=clean_target,
+            label=f"Application [{clean_target}]",
+            attributes={"identity_key": stable_adaptive_id("app-entity", "APPLICATION", clean_target)},
+        )
+
+        for comp in details.get("comparisons", []):
+            if not isinstance(comp, dict):
+                continue
+            is_violation = bool(comp.get("is_violation", False))
+            comp_key = f"auth_diff:{clean_target}:{route}:{comp.get('persona_b_id', 'unknown')}"
+            diff_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="AUTHENTICATED_DIFFERENTIAL",
+                natural_key=comp_key,
+                value=comp,
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=diff_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="SECURITY_FINDING" if is_violation else "AUTHENTICATED_DIFFERENTIAL",
+                artifact_ref=comp_key,
+                provenance=provenance,
+            )
+
+        for finding in outcome.findings:
+            if not isinstance(finding, dict):
+                continue
+            f_key = f"finding:auth_diff:{clean_target}:{route}:{finding.get('id', '1')}"
+            f_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="AUTHORIZATION_VALIDATION_FAILURE",
+                natural_key=f_key,
+                value=finding,
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=f_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="SECURITY_FINDING",
+                artifact_ref=f_key,
+                provenance=provenance,
+            )
+
+    def _normalize_boundary_validation(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+        observed_at = self._observed_at(details)
+
+        self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="APPLICATION",
+            natural_key=clean_target,
+            label=f"Application [{clean_target}]",
+            attributes={"identity_key": stable_adaptive_id("app-entity", "APPLICATION", clean_target)},
+        )
+
+        for finding in outcome.findings:
+            if not isinstance(finding, dict):
+                continue
+            f_id = str(finding.get("id", "finding"))
+            f_key = f"boundary_finding:{clean_target}:{f_id}"
+            f_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=root["id"],
+                collector=outcome.name,
+                observation_type="AUTHORIZATION_VALIDATION_FAILURE",
+                natural_key=f_key,
+                value=finding,
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=f_obs["id"],
+                entity_id=root["id"],
                 evidence_type="SECURITY_FINDING",
                 artifact_ref=f_key,
                 provenance=provenance,

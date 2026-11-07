@@ -46,6 +46,12 @@
       VALIDATE_OBJECT_AUTHORIZATION:"التحقق من تفويض الكائنات (BOLA)",
       VALIDATE_FUNCTION_AUTHORIZATION:"التحقق من تفويض الوظائف (BFLA)",
       VALIDATE_API_AUTH_DECLARATION:"التحقق من إعلانات المصادقة",
+      MAP_AUTHENTICATED_SURFACE:"استكشاف أسطح ومسارات التطبيق المصادق عليها",
+      COMPARE_ROLE_VISIBILITY:"مقارنة الرؤية والصلاحيات بين الأدوار",
+      VALIDATE_SESSION_BOUNDARY:"التحقق من حدود الجلسة والإبطال بعد الخروج",
+      VALIDATE_STATE_TRANSITION:"التحقق من حدود الانتقال بين حالات سير العمل",
+      VALIDATE_CSRF_BOUNDARY:"التحقق من دفاعات CSRF وتصنيف الكوكيز",
+      RETEST_AUTHENTICATED_DELTA:"إعادة التحقق المستهدف للتغيير المصادق عليه",
       HTTP_PROBE:"فحص اتصال HTTP",
       SCHEMA_FETCH:"جلب مواصفة API"
     };
@@ -66,7 +72,13 @@
       FUNCTION_AUTHORIZATION_REQUIRES_VALIDATION:"تفويض الوظائف يحتاج تحققاً من الصلاحيات (BFLA)",
       AUTH_CONTEXT_MISMATCH:"سياق المصادقة لا يطابق الدور المصرح به",
       ROLE_BOUNDARY_REQUIRES_VALIDATION:"حدود الأدوار بحاجة إلى فحص تحقق",
-      API_AUTH_DECLARATION_MISMATCH:"إعلان المصادقة يتعارض مع الاستجابة المرصودة"
+      API_AUTH_DECLARATION_MISMATCH:"إعلان المصادقة يتعارض مع الاستجابة المرصودة",
+      ROLE_VISIBILITY_REQUIRES_VALIDATION:"رؤية الأدوار للمسار تحتاج تحققاً تفاضلياً",
+      SESSION_BOUNDARY_REQUIRES_VALIDATION:"حدود الجلسة وإبطال الرمز تتطلب تحققاً",
+      WORKFLOW_TRANSITION_REQUIRES_VALIDATION:"الانتقال بين حالات سير العمل يحتاج تحققاً",
+      CSRF_BOUNDARY_REQUIRES_VALIDATION:"دفاعات CSRF وتصنيف الكوكيز تتطلب تحققاً",
+      STATE_DEPENDENT_AUTHORIZATION_REQUIRES_VALIDATION:"التفويض المشروط بحالة سير العمل يتطلب تحققاً",
+      AUTHENTICATED_SURFACE_CHANGED:"تغير في السطح المصادق عليه يستدعي إعادة استكشاف"
     };
     return labels[String(value||"").toUpperCase()]||String(value||"—");
   }
@@ -79,6 +91,9 @@
       BflaValidator:"مدقق تفويض الوظائف (BflaValidator)",
       TokenObserver:"راصد الرموز والجلسات (TokenObserver)",
       AuthMatrixCollector:"مترجم مصفوفة التفويض (AuthMatrixCollector)",
+      AuthenticatedApplicationMapper:"مستكشف التطبيق المصادق (AuthenticatedApplicationMapper)",
+      AuthenticatedDifferentialValidator:"مدقق الفروقات بين الأدوار (AuthenticatedDifferentialValidator)",
+      BoundaryValidator:"مدقق حدود الجلسات وCSRF والانتقال (BoundaryValidator)",
       CertificateTransparencyCollector:"شفافية الشهادات (CT)",
       DnsResolverCollector:"محلل DNS",
       SurfaceScannerCollector:"فاحص السطح (HTTP/TLS)",
@@ -654,6 +669,131 @@
     authIntel.appendChild(authDisclaimer);
 
     container.appendChild(authIntel);
+
+    // === Authenticated Application & Workflow Intelligence Panel (Phase 9) ===
+    var authAppIntel=panel("AUTH_APP_INTELLIGENCE","استكشاف التطبيق المصادق وتدقيق سير العمل والحدود (Authenticated Application & Workflow Intelligence)");
+    authAppIntel.id="adaptive-auth-app-intelligence-section";
+
+    // 1. Authenticated Surface & Mutation Boundary Sub-section
+    var authSurfaceSection=node("div","app-intel-sub-section");
+    var authSurfaceHeader=node("div","app-intel-sub-header");
+    authSurfaceHeader.appendChild(node("h4","","السطح المصادق عليه وحدود التعديل (Authenticated Surface & Mutation Guard)"));
+    authSurfaceSection.appendChild(authSurfaceHeader);
+
+    var authRouteObs=observations.filter(function(o){return o.observation_type==="AUTHENTICATED_ROUTE_OBSERVED";});
+    var mutFormObs=observations.filter(function(o){return o.observation_type==="MUTATION_CAPABLE_ACTION_OBSERVED";});
+
+    var routeRows=[];
+    authRouteObs.forEach(function(o){
+      var v=o.value||{};
+      routeRows.push({
+        values:[
+          v.path||"—",
+          node("span","badge badge-cyan",v.method||"GET"),
+          badge(v.persona_role||"STANDARD_USER","badge-cyan"),
+          fmtNumber(v.status_code||200),
+          v.fingerprint?node("code","",String(v.fingerprint).slice(0,16)+"…"):"—"
+        ]
+      });
+    });
+
+    if(routeRows.length){
+      authSurfaceSection.appendChild(table(["المسار المصادق (Path)","الأسلوب (Method)","الدور المستكشف","رمز الاستجابة","البصمة (Fingerprint)"],routeRows));
+    }else{
+      authSurfaceSection.appendChild(node("div","adaptive-inline-empty","لم يتم رصد مسارات مصادقة خاصة في هذه الدورة."));
+    }
+
+    if(mutFormObs.length){
+      var formRows=[];
+      mutFormObs.forEach(function(o){
+        var v=o.value||{};
+        formRows.push({
+          values:[
+            v.action||"—",
+            node("span","badge badge-cyan",(v.method||"POST").toUpperCase()),
+            badge("عملية قابلة للتعديل (MUTATION_CAPABLE)","badge-amber"),
+            badge("حجب التنفيذ بالسياسة (POLICY_GUARD)","badge-crimson")
+          ]
+        });
+      });
+      var formSubHeader=node("div","app-intel-sub-header");
+      formSubHeader.appendChild(node("h5","","العمليات القابلة للتعديل المحجوبة وقائياً (Mutation Guarded Actions)"));
+      authSurfaceSection.appendChild(formSubHeader);
+      authSurfaceSection.appendChild(table(["هدف النموذج (Action)","الأسلوب","تصنيف العملية","إلزام السياسة"],formRows));
+    }
+
+    authAppIntel.appendChild(authSurfaceSection);
+
+    // 2. Workflow States & State Transitions Sub-section
+    var wfSection=node("div","app-intel-sub-section");
+    var wfHeader=node("div","app-intel-sub-header");
+    wfHeader.appendChild(node("h4","","حالات سير العمل والانتقالات المصرحة (Workflow States & Transitions)"));
+    wfSection.appendChild(wfHeader);
+
+    var wfTransObs=observations.filter(function(o){return o.observation_type==="WORKFLOW_TRANSITION_OBSERVED";});
+
+    var transRows=[];
+    wfTransObs.forEach(function(o){
+      var v=o.value||{};
+      var isViol=Boolean(v.is_violation);
+      var transBadge=isViol?badge("انتهاك انتقال (VIOLATION)","badge-crimson"):badge("انتقال محمي ومطابق (ENFORCED)","badge-emerald");
+      transRows.push({
+        values:[
+          v.transition_id||"—",
+          (v.source_state||"START")+" ➔ "+(v.destination_state||"END"),
+          v.route||"—",
+          badge(v.persona_role||"STANDARD_USER","badge-cyan"),
+          v.expected_allowed?"مسموح":"محظور",
+          v.observed_allowed?"مسموح":"محظور",
+          transBadge
+        ]
+      });
+    });
+
+    if(transRows.length){
+      wfSection.appendChild(table(["معرف الانتقال","الانتقال (Source ➔ Destination)","المسار المستهدف","الدور","المتوقع","المرصود","حالة الفحص"],transRows));
+    }else{
+      wfSection.appendChild(node("div","adaptive-inline-empty","لا توجد انتقالات سير عمل مفحوصة في هذه الدورة."));
+    }
+    authAppIntel.appendChild(wfSection);
+
+    // 3. Authenticated Differential & Session Boundaries Sub-section
+    var authDiffSection=node("div","app-intel-sub-section");
+    var authDiffHeader=node("div","app-intel-sub-header");
+    authDiffHeader.appendChild(node("h4","","الفروقات التفاضلية بين الأدوار وحدود الجلسات (Role Differentials & Session Boundaries)"));
+    authDiffSection.appendChild(authDiffHeader);
+
+    var authDiffObs=observations.filter(function(o){return o.observation_type==="AUTHENTICATED_DIFFERENTIAL";});
+
+    var authDiffRows=[];
+    authDiffObs.forEach(function(o){
+      var v=o.value||{};
+      var isViol=Boolean(v.is_violation);
+      var verdictBadge=isViol?badge("وصول غير متوقع (VIOLATION)","badge-crimson"):badge("فارق تفويض مطابق (EXPECTED)","badge-emerald");
+      authDiffRows.push({
+        values:[
+          v.route||"—",
+          (v.role_a||"ADMIN")+" (HTTP "+(v.status_code_a||200)+")",
+          (v.role_b||"USER")+" (HTTP "+(v.status_code_b||403)+")",
+          verdictBadge,
+          v.rationale||"—"
+        ]
+      });
+    });
+
+    if(authDiffRows.length){
+      authDiffSection.appendChild(table(["المسار المقارن","الشخصية أ (Persona A)","الشخصية ب (Persona B)","النتيجة التفاضلية","التفسير والأدلة"],authDiffRows));
+    }else{
+      authDiffSection.appendChild(node("div","adaptive-inline-empty","لم تسفر الدورة عن مقارنات تفاضلية إضافية بين الأدوار."));
+    }
+
+    var appAuthDisclaimer=node("div","app-disclaimer-note");
+    appAuthDisclaimer.appendChild(node("strong","","مبدأ الحوكمة الآمنة لسير العمل: "));
+    appAuthDisclaimer.appendChild(document.createTextNode("يتم تقييم مسارات سير العمل واستكشاف الأدوار عبر حظر تام لأي تعديل تلقائي على بيانات التطبيق (Zero uncontrolled mutation). تقتصر الفحوصات على المسارات المصرح بها وضمن نفس النطاق الأصل (Same-origin boundary)."));
+    authDiffSection.appendChild(appAuthDisclaimer);
+
+    authAppIntel.appendChild(authDiffSection);
+    container.appendChild(authAppIntel);
 
     var evidence=panel("EVIDENCE","الأدلة المرصودة");
     evidence.id="adaptive-evidence-section";

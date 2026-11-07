@@ -67,6 +67,7 @@ class AdaptiveRunService:
         collector_runner: CollectorRunner | None = None,
         actor: str = "SOC_AUTOMATION",
         authorized_validation_allowed: bool = False,
+        policy_profile: str = "LOCAL_SAFE",
     ):
         self.db = db
         self.settings = settings
@@ -77,8 +78,12 @@ class AdaptiveRunService:
         self.normalizer = ObservationNormalizer()
         self.hypotheses = HypothesisEngine(db, actor=actor)
         self.authorized_validation_allowed = authorized_validation_allowed
+        self.policy_profile = policy_profile
         self.planner = DeterministicPlanner(
-            db, actor=actor, authorized_validation_allowed=authorized_validation_allowed
+            db,
+            actor=actor,
+            authorized_validation_allowed=authorized_validation_allowed,
+            policy_profile=policy_profile,
         )
 
     async def continue_run(
@@ -100,15 +105,37 @@ class AdaptiveRunService:
             raise ValueError("Adaptive run target does not match requested target")
 
         previous_run_id = str(run.get("previous_run_id") or "") or None
+        run_prov = run.get("provenance_json", "{}")
+        try:
+            prov_dict = json.loads(run_prov) if isinstance(run_prov, str) else run_prov
+        except Exception:
+            prov_dict = {}
+        if not isinstance(prov_dict, dict):
+            prov_dict = {}
+
+        is_auth_app = (
+            self.policy_profile == "AUTHENTICATED_APP_VALIDATION"
+            or str(run.get("scope_preset", "")).upper() == "AUTHENTICATED_APP_VALIDATION"
+            or str(prov_dict.get("scope_preset", "")).upper() == "AUTHENTICATED_APP_VALIDATION"
+            or bool(run.get("authenticated_app_validation"))
+            or bool(prov_dict.get("authenticated_app_validation"))
+            or (isinstance(material_delta, dict) and bool(material_delta.get("authenticated_app_validation")))
+        )
         auth_allowed = (
-            self.authorized_validation_allowed
+            is_auth_app
+            or self.authorized_validation_allowed
             or str(run.get("scope_preset", "")).upper() == "AUTHORIZED_VALIDATION"
+            or str(prov_dict.get("scope_preset", "")).upper() == "AUTHORIZED_VALIDATION"
             or bool(run.get("authorized_validation"))
+            or bool(prov_dict.get("authorized_validation"))
             or (isinstance(material_delta, dict) and bool(material_delta.get("authorized_validation")))
         )
         if auth_allowed:
             self.planner = DeterministicPlanner(
-                self.db, actor=self.actor, authorized_validation_allowed=True
+                self.db,
+                actor=self.actor,
+                authorized_validation_allowed=True,
+                policy_profile="AUTHENTICATED_APP_VALIDATION" if is_auth_app else "AUTHORIZED_VALIDATION",
             )
         bounds = {
             "max_planner_iterations": self.limits.max_planner_iterations,

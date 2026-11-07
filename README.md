@@ -1,6 +1,6 @@
-# BreachSignal 1.3.0 — منصة استخبارات تهديدات محلية موثوقة مع التحقق المصرح به من واجهات البرمجة والصلاحيات
+# BreachSignal 1.4.0 — منصة استخبارات تهديدات محلية موثوقة مع استكشاف التطبيق المصادق وتدقيق الصلاحيات وسير العمل
 
-منصة CTI محلية بالكامل (FastAPI + SQLite + واجهة عربية) لربط الأصول بطبقات الرصد، وتقييم المخاطر بشكل قابل للتفسير، وتصدير النتائج بصيغة STIX 2.1. الإصدار 1.3.0 يقدم حزمة التحقق المتقدم من واجهات البرمجة والصلاحيات (API & Authorization Validation v1) عبر سياقات مصادقة متعددة (Authenticated Execution Contexts)، ومصفوفة الصلاحيات (Authorization Matrix)، وعمال التحقق المقيدين من BOLA/IDOR وBFLA وفحص سلامة التوكنات والجلسات (TokenObserver وGraphQL Introspection)، المتكاملين تكاملاً كاملاً مع محرك التخطيط التكيفي ورسم الأدلة البياني (Evidence Graph) ضمن بنية **واحدة لكل شركة (Single-Instance)** ومسؤول محلي واحد وقاعدة بيانات SQLite Schema v8.
+منصة CTI محلية بالكامل (FastAPI + SQLite + واجهة عربية) لربط الأصول بطبقات الرصد، وتقييم المخاطر بشكل قابل للتفسير، وتصدير النتائج بصيغة STIX 2.1. الإصدار 1.4.0 يقدم حزمة استكشاف وفحص التطبيقات المصادق عليها (Authenticated Application Understanding & Workflow Validation v1) عبر الزحف المصادق المقيد (`AuthenticatedApplicationMapper`)، ونمذجة حالات وانتقالات سير العمل (`Workflow` و `WorkflowTransition`)، ومدقق الفروقات بين الأدوار (`AuthenticatedDifferentialValidator`)، ومدقق حدود الجلسات وCSRF والانتقالات (`BoundaryValidator`)، مع حظر قاطع لأي تعديلات تلقائية (Mutation Guard)، المتكاملين تكاملاً كاملاً مع محرك التخطيط التكيفي ورسم الأدلة البياني (Evidence Graph) ضمن بنية **واحدة لكل شركة (Single-Instance)** ومسؤول محلي واحد وقاعدة بيانات SQLite Schema v8.
 
 > **تنبيه جوهري:** الطبقات المسماة «محاكاة» لا تزحف إلى Tor أو Telegram أو أسواق بيانات المسروقات. البيانات التي تنتجها **بيانات عرض تجريبي حتمية** وموسومة `SIMULATED` و`[DEMO]`، وليست دليلاً على اختراق. الطبقات الحية الوحيدة هي Surface OSINT وCertificate Transparency وGitHub Code Search (عند وجود توكن) وurlscan.io (عند التفعيل الصريح) وHave I Been Pwned (عند توفر المفتاح). التفاصيل في [مصفوفة القدرات](#مصفوفة-القدرات-الحقيقية).
 
@@ -381,6 +381,8 @@ MIT — انظر [LICENSE](LICENSE).
 ---
 
 ## الإصدار
+
+**v1.4.0** — حزمة استكشاف وفحص التطبيقات المصادق عليها (Authenticated Application Understanding & Workflow Validation v1): عقود التنقل المصادق والحدود (`AuthenticatedNavigationContext`)، استكشاف السطح المصادق عليه مع حظر التعديل التلقائي (`AuthenticatedApplicationMapper`)، نمذجة حالات وانتقالات سير العمل (`Workflow` و `WorkflowTransition`)، مدقق الفروقات بين الأدوار (`AuthenticatedDifferentialValidator`)، مدقق حدود الجلسات وCSRF والانتقالات (`BoundaryValidator`)، ملف السياسات `AUTHENTICATED_APP_VALIDATION`، تكامل كامل مع الرسم البياني ومحرك الفرضيات، وتجربة مستخدم مخصصة للذكاء المصادق مع اختبارات قبول Chromium متكاملة.
 
 **v1.3.0** — حزمة التحقق المصرح به من واجهات البرمجة والصلاحيات (API & Authorization Validation v1): سياقات المصادقة الآمنة (`AuthContext`)، مصفوفة الصلاحيات (`AuthorizationMatrix`)، عمال التحقق المقيدين (`BolaValidator` و `BflaValidator`)، مراقب التوكنات والجلسات واختبارات GraphQL (`TokenObserver`)، بوابة السياسات `AUTHORIZED_VALIDATION` مع حظر التعديلات التخريبية، ودورة تكيفية متعددة الأشواط مشبعة بالكامل.
 

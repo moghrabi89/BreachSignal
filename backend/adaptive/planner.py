@@ -27,6 +27,9 @@ BOLA_VALIDATOR_COLLECTOR = "BolaValidator"
 BFLA_VALIDATOR_COLLECTOR = "BflaValidator"
 TOKEN_OBSERVER_COLLECTOR = "TokenObserver"
 AUTH_MATRIX_COLLECTOR = "AuthorizationMatrixManager"
+AUTH_APP_MAPPER_COLLECTOR = "AuthenticatedApplicationMapper"
+AUTH_DIFF_VALIDATOR_COLLECTOR = "AuthenticatedDifferentialValidator"
+BOUNDARY_VALIDATOR_COLLECTOR = "BoundaryValidator"
 
 
 def _now() -> str:
@@ -74,6 +77,12 @@ class RuleRegistry:
         "VALIDATE_OBJECT_AUTHORIZATION",
         "VALIDATE_FUNCTION_AUTHORIZATION",
         "VALIDATE_API_AUTH_DECLARATION",
+        "MAP_AUTHENTICATED_SURFACE",
+        "COMPARE_ROLE_VISIBILITY",
+        "VALIDATE_SESSION_BOUNDARY",
+        "VALIDATE_STATE_TRANSITION",
+        "VALIDATE_CSRF_BOUNDARY",
+        "RETEST_AUTHENTICATED_DELTA",
     )
     DNS_FAILURES = {"TIMEOUT", "QUERY_FAILED", "MALFORMED_RESPONSE"}
 
@@ -343,6 +352,106 @@ class RuleRegistry:
                         execution_cost=5.0,
                         policy_risk=0.0,
                         policy_class="LOCAL_SAFE",
+                    )
+                )
+
+            elif hypothesis_type == "ROLE_VISIBILITY_REQUIRES_VALIDATION":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="COMPARE_ROLE_VISIBILITY",
+                        trigger="authenticated routes or role-visible resources warrant comparative validation",
+                        action_type="COMPARE_ROLE_VISIBILITY",
+                        collector_name=AUTH_DIFF_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=18.0 if not no_delta else 2.0,
+                        expected_information_gain=18.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="AUTHENTICATED_APP_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "WORKFLOW_TRANSITION_REQUIRES_VALIDATION":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_STATE_TRANSITION",
+                        trigger="workflow state transitions observed requiring expectation verification",
+                        action_type="VALIDATE_STATE_TRANSITION",
+                        collector_name=BOUNDARY_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=18.0 if not no_delta else 2.0,
+                        expected_information_gain=18.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="AUTHENTICATED_APP_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "SESSION_BOUNDARY_REQUIRES_VALIDATION":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_SESSION_BOUNDARY",
+                        trigger="session boundary attributes observed requiring continuity/isolation verification",
+                        action_type="VALIDATE_SESSION_BOUNDARY",
+                        collector_name=BOUNDARY_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=18.0 if not no_delta else 2.0,
+                        expected_information_gain=18.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="AUTHENTICATED_APP_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "CSRF_BOUNDARY_REQUIRES_VALIDATION":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_CSRF_BOUNDARY",
+                        trigger="mutation-capable actions or CSRF controls require protection tier validation",
+                        action_type="VALIDATE_CSRF_BOUNDARY",
+                        collector_name=BOUNDARY_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=18.0 if not no_delta else 2.0,
+                        expected_information_gain=18.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="AUTHENTICATED_APP_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "AUTHENTICATED_SURFACE_CHANGED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="RETEST_AUTHENTICATED_DELTA",
+                        trigger="material authenticated delta warrants targeted revalidation",
+                        action_type="RETEST_AUTHENTICATED_DELTA",
+                        collector_name=AUTH_APP_MAPPER_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0,
+                        expected_information_gain=20.0,
+                        execution_cost=6.0,
+                        policy_risk=2.0,
+                        policy_class="AUTHENTICATED_APP_VALIDATION",
                     )
                 )
 
@@ -766,6 +875,16 @@ class PolicyGate:
         BOLA_VALIDATOR_COLLECTOR,
         BFLA_VALIDATOR_COLLECTOR,
         TOKEN_OBSERVER_COLLECTOR,
+        AUTH_APP_MAPPER_COLLECTOR,
+        AUTH_DIFF_VALIDATOR_COLLECTOR,
+        BOUNDARY_VALIDATOR_COLLECTOR,
+    )
+
+    AUTHENTICATED_APP_COLLECTORS = (
+        *AUTHORIZED_COLLECTORS,
+        AUTH_APP_MAPPER_COLLECTOR,
+        AUTH_DIFF_VALIDATOR_COLLECTOR,
+        BOUNDARY_VALIDATOR_COLLECTOR,
     )
 
     def policy_for_run(
@@ -778,13 +897,23 @@ class PolicyGate:
         max_auth_validations: int = 10,
     ) -> dict[str, Any]:
         now = _now()
-        is_auth = profile == "AUTHORIZED_VALIDATION" or authorized_validation_allowed
-        allowed = list(self.AUTHORIZED_COLLECTORS) if is_auth else list(self.DEFAULT_ALLOWED)
+        is_auth_app = profile == "AUTHENTICATED_APP_VALIDATION"
+        is_auth = is_auth_app or profile == "AUTHORIZED_VALIDATION" or authorized_validation_allowed
+        if is_auth_app:
+            allowed = list(self.AUTHENTICATED_APP_COLLECTORS)
+            active_profile = "AUTHENTICATED_APP_VALIDATION"
+        elif is_auth:
+            allowed = list(self.AUTHORIZED_COLLECTORS)
+            active_profile = "AUTHORIZED_VALIDATION"
+        else:
+            allowed = list(self.DEFAULT_ALLOWED)
+            active_profile = profile
+
         return {
             "id": stable_adaptive_id("policy", run_id, f"policy-{profile.lower()}"),
             "run_id": run_id,
             "name": f"policy-{profile.lower()}",
-            "profile": "AUTHORIZED_VALIDATION" if is_auth else profile,
+            "profile": active_profile,
             "allowed_collectors": allowed,
             "max_concurrency": 1,
             "external_submission_allowed": False,
@@ -806,9 +935,13 @@ class PolicyGate:
         if candidate.collector_name == AUTH_MATRIX_COLLECTOR:
             return True, "Authorization matrix compilation is analytical and LOCAL_SAFE."
 
-        if candidate.policy_class == "AUTHORIZED_VALIDATION":
-            if not bool(policy.get("authorized_validation_allowed", False)) and policy.get("profile") != "AUTHORIZED_VALIDATION":
-                return False, "Candidate requires AUTHORIZED_VALIDATION policy profile, which is not permitted by current policy."
+        if candidate.policy_class in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION"):
+            profile_allowed = (
+                policy.get("profile") in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION")
+                or bool(policy.get("authorized_validation_allowed", False))
+            )
+            if not profile_allowed:
+                return False, f"Candidate requires {candidate.policy_class} policy profile, which is not permitted by current policy."
 
             if candidate.is_mutation:
                 if not bool(policy.get("mutation_allowed", False)):
@@ -824,7 +957,7 @@ class PolicyGate:
             if candidate.collector_name not in allowed:
                 return False, f"Collector '{candidate.collector_name}' is not in the policy allowlist."
 
-            return True, "Candidate satisfies AUTHORIZED_VALIDATION policy."
+            return True, f"Candidate satisfies {candidate.policy_class} policy."
 
         if candidate.policy_class != "LOCAL_SAFE":
             return False, f"Candidate policy class '{candidate.policy_class}' is outside LOCAL_SAFE."
@@ -902,13 +1035,26 @@ class DeterministicPlanner:
             if not isinstance(provenance, dict):
                 provenance = {}
 
+        is_auth_app = bool(
+            self.policy_profile == "AUTHENTICATED_APP_VALIDATION"
+            or str(run.get("scope_preset", "")).upper() == "AUTHENTICATED_APP_VALIDATION"
+            or provenance.get("authenticated_app_validation") is True
+            or (material_delta and material_delta.get("authenticated_app_validation") is True)
+        )
         auth_val_requested = bool(
-            self.authorized_validation_allowed
-            or self.policy_profile == "AUTHORIZED_VALIDATION"
+            is_auth_app
+            or self.authorized_validation_allowed
+            or self.policy_profile in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION")
             or provenance.get("authorized_validation") is True
             or (material_delta and material_delta.get("authorized_validation") is True)
         )
-        policy_profile = "AUTHORIZED_VALIDATION" if auth_val_requested else "LOCAL_SAFE"
+        if is_auth_app:
+            policy_profile = "AUTHENTICATED_APP_VALIDATION"
+        elif auth_val_requested:
+            policy_profile = "AUTHORIZED_VALIDATION"
+        else:
+            policy_profile = "LOCAL_SAFE"
+
         policy = self.policy_gate.policy_for_run(
             run_id,
             profile=policy_profile,

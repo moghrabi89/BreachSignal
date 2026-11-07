@@ -1,11 +1,11 @@
-# Security Policy — BreachSignal 1.3.0
+# Security Policy — BreachSignal 1.4.0
 
 ## Supported version
 
 | Version | Status              |
 | ------- | ------------------- |
-| 1.3.0   | Supported           |
-| < 1.3.0 | Upgrade recommended |
+| 1.4.0   | Supported           |
+| < 1.4.0 | Upgrade recommended |
 
 ## Core security invariants
 

@@ -140,6 +140,58 @@ def main() -> None:
                 ]
             },
         ),
+        CollectorOutcome(
+            name="AuthenticatedApplicationMapper",
+            layer=8,
+            status="ok",
+            data_origin="LIVE",
+            details={
+                "target": "example.com",
+                "persona_id": "admin-test-persona",
+                "persona_role": "ADMINISTRATOR",
+                "pages": [{"url": "https://example.com/portal/dashboard", "title": "Portal Dashboard"}],
+                "routes": [{"path": "/portal/dashboard", "method": "GET", "status_code": 200, "fingerprint": "fp1234567890abcdef"}],
+                "forms": [{"action": "/portal/transfer", "method": "POST", "mutation_class": "MUTATION_CAPABLE"}],
+                "session_bound_resources": [{"url": "https://example.com/portal/api/session"}],
+                "role_elements": ["#admin-tools"],
+            },
+        ),
+        CollectorOutcome(
+            name="AuthenticatedDifferentialValidator",
+            layer=8,
+            status="ok",
+            data_origin="LIVE",
+            details={
+                "target": "example.com",
+                "route": "/portal/admin",
+                "verdict": "EXPECTED_DIFFERENTIAL_OBSERVED",
+                "comparisons": [
+                    {
+                        "route": "/portal/admin",
+                        "persona_a_id": "Admin Test Persona",
+                        "persona_b_id": "Standard User Persona",
+                        "role_a": "ADMINISTRATOR",
+                        "role_b": "STANDARD_USER",
+                        "status_code_a": 200,
+                        "status_code_b": 403,
+                        "verdict": "EXPECTED_DIFFERENTIAL_OBSERVED",
+                        "is_violation": False,
+                        "rationale": "Admin portal restricted (403 for Standard User)",
+                    }
+                ],
+            },
+        ),
+        CollectorOutcome(
+            name="BoundaryValidator",
+            layer=8,
+            status="ok",
+            data_origin="LIVE",
+            details={
+                "target": "example.com",
+                "session_checks_count": 1,
+                "findings_count": 0,
+            },
+        ),
     ]
 
     graph = EvidenceGraphService(db)

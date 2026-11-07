@@ -326,6 +326,20 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   assert.match(authIntelContent, /JWT contains verified expiration timestamp/);
   assert.match(authIntelContent, /حدود التفويض الآمن/);
 
+  // --- Dedicated Authenticated Application Intelligence E2E Assertions (v1.4.0) ---
+  await page.waitForSelector("#adaptive-auth-app-intelligence-section", { timeout: 5_000 });
+  const authAppIntelContent = await page.textContent("#adaptive-auth-app-intelligence-section");
+  assert.match(authAppIntelContent, /السطح المصادق عليه وحدود التعديل/);
+  assert.match(authAppIntelContent, /\/portal\/dashboard/);
+  assert.match(authAppIntelContent, /\/portal\/transfer/);
+  assert.match(authAppIntelContent, /عملية قابلة للتعديل/);
+  assert.match(authAppIntelContent, /حجب التنفيذ بالسياسة/);
+  assert.match(authAppIntelContent, /حالات سير العمل والانتقالات المصرحة/);
+  assert.match(authAppIntelContent, /الفروقات التفاضلية بين الأدوار وحدود الجلسات/);
+  assert.match(authAppIntelContent, /\/portal\/admin/);
+  assert.match(authAppIntelContent, /Admin portal restricted \(403 for Standard User\)/);
+  assert.match(authAppIntelContent, /مبدأ الحوكمة الآمنة لسير العمل/);
+
   const auditViewports = [
     { name: "mobile", width: 375, height: 667 },
     { name: "tablet", width: 768, height: 1024 },

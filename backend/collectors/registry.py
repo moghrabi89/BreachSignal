@@ -19,6 +19,18 @@ from backend.adaptive.workers.app_mapper import (
 from backend.adaptive.workers.app_mapper import (
     collect_app_mapping,
 )
+from backend.adaptive.workers.auth_app_mapper import (
+    NAME as AUTH_APP_MAPPER_NAME,
+)
+from backend.adaptive.workers.auth_app_mapper import (
+    collect_auth_app_mapping,
+)
+from backend.adaptive.workers.auth_diff_validator import (
+    NAME as AUTH_DIFF_VALIDATOR_NAME,
+)
+from backend.adaptive.workers.auth_diff_validator import (
+    collect_auth_diff_validation,
+)
 from backend.adaptive.workers.bfla_validator import (
     NAME as BFLA_VALIDATOR_NAME,
 )
@@ -30,6 +42,12 @@ from backend.adaptive.workers.bola_validator import (
 )
 from backend.adaptive.workers.bola_validator import (
     collect_bola_validation,
+)
+from backend.adaptive.workers.boundary_validator import (
+    NAME as BOUNDARY_VALIDATOR_NAME,
+)
+from backend.adaptive.workers.boundary_validator import (
+    collect_boundary_validation,
 )
 from backend.adaptive.workers.posture_validator import (
     NAME as POSTURE_VALIDATOR_NAME,
@@ -192,6 +210,9 @@ ADAPTIVE_SAFE_COLLECTORS: dict[str, tuple[Collector, int]] = {
     BOLA_VALIDATOR_NAME: (collect_bola_validation, 3),
     BFLA_VALIDATOR_NAME: (collect_bfla_validation, 3),
     TOKEN_OBSERVER_NAME: (collect_token_observation, 3),
+    AUTH_APP_MAPPER_NAME: (collect_auth_app_mapping, 8),
+    AUTH_DIFF_VALIDATOR_NAME: (collect_auth_diff_validation, 8),
+    BOUNDARY_VALIDATOR_NAME: (collect_boundary_validation, 8),
 }
 
 

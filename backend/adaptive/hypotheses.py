@@ -334,6 +334,15 @@ class HypothesisEngine:
                 delta=delta,
             )
         )
+        created.extend(
+            self._generate_authenticated_app_hypotheses(
+                run_id=run_id,
+                target=target,
+                snapshot=snapshot,
+                evidence_rows=evidence_rows,
+                delta=delta,
+            )
+        )
 
         # Return a canonical database readback rather than in-memory objects.
         return self.summaries_for_run(run_id)
@@ -1166,6 +1175,150 @@ class HypothesisEngine:
                         )
                     )
                     break
+
+        return results
+
+    def _generate_authenticated_app_hypotheses(
+        self,
+        *,
+        run_id: str,
+        target: str,
+        snapshot: dict[str, Any],
+        evidence_rows: list[dict[str, Any]],
+        delta: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        observations = snapshot.get("observations", [])
+
+        # Find any valid evidence link for provenance
+        evidence_link_id: str | None = None
+        for row in evidence_rows:
+            if self._evidence_origin(row) in self.LIVE_OR_MANUAL:
+                evidence_link_id = str(row["id"])
+                break
+        if not evidence_link_id:
+            return results
+
+        # 1. Role Visibility Validation
+        auth_routes = [
+            o for o in observations
+            if str(o.get("observation_type")) in {"AUTHENTICATED_ROUTE_OBSERVED", "ROLE_VISIBLE_RESOURCE"}
+        ]
+        if auth_routes:
+            hypo_role_vis = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.ROLE_VISIBILITY_REQUIRES_VALIDATION,
+                natural_key=f"role-vis:{target}",
+                statement=(
+                    f"Authenticated routes or role-visible resources discovered for '{target}'; "
+                    "differential role visibility comparison is required."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypo_role_vis["id"]),
+                    evidence_link_id,
+                    reason="Role-visible routes and resources mapped under authenticated context.",
+                )
+            )
+
+        # 2. Workflow Transition Validation
+        wf_trans = [
+            o for o in observations
+            if str(o.get("observation_type")) == "WORKFLOW_TRANSITION_OBSERVED"
+        ]
+        if wf_trans:
+            hypo_wf = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.WORKFLOW_TRANSITION_REQUIRES_VALIDATION,
+                natural_key=f"wf-trans:{target}",
+                statement=(
+                    f"Application workflow states and transitions identified on '{target}'; "
+                    "transition expectation verification is required."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypo_wf["id"]),
+                    evidence_link_id,
+                    reason="Workflow transitions detected and awaiting state-dependent verification.",
+                )
+            )
+
+        # 3. Session Boundary Validation
+        sess_obs = [
+            o for o in observations
+            if str(o.get("observation_type")) in {"SESSION_BOUNDARY_OBSERVED", "SESSION_BOUND_RESOURCE"}
+        ]
+        if sess_obs:
+            hypo_sess = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.SESSION_BOUNDARY_REQUIRES_VALIDATION,
+                natural_key=f"sess-boundary:{target}",
+                statement=(
+                    f"Session-bound application resources observed for '{target}'; "
+                    "session continuity, expiration, and isolation boundary validation is required."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypo_sess["id"]),
+                    evidence_link_id,
+                    reason="Session boundary attributes observed and require boundary verification.",
+                )
+            )
+
+        # 4. CSRF Boundary Validation
+        csrf_obs = [
+            o for o in observations
+            if str(o.get("observation_type")) in {"CSRF_CONTROL_OBSERVED", "MUTATION_CAPABLE_ACTION_OBSERVED"}
+        ]
+        if csrf_obs:
+            hypo_csrf = self.create_hypothesis(
+                run_id=run_id,
+                target=target,
+                hypothesis_type=HypothesisType.CSRF_BOUNDARY_REQUIRES_VALIDATION,
+                natural_key=f"csrf-boundary:{target}",
+                statement=(
+                    f"Mutation-capable actions or CSRF controls observed on '{target}'; "
+                    "anti-CSRF boundary and token alignment validation is required."
+                ),
+            )
+            results.append(
+                self.support_hypothesis(
+                    str(hypo_csrf["id"]),
+                    evidence_link_id,
+                    reason="Mutation-capable actions observed requiring CSRF protection evaluation.",
+                )
+            )
+
+        # 5. Authenticated Surface Changed (Material Delta)
+        if delta and ("added_observations" in delta or "modified_observations" in delta or "authenticated_delta" in delta):
+            auth_delta_present = any(
+                "auth_" in str(item) or "wf_" in str(item)
+                for item in delta.get("added_observations", []) + delta.get("modified_observations", [])
+            ) or bool(delta.get("authenticated_delta"))
+            if auth_delta_present:
+                hypo_change = self.create_hypothesis(
+                    run_id=run_id,
+                    target=target,
+                    hypothesis_type=HypothesisType.AUTHENTICATED_SURFACE_CHANGED,
+                    natural_key=f"auth-surface-changed:{target}",
+                    statement=(
+                        f"Material change detected in authenticated routes or workflow states on '{target}'; "
+                        "targeted authenticated revalidation is required."
+                    ),
+                )
+                results.append(
+                    self.support_hypothesis(
+                        str(hypo_change["id"]),
+                        evidence_link_id,
+                        reason="Material delta indicates new or changed authenticated application surface.",
+                    )
+                )
 
         return results
 

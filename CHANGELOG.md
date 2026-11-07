@@ -2,6 +2,40 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.4.0] — 2026-11-07
+
+### BreachSignal v1.4.0 — Authenticated Application Understanding & Workflow Validation v1
+- **Authenticated Navigation & Session Contracts (`backend/adaptive/auth_nav.py`)**:
+  - `AuthenticatedNavigationContext` wrapping `AuthContext` with same-origin scope enforcement, secret redaction, and bounded redirect validation.
+  - `RequestClass` enum (`READ_ONLY`, `SAFE_NAVIGATION`, `STATE_OBSERVATION`, `MUTATION_CAPABLE`, `DESTRUCTIVE`, `UNKNOWN`).
+  - `SessionState` enum (`ACTIVE`, `EXPIRED`, `REVOKED`, `INVALID`, `UNAUTHENTICATED`).
+  - `SessionBoundary`, `NavigationRequest`, `NavigationResult`, `AuthenticatedPageState`, `NavigationEvidence`.
+- **Authenticated Application Mapper (`backend/adaptive/workers/auth_app_mapper.py`)**:
+  - Bounded authenticated crawling (max pages 20, max depth 2) extracting authenticated routes, role elements, session-bound resources, and forms.
+  - Strict Mutation Guard: forms classified as `MUTATION_CAPABLE` with `policy_requirement="ACTION_REQUIRES_POLICY"` (never auto-submitted).
+- **Workflow & State-Transition Model (`backend/adaptive/workflow.py`)**:
+  - First-class workflow contracts: `ApplicationState`, `WorkflowNode`, `WorkflowTransition`, `TransitionTrigger`, `TransitionExpectation`, `TransitionObservation`, `Workflow`.
+  - Native SQLite Schema v8 persistence and serialization.
+- **Evidence Graph & Hypothesis Integration (`backend/adaptive/auth_app_evidence.py`, `backend/adaptive/contracts.py`, `backend/adaptive/hypotheses.py`)**:
+  - Added hypothesis types: `ROLE_VISIBILITY_REQUIRES_VALIDATION`, `SESSION_BOUNDARY_REQUIRES_VALIDATION`, `WORKFLOW_TRANSITION_REQUIRES_VALIDATION`, `CSRF_BOUNDARY_REQUIRES_VALIDATION`, `STATE_DEPENDENT_AUTHORIZATION_REQUIRES_VALIDATION`, `AUTHENTICATED_SURFACE_CHANGED`.
+  - Typed observations and builders: `build_authenticated_route_observation`, `build_workflow_state_observation`, `build_workflow_transition_observation`, `build_mutation_action_observation`, `build_session_boundary_observation`, `build_csrf_control_observation`, `build_authenticated_differential_observation`.
+- **Planner & Policy Gate Integration (`backend/adaptive/planner.py`)**:
+  - Registered workers: `AuthenticatedApplicationMapper`, `AuthenticatedDifferentialValidator`, `BoundaryValidator`.
+  - Added rule candidates: `MAP_AUTHENTICATED_SURFACE`, `COMPARE_ROLE_VISIBILITY`, `VALIDATE_SESSION_BOUNDARY`, `VALIDATE_STATE_TRANSITION`, `VALIDATE_CSRF_BOUNDARY`, `RETEST_AUTHENTICATED_DELTA`.
+  - Extended Policy Gate with profile `AUTHENTICATED_APP_VALIDATION` and mutation guard.
+- **Role-Aware Authenticated Differential Validator (`backend/adaptive/workers/auth_diff_validator.py`)**:
+  - Comparative probing between authorized personas across privileged/standard routes.
+  - Stop-on-first-proof guarantee; differential verdict generation (`DifferentialVerdict`).
+- **Session, CSRF & Workflow Boundary Validator (`backend/adaptive/workers/boundary_validator.py`)**:
+  - Post-logout / expiry invalidation verification without relying solely on UI disappearance.
+  - Anti-CSRF defense assessment (token presence + SameSite cookie classification).
+  - Workflow transition verification enforcing expected `ALLOW` vs `DENY`.
+- **Multi-Run Lifecycle & Targeted Retest (`backend/adaptive/run_service.py`, `tests/test_auth_app_loop_integration.py`)**:
+  - Run A (initial authenticated discovery) -> Run B (authoritative saturation with 0 redundant executions) -> Run C (targeted retest on material delta).
+- **Frontend Authenticated Application Intelligence UX (`frontend/adaptive.js`, `e2e/browser.test.mjs`)**:
+  - Pure DOM interactive panel (`#adaptive-auth-app-intelligence-section`): Authenticated Surface, Mapped Forms with Mutation Guard, Workflow States & Transitions, Role Differentials.
+  - Dedicated Browser Chromium E2E acceptance assertions passing.
+
 ## [1.3.0] — 2026-11-07
 
 ### BreachSignal v1.3.0 — API & Authorization Validation v1
