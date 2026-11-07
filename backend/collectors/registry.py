@@ -19,6 +19,9 @@ from backend.adaptive.workers.app_mapper import (
 from backend.adaptive.workers.app_mapper import (
     collect_app_mapping,
 )
+from backend.adaptive.workers.approval_state_validator import (
+    collect_approval_state_validation,
+)
 from backend.adaptive.workers.auth_app_mapper import (
     NAME as AUTH_APP_MAPPER_NAME,
 )
@@ -54,11 +57,20 @@ from backend.adaptive.workers.command_api_validators import (
     collect_command_injection_validation,
     collect_graphql_input_validation,
 )
+from backend.adaptive.workers.limit_boundary_validator import (
+    collect_limit_boundary_validation,
+)
 from backend.adaptive.workers.posture_validator import (
     NAME as POSTURE_VALIDATOR_NAME,
 )
 from backend.adaptive.workers.posture_validator import (
     collect_posture_validation,
+)
+from backend.adaptive.workers.replay_idempotency_validator import (
+    collect_replay_idempotency_validation,
+)
+from backend.adaptive.workers.sequence_prereq_validator import (
+    collect_sequence_prereq_validation,
 )
 from backend.adaptive.workers.sqli_validator import (
     NAME as SQLI_VALIDATOR_NAME,
@@ -243,6 +255,10 @@ ADAPTIVE_SAFE_COLLECTORS: dict[str, tuple[Collector, int]] = {
     "CommandInjectionValidator": (collect_command_injection_validation, 8),
     "ApiInputValidator": (collect_api_input_validation, 8),
     "GraphqlInputValidator": (collect_graphql_input_validation, 8),
+    "sequence_prereq_validator": (collect_sequence_prereq_validation, 9),
+    "replay_idempotency_validator": (collect_replay_idempotency_validation, 9),
+    "limit_boundary_validator": (collect_limit_boundary_validation, 9),
+    "approval_state_validator": (collect_approval_state_validation, 9),
 }
 
 

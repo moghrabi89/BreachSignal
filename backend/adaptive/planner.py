@@ -38,6 +38,10 @@ LFI_VALIDATOR_COLLECTOR = "LfiValidator"
 CMD_VALIDATOR_COLLECTOR = "CommandInjectionValidator"
 API_INPUT_VALIDATOR_COLLECTOR = "ApiInputValidator"
 GQL_VALIDATOR_COLLECTOR = "GraphqlInputValidator"
+SEQUENCE_PREREQ_VALIDATOR_COLLECTOR = "sequence_prereq_validator"
+REPLAY_IDEMPOTENCY_VALIDATOR_COLLECTOR = "replay_idempotency_validator"
+LIMIT_BOUNDARY_VALIDATOR_COLLECTOR = "limit_boundary_validator"
+APPROVAL_STATE_VALIDATOR_COLLECTOR = "approval_state_validator"
 
 
 def _now() -> str:
@@ -100,6 +104,15 @@ class RuleRegistry:
         "VALIDATE_API_INPUT",
         "VALIDATE_GRAPHQL_INPUT",
         "RETEST_INJECTION_FINDING",
+        "VALIDATE_SEQUENCE_INVARIANT",
+        "VALIDATE_PREREQUISITE",
+        "VALIDATE_REPLAY",
+        "VALIDATE_IDEMPOTENCY",
+        "VALIDATE_LIMIT_INVARIANT",
+        "VALIDATE_ROLE_INVARIANT",
+        "VALIDATE_STATE_INVARIANT",
+        "VALIDATE_APPROVAL_CHAIN",
+        "RETEST_BUSINESS_LOGIC_DELTA",
     )
     DNS_FAILURES = {"TIMEOUT", "QUERY_FAILED", "MALFORMED_RESPONSE"}
 
@@ -652,6 +665,111 @@ class RuleRegistry:
                     )
                 )
 
+            elif hypothesis_type in ("SEQUENCE_INVARIANT_SUSPECTED", "PREREQUISITE_SUSPECTED"):
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_SEQUENCE_INVARIANT" if hypothesis_type == "SEQUENCE_INVARIANT_SUSPECTED" else "VALIDATE_PREREQUISITE",
+                        trigger="Workflow sequence or prerequisite invariant requiring enforcement verification",
+                        action_type="VALIDATE_SEQUENCE_INVARIANT" if hypothesis_type == "SEQUENCE_INVARIANT_SUSPECTED" else "VALIDATE_PREREQUISITE",
+                        collector_name=SEQUENCE_PREREQ_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=20.0 if not no_delta else 4.0,
+                        execution_cost=4.0,
+                        policy_risk=1.0,
+                        policy_class="BUSINESS_LOGIC_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type in ("REPLAY_SUSPECTED", "IDEMPOTENCY_SUSPECTED"):
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_REPLAY" if hypothesis_type == "REPLAY_SUSPECTED" else "VALIDATE_IDEMPOTENCY",
+                        trigger="Single-use token or idempotency guarantee requiring duplicate submission validation",
+                        action_type="VALIDATE_REPLAY" if hypothesis_type == "REPLAY_SUSPECTED" else "VALIDATE_IDEMPOTENCY",
+                        collector_name=REPLAY_IDEMPOTENCY_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=20.0 if not no_delta else 4.0,
+                        execution_cost=4.0,
+                        policy_risk=1.0,
+                        policy_class="BUSINESS_LOGIC_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "LIMIT_INVARIANT_SUSPECTED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_LIMIT_INVARIANT",
+                        trigger="Quantity or numeric threshold parameter requiring boundary validation",
+                        action_type="VALIDATE_LIMIT_INVARIANT",
+                        collector_name=LIMIT_BOUNDARY_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=20.0 if not no_delta else 4.0,
+                        execution_cost=4.0,
+                        policy_risk=1.0,
+                        policy_class="BUSINESS_LOGIC_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type in ("ROLE_INVARIANT_SUSPECTED", "STATE_INVARIANT_SUSPECTED", "APPROVAL_CHAIN_SUSPECTED"):
+                action = (
+                    "VALIDATE_ROLE_INVARIANT"
+                    if hypothesis_type == "ROLE_INVARIANT_SUSPECTED"
+                    else ("VALIDATE_STATE_INVARIANT" if hypothesis_type == "STATE_INVARIANT_SUSPECTED" else "VALIDATE_APPROVAL_CHAIN")
+                )
+                generated.append(
+                    RuleCandidate(
+                        rule_id=action,
+                        trigger="Multi-party approval, state lock, or role constraint requiring separation verification",
+                        action_type=action,
+                        collector_name=APPROVAL_STATE_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=20.0 if not no_delta else 2.0,
+                        expected_information_gain=20.0 if not no_delta else 4.0,
+                        execution_cost=4.0,
+                        policy_risk=1.0,
+                        policy_class="BUSINESS_LOGIC_VALIDATION",
+                    )
+                )
+
+            elif hypothesis_type == "BUSINESS_LOGIC_RETEST_REQUIRED":
+                generated.append(
+                    RuleCandidate(
+                        rule_id="RETEST_BUSINESS_LOGIC_DELTA",
+                        trigger="Workflow or invariant delta warrants retesting business logic flaw",
+                        action_type="RETEST_BUSINESS_LOGIC_DELTA",
+                        collector_name=SEQUENCE_PREREQ_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=22.0,
+                        expected_information_gain=22.0,
+                        execution_cost=4.0,
+                        policy_risk=1.0,
+                        policy_class="BUSINESS_LOGIC_VALIDATION",
+                    )
+                )
+
         for evidence in evidence_rows:
             observation_type = str(evidence.get("observation_type", ""))
             if not observation_type.startswith("DNS_"):
@@ -1096,6 +1214,14 @@ class PolicyGate:
         GQL_VALIDATOR_COLLECTOR,
     )
 
+    BUSINESS_LOGIC_COLLECTORS = (
+        *DAST_COLLECTORS,
+        SEQUENCE_PREREQ_VALIDATOR_COLLECTOR,
+        REPLAY_IDEMPOTENCY_VALIDATOR_COLLECTOR,
+        LIMIT_BOUNDARY_VALIDATOR_COLLECTOR,
+        APPROVAL_STATE_VALIDATOR_COLLECTOR,
+    )
+
     def policy_for_run(
         self,
         run_id: str,
@@ -1106,10 +1232,14 @@ class PolicyGate:
         max_auth_validations: int = 10,
     ) -> dict[str, Any]:
         now = _now()
-        is_dast = profile == "DAST_INJECTION_VALIDATION"
-        is_auth_app = profile == "AUTHENTICATED_APP_VALIDATION"
-        is_auth = is_dast or is_auth_app or profile == "AUTHORIZED_VALIDATION" or authorized_validation_allowed
-        if is_dast:
+        is_bl = profile == "BUSINESS_LOGIC_VALIDATION"
+        is_dast = is_bl or profile == "DAST_INJECTION_VALIDATION"
+        is_auth_app = is_dast or profile == "AUTHENTICATED_APP_VALIDATION"
+        is_auth = is_auth_app or profile == "AUTHORIZED_VALIDATION" or authorized_validation_allowed
+        if is_bl:
+            allowed = list(self.BUSINESS_LOGIC_COLLECTORS)
+            active_profile = "BUSINESS_LOGIC_VALIDATION"
+        elif is_dast:
             allowed = list(self.DAST_COLLECTORS)
             active_profile = "DAST_INJECTION_VALIDATION"
         elif is_auth_app:
@@ -1148,9 +1278,9 @@ class PolicyGate:
         if candidate.collector_name == AUTH_MATRIX_COLLECTOR:
             return True, "Authorization matrix compilation is analytical and LOCAL_SAFE."
 
-        if candidate.policy_class in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION"):
+        if candidate.policy_class in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION"):
             profile_allowed = (
-                policy.get("profile") in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION")
+                policy.get("profile") in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION")
                 or bool(policy.get("authorized_validation_allowed", False))
             )
             if not profile_allowed:
@@ -1248,8 +1378,15 @@ class DeterministicPlanner:
             if not isinstance(provenance, dict):
                 provenance = {}
 
+        is_bl = bool(
+            self.policy_profile == "BUSINESS_LOGIC_VALIDATION"
+            or str(run.get("scope_preset", "")).upper() == "BUSINESS_LOGIC_VALIDATION"
+            or provenance.get("business_logic_validation") is True
+            or (material_delta and material_delta.get("business_logic_validation") is True)
+        )
         is_dast = bool(
-            self.policy_profile == "DAST_INJECTION_VALIDATION"
+            is_bl
+            or self.policy_profile == "DAST_INJECTION_VALIDATION"
             or str(run.get("scope_preset", "")).upper() == "DAST_INJECTION_VALIDATION"
             or provenance.get("dast_injection_validation") is True
             or (material_delta and material_delta.get("dast_injection_validation") is True)
@@ -1264,11 +1401,13 @@ class DeterministicPlanner:
         auth_val_requested = bool(
             is_auth_app
             or self.authorized_validation_allowed
-            or self.policy_profile in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION")
+            or self.policy_profile in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION")
             or provenance.get("authorized_validation") is True
             or (material_delta and material_delta.get("authorized_validation") is True)
         )
-        if is_dast:
+        if is_bl:
+            policy_profile = "BUSINESS_LOGIC_VALIDATION"
+        elif is_dast:
             policy_profile = "DAST_INJECTION_VALIDATION"
         elif is_auth_app:
             policy_profile = "AUTHENTICATED_APP_VALIDATION"

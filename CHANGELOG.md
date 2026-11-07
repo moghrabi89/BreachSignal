@@ -2,6 +2,33 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.6.0] — 2026-11-07
+
+### BreachSignal v1.6.0 — Business Logic Intelligence & Validation v1
+- **Business Logic Contracts & Taxonomy (`backend/adaptive/business_logic_contracts.py`)**:
+  - `BusinessRuleType` (SEQUENCE, PREREQUISITE, ROLE, STATE, LIMIT, SINGLE_USE, IDEMPOTENCY, APPROVAL, VALUE_BOUNDARY, OBJECT_DEPENDENCY).
+  - `InvariantStatus` (OBSERVED, DECLARED, INFERRED, UNVERIFIED) and `BusinessLogicVerdict` (CONFIRMED_VIOLATION, ENFORCED, INCONCLUSIVE, ERROR).
+  - First-class contracts: `BusinessObject`, `BusinessOperation`, `WorkflowInvariant`, `BusinessLogicHypothesis`, `BusinessLogicObservation`, `BusinessLogicEvidence`.
+- **Workflow Invariant Extractor (`backend/adaptive/invariant_extractor.py`)**:
+  - Automatic extraction of candidate invariants from mapped workflows, transitions, input surfaces, and explicit declarations.
+- **Sequence & Prerequisite Bounded Validator (`backend/adaptive/workers/sequence_prereq_validator.py`)**:
+  - Validates sequence ordering and mandatory prior steps via forced skip probing.
+  - Stop-on-first-proof guarantee and negative control verification.
+- **Replay, Single-Use & Idempotency Validator (`backend/adaptive/workers/replay_idempotency_validator.py`)**:
+  - Duplicate submission testing for coupons, vouchers, tokens, and non-idempotent operations.
+- **Limit, Value & Quantity Boundary Validator (`backend/adaptive/workers/limit_boundary_validator.py`)**:
+  - Verifies numeric bounds, negative quantities, zero quantities, and excessive parameter values.
+- **Role, State & Approval-Chain Validator (`backend/adaptive/workers/approval_state_validator.py`)**:
+  - Separation of duties / dual-control validation preventing self-approval and state tampering on finalized entities.
+- **Planner & Policy Gate Integration (`backend/adaptive/planner.py`, `backend/adaptive/contracts.py`)**:
+  - Added `BUSINESS_LOGIC_VALIDATION` policy profile and registered all 4 business logic collectors.
+  - 9 deterministic action rules with saturation suppression.
+- **Multi-Run Lifecycle Verification (`tests/test_business_logic_loop_integration.py`)**:
+  - Run A (initial) -> Run B (saturation with 0 redundant executions) -> Run C (targeted retest on material delta).
+- **Frontend Business Logic UX & Playwright Chromium E2E (`frontend/adaptive.js`, `e2e/browser.test.mjs`)**:
+  - Dedicated `#adaptive-business-logic-section` in Pure DOM with Exploitability Verdicts and Dual-Control Governance.
+  - Dedicated Chromium Playwright assertions for business logic UI.
+
 ## [1.5.0] — 2026-11-07
 
 ### BreachSignal v1.5.0 — DAST & Injection Validation v1

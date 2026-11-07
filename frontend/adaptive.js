@@ -843,6 +843,54 @@
 
     container.appendChild(dastIntel);
 
+    // === Business Logic Intelligence Panel (Phase A9) ===
+    var blIntel=panel("BUSINESS_LOGIC_INTELLIGENCE","استخبارات منطق الأعمال والقواعد الحتمية (Business Logic Intelligence)");
+    blIntel.id="adaptive-business-logic-section";
+
+    var blVerdictsSection=node("div","app-intel-sub-section");
+    var blVerdictsHeader=node("div","app-intel-sub-header");
+    blVerdictsHeader.appendChild(node("h4","","قواعد العمل والقيود المفحوصة (Business Rules & Invariants)"));
+    blVerdictsSection.appendChild(blVerdictsHeader);
+
+    var blObs=observations.filter(function(o){
+      return o.observation_type==="BUSINESS_LOGIC_SIGNAL_OBSERVED"||(o.natural_key&&o.natural_key.indexOf("bl_finding:")===0);
+    });
+
+    var blRows=[];
+    blObs.forEach(function(o){
+      var v=o.value||{};
+      var verd=String(v.verdict||"CONFIRMED_VIOLATION").toUpperCase();
+      var verdClass="badge-emerald";
+      if(verd==="CONFIRMED_VIOLATION"||verd==="VIOLATION"){
+        verdClass="badge-crimson";
+      }else if(verd==="INCONCLUSIVE"||verd==="ERROR"){
+        verdClass="badge-amber";
+      }
+      blRows.push({
+        values:[
+          v.title||o.natural_key||"—",
+          v.rule_type||"—",
+          badge(verd,verdClass),
+          Math.round(Number(v.confidence||o.confidence||0.9)*100)+"%",
+          v.summary||v.contradiction||"—"
+        ]
+      });
+    });
+
+    if(blRows.length){
+      blVerdictsSection.appendChild(table(["القاعدة / العملية","نوع القاعدة (Rule Type)","النتيجة الجنائية (Verdict)","الثقة","ملخص الإثبات والمخالفة"],blRows));
+    }else{
+      blVerdictsSection.appendChild(node("div","adaptive-inline-empty","لم تسفر الدورة عن مخالفات مؤكدة لقواعد العمل أو قيود سير العمل."));
+    }
+    blIntel.appendChild(blVerdictsSection);
+
+    var blDisclaimer=node("div","app-disclaimer-note");
+    blDisclaimer.appendChild(node("strong","","حوكمة التحقق من منطق الأعمال (Business Logic Governance & Dual-Control): "));
+    blDisclaimer.appendChild(document.createTextNode("تخضع جميع اختبارات منطق الأعمال لميزانية تحقق حتمية (Bounded Validation) تمنع تنفيذ العمليات الحقيقية التخريبية أو الحركات المالية غير المصرح بها، مع التحقق الصارم من ضوابط الفصل بين المهام (Separation of Duties)."));
+    blIntel.appendChild(blDisclaimer);
+
+    container.appendChild(blIntel);
+
     var evidence=panel("EVIDENCE","الأدلة المرصودة");
     evidence.id="adaptive-evidence-section";
     if(observations.length){

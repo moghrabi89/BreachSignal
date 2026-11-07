@@ -351,6 +351,15 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   assert.match(dastIntelContent, /Controlled boolean differential confirmed on item_id/);
   assert.match(dastIntelContent, /حوكمة سلامة الحمولات والحدود الوقائية/);
 
+  // === Business Logic Intelligence UI Assertions (Phase A9) ===
+  await page.waitForSelector("#adaptive-business-logic-section", { timeout: 5_000 });
+  const blIntelContent = await page.textContent("#adaptive-business-logic-section");
+  assert.match(blIntelContent, /استخبارات منطق الأعمال والقواعد الحتمية/);
+  assert.match(blIntelContent, /قواعد العمل والقيود المفحوصة/);
+  assert.match(blIntelContent, /Business Logic Sequence Flaw: \/checkout\/confirm/);
+  assert.match(blIntelContent, /CONFIRMED_VIOLATION/);
+  assert.match(blIntelContent, /حوكمة التحقق من منطق الأعمال/);
+
   const auditViewports = [
     { name: "mobile", width: 375, height: 667 },
     { name: "tablet", width: 768, height: 1024 },

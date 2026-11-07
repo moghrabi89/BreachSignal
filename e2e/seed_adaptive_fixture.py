@@ -215,6 +215,26 @@ def main() -> None:
                 "findings_count": 1,
             },
         ),
+        CollectorOutcome(
+            name="sequence_prereq_validator",
+            layer=9,
+            status="ok",
+            data_origin="LIVE",
+            findings=[
+                {
+                    "title": "Business Logic Sequence Flaw: /checkout/confirm",
+                    "severity": "HIGH",
+                    "summary": "Target operation '/checkout/confirm' succeeded (HTTP 200) despite prerequisite '/cart/review' never executed.",
+                    "metadata": {
+                        "invariant_id": "inv-seq-checkout-confirm",
+                        "rule_type": "SEQUENCE",
+                        "status_code": 200,
+                    },
+                    "confidence": 0.95,
+                }
+            ],
+            details={"target": "example.com"},
+        ),
     ]
 
     graph = EvidenceGraphService(db)

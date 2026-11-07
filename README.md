@@ -1,9 +1,9 @@
-# BreachSignal v1.5.0
+# BreachSignal v1.6.0
 
 > **Sovereign Cyber Threat Intelligence & Evidence-Driven Targeted DAST Platform**
 
 [![Python 3.11 | 3.12 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
-[![Release v1.5.0](https://img.shields.io/badge/release-v1.5.0-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.5.0)
+[![Release v1.6.0](https://img.shields.io/badge/release-v1.6.0-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.6.0)
 [![CI Pipeline](https://img.shields.io/badge/CI%20Pipeline-7%2F7%20PASS-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal/actions/runs/42400100517)
 [![Unit Tests](https://img.shields.io/badge/tests-351%2F351%20PASS-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal)
 [![Coverage](https://img.shields.io/badge/coverage-86%25%20(9%2C227%20stmts)-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal)
@@ -311,7 +311,8 @@ BreachSignal/
 
 ## Version Release History
 
-- **v1.5.0 — DAST & Injection Validation v1 (Current):** Evidence-driven targeted DAST engine, payload safety governance (`OBSERVATIONAL`, `NON_MUTATING`, `LOW_IMPACT_PROBE`), bounded SQLi, XSS, SSTI, SSRF, LFI, and Command Injection validators with negative control verification, `DAST_INJECTION_VALIDATION` policy profile, and Chromium E2E assertions.
+- **v1.6.0 — Business Logic Intelligence & Validation v1 (Current):** Evidence-driven workflow and business-rule validation, invariant extraction from application states and input surfaces, bounded sequence & prerequisite validator, replay & idempotency validator, limit & quantity boundary validator, role/state/approval-chain dual-control validator, `BUSINESS_LOGIC_VALIDATION` policy profile, and dedicated Chromium E2E assertions.
+- **v1.5.0 — DAST & Injection Validation v1:** Evidence-driven targeted DAST engine, payload safety governance (`OBSERVATIONAL`, `NON_MUTATING`, `LOW_IMPACT_PROBE`), bounded SQLi, XSS, SSTI, SSRF, LFI, and Command Injection validators with negative control verification, `DAST_INJECTION_VALIDATION` policy profile, and Chromium E2E assertions.
 - **v1.4.0 — Authenticated Application Understanding & Workflow Validation v1:** Authenticated crawling with Mutation Guard (`AuthenticatedApplicationMapper`), workflow state machine modeling (`Workflow`, `WorkflowTransition`), cross-role privilege differential validator (`AuthenticatedDifferentialValidator`), and session boundary analysis (`BoundaryValidator`).
 - **v1.3.0 — API & Authorization Validation v1:** Authenticated security contexts (`AuthContext`), authorization matrices (`AuthorizationMatrix`), bounded BOLA/BFLA validators, token observer (`TokenObserver`), and `AUTHORIZED_VALIDATION` policy profile.
 - **v1.2.0 — Authorized Validation Workers v1:** Local application topology mapping (`ApplicationMapper`), security posture validation (`SecurityPostureValidator`), and OpenAPI specification contract validation (`ApiContractValidator`).
