@@ -367,8 +367,8 @@ class RuleRegistry:
                         execution_cost=7.0,
                         policy_risk=5.0,
                         policy_class="AUTHORIZED_VALIDATION",
-                        endpoint_path=target_ep or "/api/v1/users/{id}",
-                        object_identity_ids=tuple(obj_ids or ["usr-100"]),
+                        endpoint_path=target_ep,
+                        object_identity_ids=tuple(obj_ids),
                         auth_context_id=auth_id,
                     )
                 )
@@ -759,7 +759,7 @@ class RuleRegistry:
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
                         endpoint_path="/api/checkout/confirm",
-                        invariant_ids=tuple(inv_ids or ["inv-seq-01"]),
+                        invariant_ids=tuple(inv_ids),
                     )
                 )
 
@@ -781,7 +781,7 @@ class RuleRegistry:
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
                         endpoint_path="/api/promotions/redeem",
-                        invariant_ids=("inv-replay-01",),
+                        invariant_ids=(),
                     )
                 )
 
@@ -803,7 +803,7 @@ class RuleRegistry:
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
                         endpoint_path="/api/cart/items",
-                        invariant_ids=("inv-limit-01",),
+                        invariant_ids=(),
                     )
                 )
 
@@ -830,7 +830,7 @@ class RuleRegistry:
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
                         endpoint_path="/api/purchase_orders/approve",
-                        invariant_ids=("inv-approval-01",),
+                        invariant_ids=(),
                     )
                 )
 
@@ -852,7 +852,7 @@ class RuleRegistry:
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
                         endpoint_path="/api/checkout/confirm",
-                        invariant_ids=("inv-seq-retest-01",),
+                        invariant_ids=(),
                     )
                 )
 
@@ -874,7 +874,7 @@ class RuleRegistry:
                         policy_risk=2.0,
                         policy_class="CONTROLLED_EXPLOITABILITY",
                         endpoint_path="/api/v1/users/1",
-                        metadata={"finding_id": "find-sqli-01", "weakness_type": "SQL_INJECTION"},
+                        metadata={}
                     )
                 )
 
@@ -906,8 +906,8 @@ class RuleRegistry:
                         execution_cost=4.0,
                         policy_risk=1.0,
                         policy_class="CONTINUOUS_RETEST",
-                        lifecycle_record_ids=tuple(rec_ids or ["finding-01"]),
-                        metadata={"finding_id": rec_ids[0] if rec_ids else "finding-01"},
+                        lifecycle_record_ids=tuple(rec_ids),
+                        metadata={"finding_id": rec_ids[0]} if rec_ids else {},
                     )
                 )
 

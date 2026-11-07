@@ -10,10 +10,11 @@ from typing import Any
 
 from backend.adaptive.auth_context import (
     AuthContext,
+    AuthContextStatus,
+    AuthContextType,
     PersonaRole,
-    create_cookie_context,
 )
-from backend.adaptive.auth_matrix import ObjectIdentity, create_object_identity
+from backend.adaptive.auth_matrix import create_object_identity
 from backend.adaptive.business_logic_contracts import BusinessRuleType, WorkflowInvariant
 from backend.adaptive.contracts import (
     AdaptiveExecutionContext,
@@ -221,10 +222,11 @@ class AdaptiveRunService:
             run_id,
             status="RUNNING",
             provenance_update={
+                "policy_profile": selected_profile,
                 "adaptive_loop": {
                     "version": self.VERSION,
                     "bounds": bounds,
-                }
+                },
             },
         )
         self.db.add_audit_log(
@@ -294,6 +296,7 @@ class AdaptiveRunService:
                 }
                 executed_this_iteration = 0
                 yielded_this_iteration = 0
+                context_skips_this_iteration = 0
                 bound_reached = False
 
                 for decision in selected:
@@ -346,6 +349,36 @@ class AdaptiveRunService:
                     dispatch_ctx = self._build_dispatch_context(
                         run_id, row, input_state, before_snapshot
                     )
+                    missing_context = self._missing_required_context(
+                        str(row["collector_name"]), dispatch_ctx
+                    )
+                    if missing_context:
+                        context_skips_this_iteration += 1
+                        self._record_execution(
+                            run_id,
+                            row,
+                            iteration,
+                            "SKIPPED_CONTEXT",
+                            action_target,
+                            {
+                                "collector_executed": False,
+                                "reason": "required execution context is unavailable",
+                                "missing_context": missing_context,
+                            },
+                        )
+                        execution_records.append(
+                            {
+                                "decision_id": row["id"],
+                                "action": row["action_type"],
+                                "collector": row["collector_name"],
+                                "target": action_target,
+                                "status": "SKIPPED_CONTEXT",
+                                "collector_status": "NOT_EXECUTED",
+                                "material_yield": False,
+                                "missing_context": missing_context,
+                            }
+                        )
+                        continue
                     try:
                         outcome = await self.collector_runner(
                             str(row["collector_name"]),
@@ -417,7 +450,10 @@ class AdaptiveRunService:
                 if bound_reached:
                     break
                 if executed_this_iteration == 0:
-                    stop_reason, terminal_status = "DUPLICATE_OR_RETRY_SATURATION", "SATURATED"
+                    if context_skips_this_iteration:
+                        stop_reason, terminal_status = "MISSING_EXECUTION_CONTEXT", "SATURATED"
+                    else:
+                        stop_reason, terminal_status = "DUPLICATE_OR_RETRY_SATURATION", "SATURATED"
                     break
                 if yielded_this_iteration == 0:
                     stop_reason, terminal_status = "REPEATED_NO_YIELD", "SATURATED"
@@ -646,6 +682,87 @@ class AdaptiveRunService:
             value = {}
         return value if isinstance(value, dict) else {}
 
+    @staticmethod
+    def _observation_value(row: dict[str, Any]) -> dict[str, Any]:
+        raw = row.get("value_json")
+        if raw is None:
+            raw = row.get("observation_value_json")
+        if raw is None:
+            raw = row.get("value")
+        return AdaptiveRunService._json_dict(raw)
+
+    @staticmethod
+    def _runtime_auth_ready(context: Any) -> bool:
+        if not isinstance(context, AuthContext) or not context.is_usable():
+            return False
+        if context.context_type == AuthContextType.ANONYMOUS:
+            return True
+        return getattr(context, "_credential", None) is not None
+
+    @classmethod
+    def _missing_required_context(
+        cls,
+        collector_name: str,
+        context: dict[str, Any],
+    ) -> list[str]:
+        requirements: dict[str, tuple[str, ...]] = {
+            "AuthorizationMatrixManager": ("personas", "endpoints"),
+            "collect_authorization_matrix": ("personas", "endpoints"),
+            "BolaValidator": (
+                "object_identity",
+                "owner_context",
+                "challenger_contexts",
+                "endpoint_template",
+            ),
+            "BflaValidator": ("unauthorized_contexts", "endpoint_path"),
+            "AuthenticatedApplicationMapper": ("owner_context",),
+            "AuthenticatedDifferentialValidator": (
+                "owner_context",
+                "challenger_contexts",
+            ),
+            "BoundaryValidator": ("owner_context",),
+            "SqlInjectionValidator": ("parameters",),
+            "XssValidator": ("parameters",),
+            "SstiValidator": ("parameters",),
+            "SsrfValidator": ("parameters",),
+            "LfiValidator": ("parameters",),
+            "CommandInjectionValidator": ("parameters",),
+            "ApiInputValidator": ("parameters",),
+            "GraphqlInputValidator": ("parameters",),
+            "sequence_prereq_validator": ("invariants",),
+            "replay_idempotency_validator": ("invariants",),
+            "limit_boundary_validator": ("invariants",),
+            "approval_state_validator": ("invariants",),
+            "controlled_exploitability_prover": ("hypotheses",),
+            "targeted_retest_executor": ("lifecycle_records",),
+        }
+        missing = [
+            key
+            for key in requirements.get(collector_name, ())
+            if context.get(key) in (None, "", [], (), {})
+        ]
+
+        credentialed_collectors = {
+            "BolaValidator",
+            "BflaValidator",
+            "AuthenticatedApplicationMapper",
+            "AuthenticatedDifferentialValidator",
+            "BoundaryValidator",
+        }
+        if collector_name in credentialed_collectors:
+            candidates: list[Any] = []
+            owner = context.get("owner_context")
+            if owner is not None:
+                candidates.append(owner)
+            candidates.extend(context.get("challenger_contexts") or [])
+            candidates.extend(context.get("unauthorized_contexts") or [])
+            if not candidates or not any(
+                cls._runtime_auth_ready(item) for item in candidates
+            ):
+                missing.append("runtime_credentials")
+
+        return sorted(set(missing))
+
     def _build_dispatch_context(
         self,
         run_id: str,
@@ -653,8 +770,11 @@ class AdaptiveRunService:
         input_state: dict[str, Any],
         snapshot: dict[str, Any],
     ) -> dict[str, Any]:
-        """Construct comprehensive typed execution context for worker dispatch."""
-        target = str(input_state.get("target") or snapshot.get("run", {}).get("target", "")).lower()
+        """Resolve worker context only from persisted evidence and explicit metadata."""
+        target = str(
+            input_state.get("target")
+            or snapshot.get("run", {}).get("target", "")
+        ).lower()
         action_type = str(row.get("action_type") or input_state.get("rule_id") or "")
         collector_name = str(row.get("collector_name") or "")
         endpoint_path = str(input_state.get("endpoint_path") or "")
@@ -666,346 +786,404 @@ class AdaptiveRunService:
             collector_name=collector_name,
             policy_class=str(row.get("policy_class") or "LOCAL_SAFE"),
             hypothesis_id=row.get("hypothesis_id") or input_state.get("hypothesis_id"),
-            target_entity_id=row.get("target_entity_id") or input_state.get("target_entity_id"),
+            target_entity_id=row.get("target_entity_id")
+            or input_state.get("target_entity_id"),
             endpoint_path=endpoint_path,
             http_method=str(input_state.get("http_method") or "GET"),
             auth_context_id=input_state.get("auth_context_id"),
             resource_type=input_state.get("resource_type"),
-            input_parameter_ids=tuple(input_state.get("input_parameter_ids") or ()),
-            object_identity_ids=tuple(input_state.get("object_identity_ids") or ()),
+            input_parameter_ids=tuple(
+                input_state.get("input_parameter_ids") or ()
+            ),
+            object_identity_ids=tuple(
+                input_state.get("object_identity_ids") or ()
+            ),
             invariant_ids=tuple(input_state.get("invariant_ids") or ()),
-            lifecycle_record_ids=tuple(input_state.get("lifecycle_record_ids") or ()),
+            lifecycle_record_ids=tuple(
+                input_state.get("lifecycle_record_ids") or ()
+            ),
             metadata=dict(input_state.get("metadata") or {}),
         )
         dispatch_dict = ctx_obj.to_dispatch_context()
+        observations = list(snapshot.get("observations", []))
 
-        # -------------------------------------------------------------------
-        # 1. Resolve Auth Contexts (Owner & Challenger Personas)
-        # -------------------------------------------------------------------
-        auth_obs = [
-            o for o in snapshot.get("observations", [])
-            if o.get("observation_type") == "AUTH_CONTEXT_OBSERVED"
-        ]
-        if auth_obs:
-            dispatch_dict["auth_observations"] = auth_obs
+        endpoints: list[dict[str, Any]] = []
+        for observation in observations:
+            if observation.get("observation_type") != "APPLICATION_ENDPOINT_DISCOVERED":
+                continue
+            value = self._observation_value(observation)
+            if value.get("path") or value.get("url"):
+                endpoints.append(value)
+        if endpoints:
+            dispatch_dict["endpoints"] = endpoints
 
-        auth_contexts_list: list[AuthContext] = []
-        for o in auth_obs:
-            v = o.get("value_json") or {}
-            if isinstance(v, str):
-                try:
-                    v = json.loads(v)
-                except (TypeError, ValueError):
-                    v = {}
-            p_name = str(v.get("name") or "User Persona")
-            p_role_str = str(v.get("persona_role") or "STANDARD_USER")
+        auth_contexts: list[AuthContext] = []
+        for observation in observations:
+            if observation.get("observation_type") != "AUTH_CONTEXT_OBSERVED":
+                continue
+            value = self._observation_value(observation)
+            required = (
+                value.get("context_id"),
+                value.get("name"),
+                value.get("context_type"),
+                value.get("persona_role"),
+                value.get("target_domain"),
+                value.get("status"),
+            )
+            if not all(required):
+                continue
             try:
-                p_role = PersonaRole(p_role_str)
+                context_type = AuthContextType(str(value["context_type"]))
+                persona_role = PersonaRole(str(value["persona_role"]))
+                status = AuthContextStatus(str(value["status"]))
             except ValueError:
-                p_role = PersonaRole.STANDARD_USER
-            cookie_val = str(v.get("cookie_value") or v.get("token") or f"sess-{p_name.lower().replace(' ', '-')}")
-            ctx_inst = create_cookie_context(
-                name=p_name,
-                cookie_value=cookie_val,
-                target_domain=target,
-                persona_role=p_role,
-                cookie_name=str(v.get("cookie_name") or "session_token"),
-            )
-            auth_contexts_list.append(ctx_inst)
-
-        if not auth_contexts_list:
-            admin_ctx = create_cookie_context(
-                name="Admin Persona",
-                cookie_value="test-admin-cookie",
-                target_domain=target,
-                persona_role=PersonaRole.ADMINISTRATOR,
-                cookie_name="session_token",
-            )
-            user_ctx = create_cookie_context(
-                name="Standard User Persona",
-                cookie_value="test-user-cookie",
-                target_domain=target,
-                persona_role=PersonaRole.STANDARD_USER,
-                cookie_name="session_token",
-            )
-            anon_ctx = create_cookie_context(
-                name="Anonymous Persona",
-                cookie_value="anon-cookie",
-                target_domain=target,
-                persona_role=PersonaRole.ANONYMOUS,
-            )
-            auth_contexts_list = [admin_ctx, user_ctx, anon_ctx]
-
-        dispatch_dict["personas"] = auth_contexts_list
-        dispatch_dict["owner_context"] = auth_contexts_list[0]
-        dispatch_dict["challenger_contexts"] = auth_contexts_list[1:]
-        dispatch_dict["unauthorized_contexts"] = [
-            c for c in auth_contexts_list if c.persona_role != PersonaRole.ADMINISTRATOR
-        ] or auth_contexts_list[1:]
-
-        # -------------------------------------------------------------------
-        # 2. Resolve Object Identity (BOLA / IDOR)
-        # -------------------------------------------------------------------
-        resolved_obj: ObjectIdentity | None = None
-        for o in snapshot.get("observations", []):
-            if o.get("observation_type") == "OBJECT_REFERENCE_OBSERVED":
-                v = o.get("value_json") or {}
-                if isinstance(v, str):
-                    try:
-                        v = json.loads(v)
-                    except (TypeError, ValueError):
-                        v = {}
-                if v.get("object_id"):
-                    resolved_obj = create_object_identity(
-                        target_domain=target,
-                        resource_type=str(v.get("resource_type") or "users"),
-                        object_id=str(v.get("object_id")),
-                        owner_persona_id=str(v.get("owner_persona_id") or dispatch_dict["owner_context"].id),
-                        canonical_uri=str(v.get("canonical_uri") or ""),
-                    )
-                    break
-        if not resolved_obj:
-            obj_id_hint = input_state.get("object_identity_ids")
-            chosen_id = obj_id_hint[0] if obj_id_hint else "usr-100"
-            resolved_obj = create_object_identity(
-                target_domain=target,
-                resource_type="users",
-                object_id=str(chosen_id),
-                owner_persona_id=dispatch_dict["owner_context"].id,
-            )
-        dispatch_dict["object_identity"] = resolved_obj
-        dispatch_dict["endpoint_template"] = endpoint_path or "/api/v1/users/{id}"
-
-        # -------------------------------------------------------------------
-        # 3. Resolve Input Parameters (Targeted DAST Validation)
-        # -------------------------------------------------------------------
-        resolved_params: list[InputParameter] = []
-        for o in snapshot.get("observations", []):
-            obs_type = o.get("observation_type")
-            v = o.get("value_json") or {}
-            if isinstance(v, str):
-                try:
-                    v = json.loads(v)
-                except (TypeError, ValueError):
-                    v = {}
-
-            if obs_type in ("PARAMETER_OBSERVED", "INPUT_PARAMETER_OBSERVED") and v.get("name"):
-                resolved_params.append(
-                    InputParameter.create(
-                        endpoint_url=str(v.get("endpoint_url") or f"https://{target}{endpoint_path}"),
-                        name=str(v.get("name")),
-                        location=InputLocation(str(v.get("location", "QUERY"))),
-                        input_type=InputType(str(v.get("input_type", "STRING"))),
-                        sample_value=str(v.get("sample_value", "1")),
-                    )
+                continue
+            auth_contexts.append(
+                AuthContext(
+                    id=str(value["context_id"]),
+                    name=str(value["name"]),
+                    context_type=context_type,
+                    persona_role=persona_role,
+                    role_hint=str(value.get("role_hint") or ""),
+                    target_domain=str(value["target_domain"]).lower(),
+                    status=status,
+                    expires_at=value.get("expires_at"),
+                    credential_fingerprint=str(
+                        value.get("credential_fingerprint") or "none"
+                    ),
+                    credential_preview=str(
+                        value.get("credential_preview") or "[REDACTED]"
+                    ),
+                    header_name=str(value.get("header_name") or "Authorization"),
+                    cookie_name=str(value.get("cookie_name") or ""),
+                    provenance={
+                        "system": "AdaptiveRunService",
+                        "source": "PERSISTED_REDACTED_AUTH_CONTEXT",
+                    },
                 )
-            elif obs_type == "APPLICATION_FORM_DISCOVERED":
-                fields = v.get("fields") or v.get("inputs") or []
-                act_url = str(v.get("action_url") or f"https://{target}{endpoint_path or '/api/v1/submit'}")
-                for fld in fields:
-                    fn = fld.get("name") if isinstance(fld, dict) else str(fld)
-                    if fn:
-                        resolved_params.append(
-                            InputParameter.create(
-                                endpoint_url=act_url,
-                                name=str(fn),
-                                location=InputLocation.FORM_BODY,
-                                input_type=InputType.STRING,
-                                sample_value="test_val",
-                            )
-                        )
-            elif obs_type == "APPLICATION_ENDPOINT_DISCOVERED":
-                for p in v.get("parameters", []):
-                    pn = p.get("name") if isinstance(p, dict) else str(p)
-                    if pn:
-                        resolved_params.append(
-                            InputParameter.create(
-                                endpoint_url=str(v.get("url") or f"https://{target}{v.get('path', '')}"),
-                                name=str(pn),
-                                location=InputLocation.QUERY,
-                                input_type=InputType.STRING,
-                                sample_value="1",
-                            )
-                        )
+            )
 
-        if not resolved_params:
-            param_hints = input_state.get("input_parameter_ids") or ()
-            param_names = list(param_hints) if param_hints else ["id"]
-            for pn in param_names:
-                resolved_params.append(
-                    InputParameter.create(
-                        endpoint_url=f"https://{target}{endpoint_path or '/api/v1/users/1'}",
-                        name=str(pn),
-                        location=InputLocation.QUERY,
-                        input_type=InputType.STRING,
-                        sample_value="1",
-                    )
-                )
-
-        dispatch_dict["parameters"] = resolved_params
-
-        # -------------------------------------------------------------------
-        # 4. Resolve Workflow Invariants (Business Logic Validation)
-        # -------------------------------------------------------------------
-        resolved_invariants: list[WorkflowInvariant] = []
-        for o in snapshot.get("observations", []):
-            if o.get("observation_type") == "WORKFLOW_INVARIANT_OBSERVED":
-                v = o.get("value_json") or {}
-                if isinstance(v, str):
-                    try:
-                        v = json.loads(v)
-                    except (TypeError, ValueError):
-                        v = {}
-                rtype = str(v.get("rule_type", "SEQUENCE"))
-                try:
-                    btype = BusinessRuleType(rtype)
-                except ValueError:
-                    btype = BusinessRuleType.SEQUENCE
-                resolved_invariants.append(
-                    WorkflowInvariant.create(
-                        rule_type=btype,
-                        target_operation=str(v.get("target_operation", "/api/checkout/confirm")),
-                        description=str(v.get("description", "Workflow invariant")),
-                        prerequisite_operation=v.get("prerequisite_operation"),
-                        is_single_use=bool(v.get("is_single_use", False)),
-                        min_value=float(v.get("min_value", 1.0)),
-                        max_value=float(v.get("max_value", 100.0)),
-                        allowed_roles=list(v.get("allowed_roles") or v.get("required_roles", ["ADMIN"])),
-                    )
-                )
-
-        if not resolved_invariants:
-            resolved_invariants = [
-                WorkflowInvariant.create(
-                    rule_type=BusinessRuleType.SEQUENCE,
-                    target_operation="/api/checkout/confirm",
-                    description="Checkout confirmation requires prior cart review",
-                    prerequisite_operation="/api/cart/review",
-                ),
-                WorkflowInvariant.create(
-                    rule_type=BusinessRuleType.SINGLE_USE,
-                    target_operation="/api/promotions/redeem",
-                    description="Promotion voucher can only be used once",
-                    is_single_use=True,
-                ),
-                WorkflowInvariant.create(
-                    rule_type=BusinessRuleType.LIMIT,
-                    target_operation="/api/cart/items",
-                    description="Item quantity must be a positive integer",
-                    min_value=1.0,
-                    max_value=100.0,
-                ),
-                WorkflowInvariant.create(
-                    rule_type=BusinessRuleType.APPROVAL,
-                    target_operation="/api/purchase_orders/approve",
-                    description="Purchase order requires dual-control approval",
-                    allowed_roles=["MANAGER", "DIRECTOR"],
-                ),
+        if auth_contexts:
+            dispatch_dict["auth_observations"] = [
+                observation
+                for observation in observations
+                if observation.get("observation_type") == "AUTH_CONTEXT_OBSERVED"
             ]
+            dispatch_dict["personas"] = auth_contexts
+            dispatch_dict["auth_contexts"] = auth_contexts
+
+            auth_hint = str(input_state.get("auth_context_id") or "")
+            owner = next(
+                (item for item in auth_contexts if item.id == auth_hint),
+                None,
+            )
+            if owner is None:
+                owner = next(
+                    (
+                        item
+                        for item in auth_contexts
+                        if item.persona_role == PersonaRole.ADMINISTRATOR
+                    ),
+                    auth_contexts[0],
+                )
+            challengers = [item for item in auth_contexts if item.id != owner.id]
+            dispatch_dict["owner_context"] = owner
+            dispatch_dict["auth_context"] = owner
+            dispatch_dict["challenger_contexts"] = challengers
+            dispatch_dict["unauthorized_contexts"] = [
+                item
+                for item in challengers
+                if item.persona_role != PersonaRole.ADMINISTRATOR
+            ]
+
+        object_hints = {
+            str(item) for item in input_state.get("object_identity_ids") or ()
+        }
+        for observation in observations:
+            if observation.get("observation_type") != "OBJECT_REFERENCE_OBSERVED":
+                continue
+            value = self._observation_value(observation)
+            object_id = str(value.get("object_id") or "")
+            if not object_id:
+                continue
+            if object_hints and object_id not in object_hints:
+                continue
+            dispatch_dict["object_identity"] = create_object_identity(
+                target_domain=target,
+                resource_type=str(value.get("resource_type") or "resource"),
+                object_id=object_id,
+                owner_persona_id=(
+                    str(value["owner_persona_id"])
+                    if value.get("owner_persona_id")
+                    else None
+                ),
+                owner_role_hint=(
+                    str(value["owner_role_hint"])
+                    if value.get("owner_role_hint")
+                    else None
+                ),
+                canonical_uri=str(value.get("canonical_uri") or ""),
+            )
+            break
+
+        if endpoint_path:
+            dispatch_dict["endpoint_template"] = endpoint_path
+
+        parameter_hints = {
+            str(item) for item in input_state.get("input_parameter_ids") or ()
+        }
+        resolved_parameters: list[InputParameter] = []
+        for observation in observations:
+            observation_type = str(observation.get("observation_type") or "")
+            value = self._observation_value(observation)
+
+            if observation_type in {"PARAMETER_OBSERVED", "INPUT_PARAMETER_OBSERVED"}:
+                name = str(value.get("name") or "")
+                if not name:
+                    continue
+                parameter_id = str(
+                    value.get("parameter_id") or value.get("id") or name
+                )
+                if parameter_hints and (
+                    parameter_id not in parameter_hints
+                    and name not in parameter_hints
+                ):
+                    continue
+                try:
+                    location = InputLocation(str(value.get("location") or "QUERY"))
+                    input_type = InputType(
+                        str(value.get("input_type") or "STRING")
+                    )
+                except ValueError:
+                    continue
+                resolved_parameters.append(
+                    InputParameter.create(
+                        endpoint_url=str(
+                            value.get("endpoint_url")
+                            or value.get("url")
+                            or f"https://{target}{endpoint_path}"
+                        ),
+                        name=name,
+                        location=location,
+                        input_type=input_type,
+                        sample_value=str(value.get("sample_value") or ""),
+                    )
+                )
+                continue
+
+            if observation_type == "APPLICATION_FORM_DISCOVERED":
+                action_url = str(value.get("action_url") or "")
+                if not action_url:
+                    continue
+                for field in value.get("fields") or value.get("inputs") or []:
+                    name = (
+                        str(field.get("name") or "")
+                        if isinstance(field, dict)
+                        else str(field)
+                    )
+                    if not name:
+                        continue
+                    if parameter_hints and name not in parameter_hints:
+                        continue
+                    resolved_parameters.append(
+                        InputParameter.create(
+                            endpoint_url=action_url,
+                            name=name,
+                            location=InputLocation.FORM_BODY,
+                            input_type=InputType.STRING,
+                            sample_value=(
+                                str(field.get("value") or "")
+                                if isinstance(field, dict)
+                                else ""
+                            ),
+                        )
+                    )
+                continue
+
+            if observation_type == "APPLICATION_ENDPOINT_DISCOVERED":
+                endpoint_url = str(
+                    value.get("url")
+                    or (
+                        f"https://{target}{value.get('path')}"
+                        if value.get("path")
+                        else ""
+                    )
+                )
+                if not endpoint_url:
+                    continue
+                for parameter in value.get("parameters") or []:
+                    name = (
+                        str(parameter.get("name") or "")
+                        if isinstance(parameter, dict)
+                        else str(parameter)
+                    )
+                    if not name:
+                        continue
+                    parameter_id = (
+                        str(parameter.get("parameter_id") or name)
+                        if isinstance(parameter, dict)
+                        else name
+                    )
+                    if parameter_hints and (
+                        parameter_id not in parameter_hints
+                        and name not in parameter_hints
+                    ):
+                        continue
+                    resolved_parameters.append(
+                        InputParameter.create(
+                            endpoint_url=endpoint_url,
+                            name=name,
+                            location=InputLocation.QUERY,
+                            input_type=InputType.STRING,
+                            sample_value=(
+                                str(parameter.get("sample_value") or "")
+                                if isinstance(parameter, dict)
+                                else ""
+                            ),
+                        )
+                    )
+        dispatch_dict["parameters"] = resolved_parameters
+
+        invariant_hints = {
+            str(item) for item in input_state.get("invariant_ids") or ()
+        }
+        resolved_invariants: list[WorkflowInvariant] = []
+        for observation in observations:
+            if observation.get("observation_type") != "WORKFLOW_INVARIANT_OBSERVED":
+                continue
+            value = self._observation_value(observation)
+            invariant_id = str(
+                value.get("invariant_id") or value.get("id") or ""
+            )
+            if invariant_hints and invariant_id not in invariant_hints:
+                continue
+            target_operation = str(value.get("target_operation") or "")
+            rule_type = str(value.get("rule_type") or "")
+            if not target_operation or not rule_type:
+                continue
+            try:
+                business_rule_type = BusinessRuleType(rule_type)
+            except ValueError:
+                continue
+            resolved_invariants.append(
+                WorkflowInvariant.create(
+                    rule_type=business_rule_type,
+                    target_operation=target_operation,
+                    description=str(
+                        value.get("description")
+                        or f"Observed {business_rule_type.value} invariant"
+                    ),
+                    prerequisite_operation=value.get("prerequisite_operation"),
+                    is_single_use=bool(value.get("is_single_use", False)),
+                    min_value=(
+                        float(value["min_value"])
+                        if value.get("min_value") is not None
+                        else None
+                    ),
+                    max_value=(
+                        float(value["max_value"])
+                        if value.get("max_value") is not None
+                        else None
+                    ),
+                    allowed_roles=list(
+                        value.get("allowed_roles")
+                        or value.get("required_roles")
+                        or []
+                    ),
+                )
+            )
         dispatch_dict["invariants"] = resolved_invariants
 
-        # -------------------------------------------------------------------
-        # 5. Resolve Finding Lifecycle & Retest Records
-        # -------------------------------------------------------------------
+        lifecycle_hints = {
+            str(item) for item in input_state.get("lifecycle_record_ids") or ()
+        }
         resolved_records: list[FindingLifecycleRecord] = []
-        for o in snapshot.get("observations", []):
-            if o.get("observation_type") in ("FINDING_LIFECYCLE_RECORD", "REMEDIATION_CLAIM_RECORD"):
-                v = o.get("value_json") or {}
-                if isinstance(v, str):
-                    try:
-                        v = json.loads(v)
-                    except (TypeError, ValueError):
-                        v = {}
-                fid = str(v.get("finding_id") or "find-lifecycle-01")
-                rec = FindingLifecycleRecord.create(
-                    finding_id=fid,
-                    target=target,
-                    finding_type=str(v.get("finding_type", "SQLI")),
-                    initial_state=FindingLifecycleState.OPEN,
-                )
-                claim_d = v.get("remediation_claim") or {}
-                if claim_d:
-                    c_obj = RemediationClaim.create(
-                        finding_id=fid,
-                        note=str(claim_d.get("note") or "Remediation verified by engineer"),
-                        code_ref=str(claim_d.get("code_ref", "commit-remediation-01")),
-                    )
-                    rec = rec.transition_to(
-                        FindingLifecycleState.REMEDIATION_REPORTED,
-                        actor="security-engineer",
-                        reason="Remediation claimed",
-                        remediation_claim=c_obj,
-                    )
-                    dispatch_dict["remediation_claim"] = c_obj
-                resolved_records.append(rec)
-
-        if not resolved_records:
-            fid = "find-lifecycle-01"
-            base_rec = FindingLifecycleRecord.create(
-                finding_id=fid,
+        for observation in observations:
+            if observation.get("observation_type") not in {
+                "FINDING_LIFECYCLE_RECORD",
+                "REMEDIATION_CLAIM_RECORD",
+            }:
+                continue
+            value = self._observation_value(observation)
+            finding_id = str(value.get("finding_id") or "")
+            finding_type = str(value.get("finding_type") or "")
+            if not finding_id or not finding_type:
+                continue
+            if lifecycle_hints and finding_id not in lifecycle_hints:
+                continue
+            record = FindingLifecycleRecord.create(
+                finding_id=finding_id,
                 target=target,
-                finding_type="SQLI",
+                finding_type=finding_type,
                 initial_state=FindingLifecycleState.OPEN,
             )
-            base_claim = RemediationClaim.create(
-                finding_id=fid,
-                note="Remediation applied via code patch",
-                code_ref="commit-remediation-01",
-            )
-            base_rec = base_rec.transition_to(
-                FindingLifecycleState.REMEDIATION_REPORTED,
-                actor="security-engineer",
-                reason="Baseline remediation claimed",
-                remediation_claim=base_claim,
-            )
-            resolved_records = [base_rec]
-            dispatch_dict["remediation_claim"] = base_claim
-
+            claim_data = value.get("remediation_claim")
+            if isinstance(claim_data, dict):
+                note = str(claim_data.get("note") or "")
+                code_ref = str(claim_data.get("code_ref") or "")
+                if note and code_ref:
+                    claim = RemediationClaim.create(
+                        finding_id=finding_id,
+                        note=note,
+                        code_ref=code_ref,
+                        affected_version=str(
+                            claim_data.get("affected_version") or "1.8.0"
+                        ),
+                    )
+                    record = record.transition_to(
+                        FindingLifecycleState.REMEDIATION_REPORTED,
+                        actor="security-engineer",
+                        reason="Persisted remediation claim",
+                        remediation_claim=claim,
+                    )
+                    dispatch_dict["remediation_claim"] = claim
+            resolved_records.append(record)
         dispatch_dict["lifecycle_records"] = resolved_records
-        dispatch_dict["lifecycle_record"] = resolved_records[0]
+        if resolved_records:
+            dispatch_dict["lifecycle_record"] = resolved_records[0]
 
-        # -------------------------------------------------------------------
-        # 6. Resolve Exploitability Hypotheses
-        # -------------------------------------------------------------------
         resolved_hypotheses: list[ExploitabilityHypothesis] = []
-        for o in snapshot.get("observations", []):
-            if o.get("observation_type") in ("EXPLOITABILITY_HYPOTHESIS", "EXPLOITABLE_FINDING"):
-                v = o.get("value_json") or {}
-                if isinstance(v, str):
-                    try:
-                        v = json.loads(v)
-                    except (TypeError, ValueError):
-                        v = {}
-                hypo = ExploitabilityHypothesis.create(
-                    finding_id=str(v.get("finding_id", "find-exploit-01")),
-                    finding_type=str(v.get("finding_type", "SQLI")),
-                    target_endpoint=str(v.get("target_endpoint", f"https://{target}/api/v1/users/1")),
-                    claimed_weakness=str(v.get("claimed_weakness", "INJECTION_BOUNDARY")),
-                    expected_impact=ImpactClass(str(v.get("expected_impact", "INTEGRITY"))),
-                    proposed_proof_class=ProofClass.READ_ONLY_PROOF,
+        for observation in observations:
+            if observation.get("observation_type") not in {
+                "EXPLOITABILITY_HYPOTHESIS",
+                "EXPLOITABLE_FINDING",
+            }:
+                continue
+            value = self._observation_value(observation)
+            finding_id = str(value.get("finding_id") or "")
+            finding_type = str(value.get("finding_type") or "")
+            target_endpoint = str(value.get("target_endpoint") or "")
+            claimed_weakness = str(value.get("claimed_weakness") or "")
+            if not all(
+                (finding_id, finding_type, target_endpoint, claimed_weakness)
+            ):
+                continue
+            try:
+                impact = ImpactClass(
+                    str(value.get("expected_impact") or "INTEGRITY")
                 )
-                resolved_hypotheses.append(hypo)
-
-        if not resolved_hypotheses:
-            resolved_hypotheses = [
+            except ValueError:
+                impact = ImpactClass.INTEGRITY
+            resolved_hypotheses.append(
                 ExploitabilityHypothesis.create(
-                    finding_id="find-exploit-01",
-                    finding_type="SQLI",
-                    target_endpoint=f"https://{target}/api/v1/users/1",
-                    claimed_weakness="UNBOUNDED_SQL_EXECUTION",
-                    expected_impact=ImpactClass.INTEGRITY,
+                    finding_id=finding_id,
+                    finding_type=finding_type,
+                    target_endpoint=target_endpoint,
+                    claimed_weakness=claimed_weakness,
+                    expected_impact=impact,
                     proposed_proof_class=ProofClass.READ_ONLY_PROOF,
                 )
-            ]
+            )
         dispatch_dict["hypotheses"] = resolved_hypotheses
-        dispatch_dict["hypothesis"] = resolved_hypotheses[0]
+        if resolved_hypotheses:
+            dispatch_dict["hypothesis"] = resolved_hypotheses[0]
 
-        ep_entities = [
-            e for e in snapshot.get("entities", [])
-            if e.get("entity_type") in ("ENDPOINT", "APPLICATION")
+        endpoint_entities = [
+            entity
+            for entity in snapshot.get("entities", [])
+            if entity.get("entity_type") in ("ENDPOINT", "APPLICATION")
         ]
-        if ep_entities:
-            dispatch_dict["endpoint_entities"] = ep_entities
+        if endpoint_entities:
+            dispatch_dict["endpoint_entities"] = endpoint_entities
 
         return dispatch_dict
-

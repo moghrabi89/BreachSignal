@@ -15,6 +15,7 @@ import asyncio
 import json
 import sqlite3
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,7 +37,6 @@ from backend.adaptive.auth_context import (
 )
 from backend.adaptive.auth_matrix import create_object_identity
 from backend.adaptive.business_logic_contracts import BusinessRuleType, WorkflowInvariant
-from backend.adaptive.contracts import utc_now_iso
 from backend.adaptive.exploitability_contracts import (
     ProofClass,
 )
@@ -51,6 +51,7 @@ from backend.collectors.registry import run_adaptive_collector
 from backend.collectors.stealer_ingest import parse_stealer_text
 from backend.database import Database
 from backend.models import ScanRequest
+from tests.support import TestServer
 
 
 def _mock_network_response(url: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -413,7 +414,7 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
         self.graph.commit(bl_bundle)
 
         # -------------------------------------------------------------------
-        # Cap 17: Controlled Exploitability Proof via Real Registry Dispatch
+        # Cap 16: Controlled Exploitability Proof via Real Registry Dispatch
         # -------------------------------------------------------------------
         async def run_exploitability() -> CollectorOutcome:
             return await run_adaptive_collector(
@@ -435,7 +436,7 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
         self.graph.commit(exp_bundle)
 
         # -------------------------------------------------------------------
-        # Cap 18: Continuous Retest & Verified Closure via Real Registry Dispatch
+        # Cap 17: Continuous Retest & Verified Closure via Real Registry Dispatch
         # -------------------------------------------------------------------
         # 1. Authoritative verification of reported remediation
         async def run_retest_closure() -> CollectorOutcome:
@@ -612,156 +613,253 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
         self.assertEqual(dispatch["invariant_ids"], ["inv-seq-checkout"])
         self.assertEqual(dispatch["priority_boost"], 5.0)
 
-    def test_master_production_pipeline_end_to_end_full_reachability(self) -> None:
-        """Prove the complete uncompromised production chain:
-        ScanRequest -> continue_run (Hypotheses -> DeterministicPlanner -> Trace Persistence in SQLite -> RunService -> Full Context Resolver -> Real Registry Dispatch -> Real Worker -> Evidence Normalizer -> SQLite Evidence Graph -> API Readback).
-        """
-        target = "production.example.com"
-        run_id = stable_adaptive_id("adaptive-run", "master-pipeline-e2e")
+    def test_context_resolver_is_evidence_only_and_never_synthesizes_context(self) -> None:
+        """Missing evidence must produce a safe context gap, never fabricated execution material."""
+        service = AdaptiveRunService(
+            self.db,
+            self.settings,
+            actor="context-integrity-auditor",
+            policy_profile="CONTINUOUS_RETEST",
+        )
+        row = {
+            "action_type": "VALIDATE_OBJECT_AUTHORIZATION",
+            "collector_name": "BolaValidator",
+            "policy_class": "AUTHORIZED_VALIDATION",
+            "hypothesis_id": "hypo-context-gap",
+            "target_entity_id": None,
+        }
+        input_state = {
+            "target": "example.com",
+            "endpoint_path": "/api/v1/users/{id}",
+            "object_identity_ids": ["usr-100"],
+            "input_parameter_ids": ["id"],
+            "invariant_ids": ["inv-seq-01"],
+            "lifecycle_record_ids": ["finding-01"],
+        }
+        empty_snapshot = {
+            "run": {"target": "example.com"},
+            "observations": [],
+            "entities": [],
+        }
 
-        # 1. Initialize Run with full authorization
-        self.db.upsert_adaptive_run({
-            "id": run_id,
-            "target": target,
-            "status": "OPEN",
-            "provenance_json": json.dumps({"actor": "master-audit", "policy_profile": "CONTINUOUS_RETEST"}),
-        })
+        empty_context = service._build_dispatch_context(
+            "run-context-gap",
+            row,
+            input_state,
+            empty_snapshot,
+        )
+        self.assertNotIn("object_identity", empty_context)
+        self.assertNotIn("owner_context", empty_context)
+        self.assertEqual(empty_context["parameters"], [])
+        self.assertEqual(empty_context["invariants"], [])
+        self.assertEqual(empty_context["lifecycle_records"], [])
+        self.assertEqual(empty_context["hypotheses"], [])
 
-        # 2. Seed Baseline Observations & Context in Evidence Graph
+        missing = service._missing_required_context(
+            "BolaValidator",
+            empty_context,
+        )
+        self.assertIn("object_identity", missing)
+        self.assertIn("owner_context", missing)
+        self.assertIn("runtime_credentials", missing)
+
         admin_ctx = create_cookie_context(
-            name="Admin Persona",
-            cookie_value="admin-secret-cookie",
-            target_domain=target,
+            name="Persisted Admin Metadata",
+            cookie_value="ephemeral-admin-secret",
+            target_domain="example.com",
             persona_role=PersonaRole.ADMINISTRATOR,
-            cookie_name="session_token",
         )
-        user_ctx = create_cookie_context(
-            name="Standard Persona",
-            cookie_value="user-secret-cookie",
-            target_domain=target,
-            persona_role=PersonaRole.STANDARD_USER,
-            cookie_name="session_token",
-        )
-        auth_obs = [
-            build_auth_context_observation(run_id, admin_ctx),
-            build_auth_context_observation(run_id, user_ctx),
-        ]
-
-        app_outcome = CollectorOutcome(
-            name="ApplicationMapper",
-            layer=3,
-            status="ok",
-            data_origin="LIVE",
-            details={
-                "endpoints": [
-                    {"path": "/api/v1/users/{id}", "method": "GET", "requires_auth_hint": True, "parameters": [{"name": "id"}]},
-                    {"path": "/api/checkout/confirm", "method": "POST", "requires_auth_hint": True},
-                    {"path": "/api/promotions/redeem", "method": "POST", "requires_auth_hint": True},
-                    {"path": "/api/cart/items", "method": "POST", "requires_auth_hint": True},
-                    {"path": "/api/purchase_orders/approve", "method": "POST", "requires_auth_hint": True},
-                ],
-                "forms": [
-                    {"action_url": f"https://{target}/api/v1/users/1", "method": "GET", "fields": [{"name": "id"}]}
-                ],
-            },
-        )
-        token_outcome = CollectorOutcome(
-            name="TokenObserver",
-            layer=3,
-            status="ok",
-            data_origin="LIVE",
-            details={"observations": [o.model_dump() for o in auth_obs]},
-        )
-        init_bundle = self.normalizer.normalize_outcomes(
-            target=target, run_id=run_id, outcomes=[app_outcome, token_outcome]
-        )
-        self.graph.commit(init_bundle)
-
-        # Add Object reference observation for BOLA
-        obj_obs_dict = {
-            "id": stable_adaptive_id("obj-obs", run_id, "usr-100"),
-            "run_id": run_id,
-            "entity_id": init_bundle.entities[0]["id"] if init_bundle.entities else None,
-            "collector": "AuthAppMapper",
-            "observation_type": "OBJECT_REFERENCE_OBSERVED",
-            "natural_key": "object_ref:users:usr-100",
-            "value": {"object_id": "usr-100", "resource_type": "users", "owner_persona_id": admin_ctx.id},
-            "confidence": 1.0,
-            "provenance": {"system": "test", "data_origin": "LIVE"},
-        }
-
-        # Add Finding Lifecycle Record for Retest
-        retest_obs_dict = {
-            "id": stable_adaptive_id("retest-obs", run_id, "find-sqli-01"),
-            "run_id": run_id,
-            "entity_id": init_bundle.entities[0]["id"] if init_bundle.entities else None,
-            "collector": "FindingManager",
-            "observation_type": "FINDING_LIFECYCLE_RECORD",
-            "natural_key": f"finding_lifecycle:{target}:find-sqli-01",
-            "value": {
-                "finding_id": "find-sqli-01",
-                "finding_type": "SQLI",
-                "state": "REMEDIATION_REPORTED",
-                "remediation_claim": {
-                    "note": "SQL injection patched with parameterized query",
-                    "code_ref": "commit-e2e-fix",
-                    "claimed_at": utc_now_iso(),
+        persisted_auth = build_auth_context_observation(
+            "run-context-gap",
+            admin_ctx,
+        ).model_dump()
+        evidence_snapshot = {
+            "run": {"target": "example.com"},
+            "entities": [],
+            "observations": [
+                persisted_auth,
+                {
+                    "observation_type": "OBJECT_REFERENCE_OBSERVED",
+                    "value": {
+                        "object_id": "usr-100",
+                        "resource_type": "users",
+                        "owner_persona_id": admin_ctx.id,
+                    },
                 },
-            },
-            "confidence": 1.0,
-            "provenance": {"system": "test", "data_origin": "LIVE"},
+                {
+                    "observation_type": "APPLICATION_ENDPOINT_DISCOVERED",
+                    "value": {
+                        "path": "/api/v1/users/{id}",
+                        "method": "GET",
+                        "parameters": [{"name": "id"}],
+                    },
+                },
+                {
+                    "observation_type": "WORKFLOW_INVARIANT_OBSERVED",
+                    "value": {
+                        "invariant_id": "inv-seq-01",
+                        "rule_type": "SEQUENCE",
+                        "target_operation": "/api/checkout/confirm",
+                        "description": "Checkout requires cart review",
+                        "prerequisite_operation": "/api/cart/review",
+                    },
+                },
+                {
+                    "observation_type": "FINDING_LIFECYCLE_RECORD",
+                    "value": {
+                        "finding_id": "finding-01",
+                        "finding_type": "SQLI",
+                        "remediation_claim": {
+                            "note": "Parameterized query deployed",
+                            "code_ref": "commit-safe-fix",
+                        },
+                    },
+                },
+                {
+                    "observation_type": "EXPLOITABILITY_HYPOTHESIS",
+                    "value": {
+                        "finding_id": "finding-exp-01",
+                        "finding_type": "SQLI",
+                        "target_endpoint": "https://example.com/api/v1/users/1",
+                        "claimed_weakness": "SQL_INJECTION",
+                        "expected_impact": "INTEGRITY",
+                    },
+                },
+            ],
         }
-        self.db.upsert_adaptive_observation(obj_obs_dict)
-        self.db.upsert_adaptive_observation(retest_obs_dict)
-
-        # 3. Execute the Autonomous Adaptive Run Loop
-        req = ScanRequest(domain=target, scope_preset="CONTINUOUS_RETEST")
-        run_service = AdaptiveRunService(
-            db=self.db,
-            settings=self.settings,
-            actor="master-acceptance-director",
+        resolved = service._build_dispatch_context(
+            "run-context-gap",
+            row,
+            input_state,
+            evidence_snapshot,
         )
-        summary = asyncio.run(
-            run_service.continue_run(
-                run_id=run_id,
-                target=target,
-                criticality="TIER_1",
-                request=req,
-                material_delta={"added_observations": ["app_mapping", "auth_personas"]},
+        self.assertEqual(resolved["object_identity"].object_id, "usr-100")
+        self.assertGreaterEqual(len(resolved["parameters"]), 1)
+        self.assertEqual(len(resolved["invariants"]), 1)
+        self.assertEqual(len(resolved["lifecycle_records"]), 1)
+        self.assertEqual(len(resolved["hypotheses"]), 1)
+
+        persisted_owner = resolved["owner_context"]
+        self.assertIsNone(
+            getattr(persisted_owner, "_credential", None),
+            "Persisted/redacted AuthContext must never recreate a plaintext credential",
+        )
+        self.assertIn(
+            "runtime_credentials",
+            service._missing_required_context("BolaValidator", resolved),
+        )
+
+    def test_master_production_pipeline_end_to_end_full_reachability(self) -> None:
+        """Prove HTTP entrypoint -> queue -> scan service -> adaptive run -> API readback."""
+        target = "example.com"
+        with TestServer(
+            db_path=self.db_path,
+            audit_log_path=self.audit_path,
+            seed_demo_data=False,
+            allow_real_targets_in_demo=False,
+            adaptive_execution_enabled=True,
+            adaptive_max_planner_iterations=2,
+            adaptive_max_collector_executions=4,
+            adaptive_run_timeout_seconds=10.0,
+            adaptive_action_timeout_seconds=2.0,
+        ) as server:
+            asset = server.request(
+                "/api/assets",
+                method="POST",
+                body={
+                    "domain": target,
+                    "organization_name": "OVP Production Pipeline Fixture",
+                    "industry": "Testing",
+                    "criticality": "HIGH",
+                    "monitored_keywords": [],
+                },
             )
-        )
+            self.assertIn(asset.status, (200, 201), asset.text)
 
-        self.assertIn(summary.get("status"), ("COMPLETED", "TERMINATED", "RUNNING", "SATURATED"))
+            submitted = server.request(
+                "/api/scans",
+                method="POST",
+                body={
+                    "domain": target,
+                    "scope_preset": "CONTINUOUS_RETEST",
+                    "deep_scan_surface": False,
+                    "deep_scan_code": False,
+                    "deep_scan_paste": False,
+                    "deep_scan_stealers": False,
+                    "deep_scan_teleint": False,
+                    "deep_scan_darknet": False,
+                    "deep_scan_iab": False,
+                    "urlscan_enabled": False,
+                    "hibp_enabled": False,
+                    "include_simulated": False,
+                },
+            )
+            self.assertEqual(submitted.status, 202, submitted.text)
+            job_id = submitted.json().get("scan_id")
+            self.assertTrue(job_id)
 
-        # 4. Assert Trace Persistence in SQLite
-        with sqlite3.connect(str(self.db_path)) as conn:
-            conn.row_factory = sqlite3.Row
-            traces = conn.execute(
-                "SELECT * FROM planner_traces WHERE run_id = ?",
-                (run_id,),
-            ).fetchall()
-            self.assertTrue(len(traces) >= 1, "Planner traces must be persisted in SQLite")
+            deadline = time.time() + 20
+            last_job: dict[str, Any] = {}
+            while time.time() < deadline:
+                polled = server.request(f"/api/scans/{job_id}")
+                self.assertEqual(polled.status, 200, polled.text)
+                last_job = polled.json()
+                if last_job.get("status") in {
+                    "COMPLETED",
+                    "FINISHED",
+                    "SUCCESS",
+                    "SATURATED",
+                }:
+                    break
+                if last_job.get("status") == "FAILED":
+                    self.fail(f"Production scan job failed: {last_job}")
+                time.sleep(0.2)
+            else:
+                self.fail(f"Production scan job did not finish: {last_job}")
 
-            # Check that input_state_json in traces contains enriched context IDs
-            enriched_traces = 0
-            for t in traces:
-                inp = json.loads(t["input_state_json"] or "{}")
-                if inp.get("object_identity_ids") or inp.get("input_parameter_ids") or inp.get("invariant_ids") or inp.get("lifecycle_record_ids"):
-                    enriched_traces += 1
-            self.assertTrue(enriched_traces >= 1, "At least one planner decision must persist enriched context IDs")
+            runs = server.request(f"/api/adaptive/runs?target={target}")
+            self.assertEqual(runs.status, 200, runs.text)
+            run_items = runs.json().get("items", [])
+            self.assertGreaterEqual(len(run_items), 1)
+            run_id = run_items[0]["id"]
 
-            # Check that observations exist in SQLite
-            obs_rows = conn.execute(
-                "SELECT DISTINCT observation_type FROM observations WHERE run_id = ?",
-                (run_id,),
-            ).fetchall()
-            obs_types = {r["observation_type"] for r in obs_rows}
-            self.assertTrue(len(obs_types) >= 3, f"Evidence graph must contain multiple observation types: {obs_types}")
+            detail = server.request(f"/api/adaptive/runs/{run_id}")
+            self.assertEqual(detail.status, 200, detail.text)
+            detail_payload = detail.json()
+            self.assertEqual(detail_payload["run"]["target"], target)
+            self.assertEqual(
+                detail_payload["run"]["provenance"].get("policy_profile"),
+                "CONTINUOUS_RETEST",
+            )
+            self.assertTrue(detail_payload["integrity_ok"])
 
-        # 5. Assert API Readback from Evidence Graph Snapshot
-        snapshot = self.db.adaptive_graph_snapshot(run_id)
-        self.assertTrue(len(snapshot.get("entities", [])) >= 1, "Snapshot must expose persisted entities")
-        self.assertTrue(len(snapshot.get("observations", [])) >= 1, "Snapshot must expose persisted observations")
+            observations = server.request(
+                f"/api/adaptive/runs/{run_id}/observations?limit=200&offset=0"
+            )
+            hypotheses = server.request(
+                f"/api/adaptive/runs/{run_id}/hypotheses?limit=200&offset=0"
+            )
+            decisions = server.request(
+                f"/api/adaptive/runs/{run_id}/decisions?limit=200&offset=0"
+            )
+            self.assertEqual(observations.status, 200, observations.text)
+            self.assertEqual(hypotheses.status, 200, hypotheses.text)
+            self.assertEqual(decisions.status, 200, decisions.text)
+            self.assertIn("items", observations.json())
+            self.assertIn("items", hypotheses.json())
+            self.assertIn("items", decisions.json())
+
+            with sqlite3.connect(str(self.db_path)) as conn:
+                row = conn.execute(
+                    "SELECT provenance_json FROM adaptive_runs WHERE id = ?",
+                    (run_id,),
+                ).fetchone()
+            self.assertIsNotNone(row)
+            provenance = json.loads(str(row[0]) or "{}")
+            self.assertEqual(
+                provenance.get("policy_profile"),
+                "CONTINUOUS_RETEST",
+            )
 
 
 if __name__ == "__main__":
