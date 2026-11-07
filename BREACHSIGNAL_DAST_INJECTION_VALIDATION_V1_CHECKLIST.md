@@ -89,8 +89,10 @@
 - **Ruff Check:** `ruff check backend tests e2e` — PASS (All checks passed)
 - **MyPy:** `mypy --ignore-missing-imports backend` — PASS (59 source files / 0 issues)
 - **Test Suite:** `coverage run -m unittest discover -s tests -v` — PASS (**351 / 351 tests PASS** in 58.5s)
-- **Coverage:** **86%** across 9,227 statements / 1,249 missed (well above `>= 80%` threshold)
+- **Coverage:** **86%** across 9,227 statements / 1,260 missed (canonical CI Linux environment; 1,249 local Windows, well above `>= 80%` threshold)
 - **Bandit Security Gate:** `bandit -r backend -q -ll` — PASS (0 high/medium issues)
 - **pip-audit:** `pip-audit -r requirements.txt` — PASS (0 known vulnerabilities)
 - **Playwright Chromium E2E:** `npm --prefix e2e test` — PASS (1 suite / 1 pass / 0 fail)
-- **FINAL STATUS:** **CLOSED / PASS — v1.5.0 CANONICAL**
+- **Canonical GitHub CI Run:** `42400100517` — 7/7 jobs PASS (Commit `d9d858cca59f3d0cd11f234b292a09f0ba09cc88`)
+- **Canonical Release:** `v1.5.0` published on GitHub
+- **FINAL STATUS:** **CLOSED / PASS — v1.5.0 FULL CANONICAL APPROVAL**
