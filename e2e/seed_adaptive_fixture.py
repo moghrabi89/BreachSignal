@@ -235,6 +235,28 @@ def main() -> None:
             ],
             details={"target": "example.com"},
         ),
+        CollectorOutcome(
+            name="controlled_exploitability_prover",
+            layer=10,
+            status="ok",
+            data_origin="LIVE",
+            findings=[
+                {
+                    "title": "Proven Exploitability (SERVER_SIDE_EXECUTION_BOUNDARY) on /api/v1/preview",
+                    "severity": "HIGH",
+                    "summary": "Target endpoint '/api/v1/preview' confirmed exploitable using CONTROLLED_MARKER_PROOF. Validated impact: SERVER_SIDE_EXECUTION_BOUNDARY. Cleanup status: CLEANED_UP.",
+                    "metadata": {
+                        "hypothesis_id": "hypo-exp-ssti-e2e",
+                        "impact_class": "SERVER_SIDE_EXECUTION_BOUNDARY",
+                        "proof_class": "CONTROLLED_MARKER_PROOF",
+                        "verdict": "CONFIRMED_EXPLOITABLE",
+                        "probes_executed": 1,
+                    },
+                    "confidence": 0.95,
+                }
+            ],
+            details={"target": "example.com"},
+        ),
     ]
 
     graph = EvidenceGraphService(db)

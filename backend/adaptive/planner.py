@@ -42,6 +42,7 @@ SEQUENCE_PREREQ_VALIDATOR_COLLECTOR = "sequence_prereq_validator"
 REPLAY_IDEMPOTENCY_VALIDATOR_COLLECTOR = "replay_idempotency_validator"
 LIMIT_BOUNDARY_VALIDATOR_COLLECTOR = "limit_boundary_validator"
 APPROVAL_STATE_VALIDATOR_COLLECTOR = "approval_state_validator"
+EXPLOITABILITY_PROVER_COLLECTOR = "controlled_exploitability_prover"
 
 
 def _now() -> str:
@@ -113,6 +114,8 @@ class RuleRegistry:
         "VALIDATE_STATE_INVARIANT",
         "VALIDATE_APPROVAL_CHAIN",
         "RETEST_BUSINESS_LOGIC_DELTA",
+        "PROVE_CONTROLLED_EXPLOITABILITY",
+        "CORRELATE_ATTACK_PATH",
     )
     DNS_FAILURES = {"TIMEOUT", "QUERY_FAILED", "MALFORMED_RESPONSE"}
 
@@ -770,6 +773,26 @@ class RuleRegistry:
                     )
                 )
 
+            elif hypothesis_type in ("EXPLOITABILITY_SUSPECTED", "ATTACK_PATH_EXPLOITABLE"):
+                generated.append(
+                    RuleCandidate(
+                        rule_id="PROVE_CONTROLLED_EXPLOITABILITY",
+                        trigger="Confirmed vulnerability or weakness requires bounded exploitability proof",
+                        action_type="PROVE_CONTROLLED_EXPLOITABILITY",
+                        collector_name=EXPLOITABILITY_PROVER_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=22.0 if not no_delta else 2.0,
+                        expected_information_gain=22.0 if not no_delta else 4.0,
+                        execution_cost=5.0,
+                        policy_risk=2.0,
+                        policy_class="CONTROLLED_EXPLOITABILITY",
+                    )
+                )
+
         for evidence in evidence_rows:
             observation_type = str(evidence.get("observation_type", ""))
             if not observation_type.startswith("DNS_"):
@@ -1222,6 +1245,11 @@ class PolicyGate:
         APPROVAL_STATE_VALIDATOR_COLLECTOR,
     )
 
+    CONTROLLED_EXPLOITABILITY_COLLECTORS = (
+        *BUSINESS_LOGIC_COLLECTORS,
+        EXPLOITABILITY_PROVER_COLLECTOR,
+    )
+
     def policy_for_run(
         self,
         run_id: str,
@@ -1232,11 +1260,15 @@ class PolicyGate:
         max_auth_validations: int = 10,
     ) -> dict[str, Any]:
         now = _now()
-        is_bl = profile == "BUSINESS_LOGIC_VALIDATION"
+        is_exp = profile == "CONTROLLED_EXPLOITABILITY"
+        is_bl = is_exp or profile == "BUSINESS_LOGIC_VALIDATION"
         is_dast = is_bl or profile == "DAST_INJECTION_VALIDATION"
         is_auth_app = is_dast or profile == "AUTHENTICATED_APP_VALIDATION"
         is_auth = is_auth_app or profile == "AUTHORIZED_VALIDATION" or authorized_validation_allowed
-        if is_bl:
+        if is_exp:
+            allowed = list(self.CONTROLLED_EXPLOITABILITY_COLLECTORS)
+            active_profile = "CONTROLLED_EXPLOITABILITY"
+        elif is_bl:
             allowed = list(self.BUSINESS_LOGIC_COLLECTORS)
             active_profile = "BUSINESS_LOGIC_VALIDATION"
         elif is_dast:
@@ -1278,9 +1310,9 @@ class PolicyGate:
         if candidate.collector_name == AUTH_MATRIX_COLLECTOR:
             return True, "Authorization matrix compilation is analytical and LOCAL_SAFE."
 
-        if candidate.policy_class in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION"):
+        if candidate.policy_class in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION", "CONTROLLED_EXPLOITABILITY"):
             profile_allowed = (
-                policy.get("profile") in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION")
+                policy.get("profile") in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION", "CONTROLLED_EXPLOITABILITY")
                 or bool(policy.get("authorized_validation_allowed", False))
             )
             if not profile_allowed:
@@ -1378,8 +1410,15 @@ class DeterministicPlanner:
             if not isinstance(provenance, dict):
                 provenance = {}
 
+        is_exp = bool(
+            self.policy_profile == "CONTROLLED_EXPLOITABILITY"
+            or str(run.get("scope_preset", "")).upper() == "CONTROLLED_EXPLOITABILITY"
+            or provenance.get("controlled_exploitability") is True
+            or (material_delta and material_delta.get("controlled_exploitability") is True)
+        )
         is_bl = bool(
-            self.policy_profile == "BUSINESS_LOGIC_VALIDATION"
+            is_exp
+            or self.policy_profile == "BUSINESS_LOGIC_VALIDATION"
             or str(run.get("scope_preset", "")).upper() == "BUSINESS_LOGIC_VALIDATION"
             or provenance.get("business_logic_validation") is True
             or (material_delta and material_delta.get("business_logic_validation") is True)
@@ -1401,11 +1440,13 @@ class DeterministicPlanner:
         auth_val_requested = bool(
             is_auth_app
             or self.authorized_validation_allowed
-            or self.policy_profile in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION")
+            or self.policy_profile in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION", "CONTROLLED_EXPLOITABILITY")
             or provenance.get("authorized_validation") is True
             or (material_delta and material_delta.get("authorized_validation") is True)
         )
-        if is_bl:
+        if is_exp:
+            policy_profile = "CONTROLLED_EXPLOITABILITY"
+        elif is_bl:
             policy_profile = "BUSINESS_LOGIC_VALIDATION"
         elif is_dast:
             policy_profile = "DAST_INJECTION_VALIDATION"

@@ -2,6 +2,28 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.7.0] — 2026-11-07
+
+### BreachSignal v1.7.0 — Controlled Exploitability Proof v1
+- **Exploitability Taxonomies & Contracts (`backend/adaptive/exploitability_contracts.py`)**:
+  - `ProofClass` (NO_ACTIVE_PROOF, READ_ONLY_PROOF, CONTROLLED_MARKER_PROOF, CONTROLLED_CALLBACK_PROOF, CONTROLLED_STATE_CHANGE_PROOF, CONTROLLED_EXECUTION_BOUNDARY_PROOF).
+  - `ImpactClass` (CONFIDENTIALITY, INTEGRITY, AUTHORIZATION, WORKFLOW_CONTROL, SERVER_SIDE_EXECUTION_BOUNDARY, OUTBOUND_REQUEST_CAPABILITY, FILE_ACCESS_BOUNDARY, CLIENT_SIDE_EXECUTION).
+  - `ExploitabilityVerdict` (CONFIRMED_EXPLOITABLE, UNEXPLOITABLE_MITIGATED, INCONCLUSIVE_BOUNDED, POLICY_RESTRICTED).
+  - Models for `ProofBoundary`, `CleanupRequirement`, `CleanupResult`, `ExploitabilityHypothesis`, `ProofObservation`, `AttackPathNode`, and `AttackPathCorrelation`.
+- **Controlled Exploitability Prover (`backend/adaptive/workers/exploitability_prover.py`)**:
+  - Read-Only & Marker Proof framework (benign mathematical markers `{{7*7}}=49`, canary tags, benign file reads).
+  - Controlled Side-Effect Framework with pre-state capture, single-mutation budget, automatic rollback execution, and post-state verification.
+  - Impact Correlation engine preventing artificial severity inflation.
+  - Multi-layer Attack-Path Correlation engine tracing Asset -> Application -> Endpoint -> Auth Context -> Weakness -> Proof -> Impact.
+- **High-Assurance Policy Profile & Planner Integration (`backend/adaptive/planner.py`)**:
+  - `CONTROLLED_EXPLOITABILITY` profile in `PolicyGate` enforcing authorized targets, strict budgets, and rollback requirements.
+  - Deterministic candidate generation for `EXPLOITABILITY_SUSPECTED` and `ATTACK_PATH_EXPLOITABLE` hypotheses.
+- **Multi-Run Lifecycle Verification (`tests/test_exploitability_loop_integration.py`)**:
+  - Run A (initial proof) -> Run B (saturation with 0 redundant executions) -> Run C (targeted retest on material delta).
+- **Pure DOM UI & Playwright Chromium E2E (`frontend/adaptive.js`, `e2e/browser.test.mjs`)**:
+  - Dedicated `#adaptive-exploitability-section` with Exploitability Verdict table, impact classification, and Rollback Governance notes.
+  - Dedicated Playwright E2E browser smoke assertions.
+
 ## [1.6.0] — 2026-11-07
 
 ### BreachSignal v1.6.0 — Business Logic Intelligence & Validation v1

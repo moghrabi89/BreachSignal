@@ -251,7 +251,7 @@ def load_settings(overrides: dict[str, object] | None = None) -> Settings:
 
     settings = Settings(
         app_name=_env("APP_NAME", "BreachSignal CTI Platform") or "BreachSignal CTI Platform",
-        version=_env("APP_VERSION", "1.6.0") or "1.6.0",
+        version=_env("APP_VERSION", "1.7.0") or "1.7.0",
         environment=environment,
         host=_env("HOST", "127.0.0.1") or "127.0.0.1",
         port=_as_int("PORT", 8000, 1),

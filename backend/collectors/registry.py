@@ -57,6 +57,9 @@ from backend.adaptive.workers.command_api_validators import (
     collect_command_injection_validation,
     collect_graphql_input_validation,
 )
+from backend.adaptive.workers.exploitability_prover import (
+    collect_controlled_exploitability,
+)
 from backend.adaptive.workers.limit_boundary_validator import (
     collect_limit_boundary_validation,
 )
@@ -259,6 +262,7 @@ ADAPTIVE_SAFE_COLLECTORS: dict[str, tuple[Collector, int]] = {
     "replay_idempotency_validator": (collect_replay_idempotency_validation, 9),
     "limit_boundary_validator": (collect_limit_boundary_validation, 9),
     "approval_state_validator": (collect_approval_state_validation, 9),
+    "controlled_exploitability_prover": (collect_controlled_exploitability, 10),
 }
 
 

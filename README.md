@@ -1,35 +1,30 @@
-# BreachSignal v1.6.0
+# BreachSignal v1.7.0
 
-> **Sovereign Cyber Threat Intelligence & Evidence-Driven Targeted DAST Platform**
+> **Sovereign Cyber Threat Intelligence, Business Logic Intelligence & Controlled Exploitability Platform**
 
 [![Python 3.11 | 3.12 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
-[![Release v1.6.0](https://img.shields.io/badge/release-v1.6.0-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.6.0)
-[![CI Pipeline](https://img.shields.io/badge/CI%20Pipeline-7%2F7%20PASS-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal/actions/runs/42400100517)
-[![Unit Tests](https://img.shields.io/badge/tests-351%2F351%20PASS-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal)
-[![Coverage](https://img.shields.io/badge/coverage-86%25%20(9%2C227%20stmts)-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal)
-[![Typecheck](https://img.shields.io/badge/mypy-59%20files%20%7C%200%20errors-brightgreen.svg)](https://github.com/python/mypy)
-[![Security Gates](https://img.shields.io/badge/bandit%20%2B%20pip--audit-0%20issues-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal)
-[![Playwright E2E](https://img.shields.io/badge/Chromium%20E2E-PASS-brightgreen.svg)](https://playwright.dev/)
+[![Release v1.7.0](https://img.shields.io/badge/release-v1.7.0-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.7.0)
+[![CI Pipeline](https://img.shields.io/badge/CI%20Pipeline-7%2F7%20PASS-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
 
 ## Executive Overview
 
-**BreachSignal** is a local-first, auditable Cyber Threat Intelligence (CTI) and evidence-driven Dynamic Application Security Testing (DAST) platform built with FastAPI, SQLite WAL Schema v8, Pydantic, and pure vanilla DOM frontend architecture.
+**BreachSignal** is a local-first, auditable Cyber Threat Intelligence (CTI), Business Logic Intelligence, and Controlled Exploitability Proof platform built with FastAPI, SQLite WAL Schema v8, Pydantic, and pure vanilla DOM frontend architecture.
 
-Designed for security operations centers, sovereign enterprises, and critical infrastructure, BreachSignal correlates live external attack surface intelligence (OSINT, DNS hygiene, CT logs, HIBP) with authenticated application mapping, state-machine workflow exploration, privilege boundary reasoning, and bounded, non-destructive injection validation.
+Designed for security operations centers, sovereign enterprises, and critical infrastructure, BreachSignal correlates live external attack surface intelligence (OSINT, DNS hygiene, CT logs, HIBP) with authenticated application mapping, business logic invariant validation, and bounded, non-destructive controlled exploitability proof with mandatory automatic rollback.
 
 ```text
  ┌─────────────────────────────────────────────────────────────────────────────┐
- │                         BREACHSIGNAL v1.5.0 PLATFORM                        │
+ │                         BREACHSIGNAL v1.7.0 PLATFORM                        │
  ├──────────────────────────────────────┬──────────────────────────────────────┤
- │  SOVEREIGN CTI & ATTACK SURFACE      │  EVIDENCE-DRIVEN TARGETED DAST       │
- │  • Surface OSINT (DNS/TLS/HTTP)      │  • Typed Input Surface Scoring       │
- │  • DNS Hygiene (SPF/DMARC/MX/CAA)    │  • Bounded SQL Injection Validator   │
- │  • Certificate Transparency (crt.sh) │  • Targeted XSS (Context-Aware)      │
- │  • HIBP Credential Breach Auditing   │  • SSTI, SSRF & LFI/RFI Validators   │
- │  • STIX 2.1 & TAXII 2.1 Exports      │  • Command Injection & GraphQL Tests │
+ │  SOVEREIGN CTI & ATTACK SURFACE      │  CONTROLLED EXPLOITABILITY PROOF     │
+ │  • Surface OSINT (DNS/TLS/HTTP)      │  • Read-Only & Marker Proofs         │
+ │  • DNS Hygiene (SPF/DMARC/MX/CAA)    │  • Controlled Mutation with Rollback │
+ │  • Certificate Transparency (crt.sh) │  • High-Assurance Policy Profile     │
+ │  • HIBP Credential Breach Auditing   │  • Multi-Layer Attack-Path Trace     │
+ │  • STIX 2.1 & TAXII 2.1 Exports      │  • Zero Production Exfiltration      │
  ├──────────────────────────────────────┴──────────────────────────────────────┤
  │                      DETERMINISTIC ADAPTIVE REASONING                       │
  │    Evidence Graph ──► Hypotheses ──► Planner ──► PolicyGate ──► Retest      │

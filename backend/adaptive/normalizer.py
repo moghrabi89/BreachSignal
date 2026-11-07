@@ -205,6 +205,11 @@ class ObservationNormalizer:
                     target, run_id, root, outcome, entities, relationships, observations,
                     evidence_links
                 )
+            elif outcome.name == "controlled_exploitability_prover":
+                self._normalize_controlled_exploitability(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
 
         mapping_metadata: dict[str, Any] | None = None
         for outcome in outcomes:
@@ -2304,6 +2309,70 @@ class ObservationNormalizer:
                 observation_id=f_obs["id"],
                 entity_id=app_entity["id"],
                 evidence_type="BUSINESS_LOGIC_EVIDENCE",
+                artifact_ref=f_key,
+                provenance=provenance,
+            )
+
+    def _normalize_controlled_exploitability(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+        observed_at = self._observed_at(details)
+
+        app_entity = self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="APPLICATION",
+            natural_key=clean_target,
+            label=f"Application [{clean_target}]",
+            attributes={"identity_key": stable_adaptive_id("app-entity", "APPLICATION", clean_target)},
+        )
+
+        for finding in outcome.findings:
+            if not isinstance(finding, dict):
+                continue
+            f_title = str(finding.get("title", "Exploitability Proof Finding"))
+            f_meta = finding.get("metadata", {})
+            f_hypo = str(f_meta.get("hypothesis_id", "unknown"))
+            f_impact = str(f_meta.get("impact_class", "INTEGRITY"))
+            f_verdict = str(f_meta.get("verdict", "CONFIRMED_EXPLOITABLE"))
+            f_key = f"exp_finding:{clean_target}:{f_hypo}:{f_impact}"
+            f_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="EXPLOITABILITY_SIGNAL_OBSERVED",
+                natural_key=f_key,
+                value={
+                    "title": f_title,
+                    "hypothesis_id": f_hypo,
+                    "impact_class": f_impact,
+                    "verdict": f_verdict,
+                    "summary": finding.get("summary", ""),
+                    "confidence": finding.get("confidence", 0.95),
+                },
+                confidence=float(finding.get("confidence", 0.95)),
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=f_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="EXPLOITABILITY_EVIDENCE",
                 artifact_ref=f_key,
                 provenance=provenance,
             )

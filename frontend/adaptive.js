@@ -891,6 +891,56 @@
 
     container.appendChild(blIntel);
 
+    // === Controlled Exploitability Proof Panel (Phase B9) ===
+    var expIntel=panel("CONTROLLED_EXPLOITABILITY","إثبات الاستغلالية المنضبطة (Controlled Exploitability Proof)");
+    expIntel.id="adaptive-exploitability-section";
+
+    var expSection=node("div","app-intel-sub-section");
+    var expHeader=node("div","app-intel-sub-header");
+    expHeader.appendChild(node("h4","","إثباتات الاستغلالية المنضبطة وتصنيف الأثر (Exploitability Proofs & Impact)"));
+    expSection.appendChild(expHeader);
+
+    var expObs=observations.filter(function(o){
+      return o.observation_type==="EXPLOITABILITY_SIGNAL_OBSERVED"||(o.natural_key&&o.natural_key.indexOf("exp_finding:")===0);
+    });
+
+    var expRows=[];
+    expObs.forEach(function(o){
+      var v=o.value||{};
+      var verd=String(v.verdict||"CONFIRMED_EXPLOITABLE").toUpperCase();
+      var verdClass="badge-emerald";
+      if(verd==="CONFIRMED_EXPLOITABLE"){
+        verdClass="badge-crimson";
+      }else if(verd==="UNEXPLOITABLE_MITIGATED"){
+        verdClass="badge-cyan";
+      }else if(verd==="INCONCLUSIVE_BOUNDED"||verd==="POLICY_RESTRICTED"){
+        verdClass="badge-amber";
+      }
+      expRows.push({
+        values:[
+          v.title||o.natural_key||"—",
+          v.impact_class||"INTEGRITY",
+          badge(verd,verdClass),
+          Math.round(Number(v.confidence||o.confidence||0.95)*100)+"%",
+          v.summary||"—"
+        ]
+      });
+    });
+
+    if(expRows.length){
+      expSection.appendChild(table(["نقطة النهاية / الثغرة","تصنيف الأثر الأمني (Impact Class)","نتيجة الاستغلالية (Verdict)","الثقة","ملخص الإثبات والتحقق"],expRows));
+    }else{
+      expSection.appendChild(node("div","adaptive-inline-empty","لم تسفر الدورة عن إثباتات استغلالية مؤكدة بالبراهين المنضبطة."));
+    }
+    expIntel.appendChild(expSection);
+
+    var expDisclaimer=node("div","app-disclaimer-note");
+    expDisclaimer.appendChild(node("strong","","حوكمة إثبات الاستغلالية المنضبطة (Controlled Proof & Rollback Governance): "));
+    expDisclaimer.appendChild(document.createTextNode("تعتمد المنصة مبدأ البراهين الصغرى (Minimum Viable Proof) وتتوقف فورياً عند ثبوت الدليل الأول، مع الاسترجاع التلقائي (Automatic Rollback) والتحقق الجنائي من سلامة الحالة دون أي أثر استغلالي تخريبي."));
+    expIntel.appendChild(expDisclaimer);
+
+    container.appendChild(expIntel);
+
     var evidence=panel("EVIDENCE","الأدلة المرصودة");
     evidence.id="adaptive-evidence-section";
     if(observations.length){

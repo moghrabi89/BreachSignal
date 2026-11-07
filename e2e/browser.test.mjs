@@ -360,6 +360,14 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   assert.match(blIntelContent, /CONFIRMED_VIOLATION/);
   assert.match(blIntelContent, /حوكمة التحقق من منطق الأعمال/);
 
+  // === Controlled Exploitability Proof UI Assertions (Phase B9) ===
+  await page.waitForSelector("#adaptive-exploitability-section", { timeout: 5_000 });
+  const expIntelContent = await page.textContent("#adaptive-exploitability-section");
+  assert.match(expIntelContent, /إثبات الاستغلالية المنضبطة/);
+  assert.match(expIntelContent, /SERVER_SIDE_EXECUTION_BOUNDARY/);
+  assert.match(expIntelContent, /CONFIRMED_EXPLOITABLE/);
+  assert.match(expIntelContent, /حوكمة إثبات الاستغلالية المنضبطة/);
+
   const auditViewports = [
     { name: "mobile", width: 375, height: 667 },
     { name: "tablet", width: 768, height: 1024 },
