@@ -72,6 +72,9 @@ from backend.adaptive.workers.posture_validator import (
 from backend.adaptive.workers.replay_idempotency_validator import (
     collect_replay_idempotency_validation,
 )
+from backend.adaptive.workers.retest_executor import (
+    collect_targeted_retest,
+)
 from backend.adaptive.workers.sequence_prereq_validator import (
     collect_sequence_prereq_validation,
 )
@@ -263,6 +266,7 @@ ADAPTIVE_SAFE_COLLECTORS: dict[str, tuple[Collector, int]] = {
     "limit_boundary_validator": (collect_limit_boundary_validation, 9),
     "approval_state_validator": (collect_approval_state_validation, 9),
     "controlled_exploitability_prover": (collect_controlled_exploitability, 10),
+    "targeted_retest_executor": (collect_targeted_retest, 11),
 }
 
 

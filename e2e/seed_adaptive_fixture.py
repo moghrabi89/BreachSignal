@@ -257,6 +257,38 @@ def main() -> None:
             ],
             details={"target": "example.com"},
         ),
+        CollectorOutcome(
+            name="targeted_retest_executor",
+            layer=11,
+            status="ok",
+            data_origin="LIVE",
+            findings=[
+                {
+                    "title": "Verified Closed: /api/v1/preview Template Injection",
+                    "severity": "INFO",
+                    "summary": "Target endpoint confirmed remediated and closed under authoritative retest verification.",
+                    "metadata": {
+                        "finding_id": "find-e2e-ssti-closed",
+                        "verdict": "VERIFIED_FIXED",
+                    },
+                    "confidence": 0.98,
+                }
+            ],
+            details={
+                "target": "example.com",
+                "retest_verdicts": [
+                    {
+                        "finding_id": "find-e2e-ssti-closed",
+                        "verdict": "VERIFIED_FIXED",
+                        "initial_lifecycle_state": "REMEDIATION_REPORTED",
+                        "new_lifecycle_state": "CLOSED_VERIFIED",
+                        "reasoning": "Authoritative probe confirmed template expressions safely escaped",
+                        "confidence": 0.98,
+                    }
+                ],
+                "regression_events": [],
+            },
+        ),
     ]
 
     graph = EvidenceGraphService(db)

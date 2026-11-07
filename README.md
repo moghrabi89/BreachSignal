@@ -1,9 +1,9 @@
-# BreachSignal v1.7.0
+# BreachSignal v1.8.0
 
-> **Sovereign Cyber Threat Intelligence, Business Logic Intelligence & Controlled Exploitability Platform**
+> **Sovereign Cyber Threat Intelligence, Business Logic Intelligence, Controlled Exploitability & Continuous Retest Platform**
 
 [![Python 3.11 | 3.12 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
-[![Release v1.7.0](https://img.shields.io/badge/release-v1.7.0-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.7.0)
+[![Release v1.8.0](https://img.shields.io/badge/release-v1.8.0-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.8.0)
 [![CI Pipeline](https://img.shields.io/badge/CI%20Pipeline-7%2F7%20PASS-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -11,20 +11,20 @@
 
 ## Executive Overview
 
-**BreachSignal** is a local-first, auditable Cyber Threat Intelligence (CTI), Business Logic Intelligence, and Controlled Exploitability Proof platform built with FastAPI, SQLite WAL Schema v8, Pydantic, and pure vanilla DOM frontend architecture.
+**BreachSignal** is a local-first, auditable Cyber Threat Intelligence (CTI), Business Logic Intelligence, Controlled Exploitability Proof, and Continuous Retest & Verified Closure platform built with FastAPI, SQLite WAL Schema v8, Pydantic, and pure vanilla DOM frontend architecture.
 
-Designed for security operations centers, sovereign enterprises, and critical infrastructure, BreachSignal correlates live external attack surface intelligence (OSINT, DNS hygiene, CT logs, HIBP) with authenticated application mapping, business logic invariant validation, and bounded, non-destructive controlled exploitability proof with mandatory automatic rollback.
+Designed for security operations centers, sovereign enterprises, and critical infrastructure, BreachSignal correlates live external attack surface intelligence (OSINT, DNS hygiene, CT logs, HIBP) with authenticated application mapping, business logic invariant validation, bounded non-destructive controlled exploitability proof with mandatory automatic rollback, and authoritative continuous retest with regression detection.
 
 ```text
  ┌─────────────────────────────────────────────────────────────────────────────┐
- │                         BREACHSIGNAL v1.7.0 PLATFORM                        │
+ │                         BREACHSIGNAL v1.8.0 PLATFORM                        │
  ├──────────────────────────────────────┬──────────────────────────────────────┤
- │  SOVEREIGN CTI & ATTACK SURFACE      │  CONTROLLED EXPLOITABILITY PROOF     │
- │  • Surface OSINT (DNS/TLS/HTTP)      │  • Read-Only & Marker Proofs         │
- │  • DNS Hygiene (SPF/DMARC/MX/CAA)    │  • Controlled Mutation with Rollback │
- │  • Certificate Transparency (crt.sh) │  • High-Assurance Policy Profile     │
- │  • HIBP Credential Breach Auditing   │  • Multi-Layer Attack-Path Trace     │
- │  • STIX 2.1 & TAXII 2.1 Exports      │  • Zero Production Exfiltration      │
+ │  SOVEREIGN CTI & ATTACK SURFACE      │  CONTINUOUS RETEST & VERIFIED CLOSURE│
+ │  • Surface OSINT (DNS/TLS/HTTP)      │  • Authoritative Targeted Retesting  │
+ │  • DNS Hygiene (SPF/DMARC/MX/CAA)    │  • Zero False Closure Guarantees     │
+ │  • Certificate Transparency (crt.sh) │  • Automated Regression Detection    │
+ │  • HIBP Credential Breach Auditing   │  • Immutable Finding Audit History   │
+ │  • STIX 2.1 & TAXII 2.1 Exports      │  • Saturation Bounded Freshness      │
  ├──────────────────────────────────────┴──────────────────────────────────────┤
  │                      DETERMINISTIC ADAPTIVE REASONING                       │
  │    Evidence Graph ──► Hypotheses ──► Planner ──► PolicyGate ──► Retest      │

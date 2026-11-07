@@ -368,6 +368,15 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   assert.match(expIntelContent, /CONFIRMED_EXPLOITABLE/);
   assert.match(expIntelContent, /حوكمة إثبات الاستغلالية المنضبطة/);
 
+  // === Continuous Retest & Verified Closure UI Assertions (Phase C9) ===
+  await page.waitForSelector("#adaptive-retest-section", { timeout: 5_000 });
+  const retestIntelContent = await page.textContent("#adaptive-retest-section");
+  assert.match(retestIntelContent, /إعادة الاختبار المستمر والإغلاق المؤكد/);
+  assert.match(retestIntelContent, /سجل إعادة الاختبار ودورة حياة الثغرات/);
+  assert.match(retestIntelContent, /find-e2e-ssti-closed/);
+  assert.match(retestIntelContent, /CLOSED_VERIFIED/);
+  assert.match(retestIntelContent, /حوكمة الإغلاق المؤكد ومنع الإغلاق الزائف/);
+
   const auditViewports = [
     { name: "mobile", width: 375, height: 667 },
     { name: "tablet", width: 768, height: 1024 },

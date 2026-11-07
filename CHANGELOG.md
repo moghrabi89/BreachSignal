@@ -2,6 +2,25 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.8.0] — 2026-11-07
+
+### BreachSignal v1.8.0 — Continuous Retest & Verified Closure v1
+- **Finding Lifecycle State Machine & Retest Contracts (`backend/adaptive/retest_contracts.py`)**:
+  - `FindingLifecycleState` (OPEN, CONFIRMED, REMEDIATION_REPORTED, RETEST_PENDING, RETEST_IN_PROGRESS, REMEDIATED, CLOSED_VERIFIED, REGRESSED, REOPENED, DEFERRED, ACCEPTED_RISK, POLICY_BLOCKED, STALE).
+  - `RetestVerdict` (VERIFIED_FIXED, STILL_VULNERABLE, INCONCLUSIVE_RETRY, REGRESSED).
+  - First-class contracts: `RemediationClaim`, `LifecycleTransition`, `RetestEvidence`, `RegressionEvent`, and immutable `FindingLifecycleRecord` with complete forensic transition history.
+- **Targeted Retest Executor & Verified Closure Engine (`backend/adaptive/workers/retest_executor.py`)**:
+  - Authoritative retesting with specialized collector dispatch (`sqli_validator`, `xss_validator`, `ssti_validator`, `boundary_validator`, etc.).
+  - Zero False Closure Guarantee: findings are *never* closed based on user click, code commit, deployment, timeout, or missing finding in an unrelated scan.
+  - Automatic regression detection: when a closed finding reproduces upon subsequent scans or surface changes, it immediately transitions `CLOSED_VERIFIED -> REGRESSED -> REOPENED`.
+- **Policy Gate, Planner & Normalizer Integration (`backend/adaptive/planner.py`, `backend/adaptive/normalizer.py`, `backend/collectors/registry.py`)**:
+  - Added `CONTINUOUS_RETEST` policy profile and registered `targeted_retest_executor` collector.
+  - Deterministic candidate generation for `RETEST_TARGETED_FINDING` with saturation suppression on unchanged states.
+  - Normalization of retest verdicts and regression alerts into durable evidence graph records.
+- **Pure DOM UI & Playwright Chromium E2E (`frontend/adaptive.js`, `e2e/browser.test.mjs`, `e2e/seed_adaptive_fixture.py`)**:
+  - Dedicated `#adaptive-retest-section` with finding lifecycle badges, verification verdicts, and Zero False Closure Governance notes.
+  - Dedicated Playwright E2E browser smoke assertions for retest verdicts and verified closure.
+
 ## [1.7.0] — 2026-11-07
 
 ### BreachSignal v1.7.0 — Controlled Exploitability Proof v1

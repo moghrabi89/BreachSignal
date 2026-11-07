@@ -941,6 +941,56 @@
 
     container.appendChild(expIntel);
 
+    // === Continuous Retest & Verified Closure Panel (Phase C9) ===
+    var retestIntel=panel("CONTINUOUS_RETEST","إعادة الاختبار المستمر والإغلاق المؤكد (Continuous Retest & Verified Closure)");
+    retestIntel.id="adaptive-retest-section";
+
+    var retestSection=node("div","app-intel-sub-section");
+    var retestHeader=node("div","app-intel-sub-header");
+    retestHeader.appendChild(node("h4","","سجل إعادة الاختبار ودورة حياة الثغرات (Finding Lifecycle & Verification Verdicts)"));
+    retestSection.appendChild(retestHeader);
+
+    var retestObs=observations.filter(function(o){
+      return o.observation_type==="RETEST_VERDICT_OBSERVED"||o.observation_type==="REGRESSION_ALERT_OBSERVED"||o.observation_type==="RETEST_SIGNAL_OBSERVED"||(o.natural_key&&o.natural_key.indexOf("retest_")===0);
+    });
+
+    var retestRows=[];
+    retestObs.forEach(function(o){
+      var v=o.value||{};
+      var verd=String(v.verdict||v.new_lifecycle_state||"CLOSED_VERIFIED").toUpperCase();
+      var verdClass="badge-emerald";
+      if(verd==="CLOSED_VERIFIED"||verd==="VERIFIED_FIXED"){
+        verdClass="badge-emerald";
+      }else if(verd==="REGRESSED"||verd==="REOPENED"||verd==="STILL_VULNERABLE"){
+        verdClass="badge-crimson";
+      }else if(verd==="REMEDIATION_REPORTED"||verd==="INCONCLUSIVE_RETRY"){
+        verdClass="badge-amber";
+      }
+      retestRows.push({
+        values:[
+          v.finding_id||o.natural_key||"—",
+          badge(v.new_lifecycle_state||verd,verdClass),
+          badge(verd,verdClass),
+          Math.round(Number(v.confidence||o.confidence||0.95)*100)+"%",
+          v.reasoning||v.evidence_summary||v.summary||"—"
+        ]
+      });
+    });
+
+    if(retestRows.length){
+      retestSection.appendChild(table(["معرف الثغرة (Finding ID)","حالة دورة الحياة (Lifecycle State)","نتيجة الفحص (Verdict)","الثقة","تقرير التحقق والدليل الجنائي"],retestRows));
+    }else{
+      retestSection.appendChild(node("div","adaptive-inline-empty","لم تسفر الدورة عن أحداث إعادة اختبار أو إغلاق مؤكد بعد."));
+    }
+    retestIntel.appendChild(retestSection);
+
+    var retestDisclaimer=node("div","app-disclaimer-note");
+    retestDisclaimer.appendChild(node("strong","","حوكمة الإغلاق المؤكد ومنع الإغلاق الزائف (Zero False Closure & Continuous Retest Governance): "));
+    retestDisclaimer.appendChild(document.createTextNode("لا تُغلق الثغرات استناداً إلى تصريحات برمجية أو نقرات يدوية أو اختفاء غير مفسر؛ يتطلب الإغلاق دليلاً حتمياً يُثبت معالجة السبب الجذري، مع الرصد الدائم للانتكاسات (Regression Detection) التي تُعيد فتح الثغرة فورياً مع كامل سجلها التاريخي."));
+    retestIntel.appendChild(retestDisclaimer);
+
+    container.appendChild(retestIntel);
+
     var evidence=panel("EVIDENCE","الأدلة المرصودة");
     evidence.id="adaptive-evidence-section";
     if(observations.length){

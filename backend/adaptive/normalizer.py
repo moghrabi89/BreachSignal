@@ -210,6 +210,11 @@ class ObservationNormalizer:
                     target, run_id, root, outcome, entities, relationships, observations,
                     evidence_links
                 )
+            elif outcome.name == "targeted_retest_executor":
+                self._normalize_targeted_retest(
+                    target, run_id, root, outcome, entities, relationships, observations,
+                    evidence_links
+                )
 
         mapping_metadata: dict[str, Any] | None = None
         for outcome in outcomes:
@@ -2373,6 +2378,137 @@ class ObservationNormalizer:
                 observation_id=f_obs["id"],
                 entity_id=app_entity["id"],
                 evidence_type="EXPLOITABILITY_EVIDENCE",
+                artifact_ref=f_key,
+                provenance=provenance,
+            )
+
+    def _normalize_targeted_retest(
+        self,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        details = outcome.details or {}
+        provenance = self._provenance(outcome)
+        clean_target = target.strip().lower()
+        observed_at = self._observed_at(details)
+
+        app_entity = self._ensure_entity(
+            entities,
+            run_id=run_id,
+            target=clean_target,
+            entity_type="APPLICATION",
+            natural_key=clean_target,
+            label=f"Application [{clean_target}]",
+            attributes={"identity_key": stable_adaptive_id("app-entity", "APPLICATION", clean_target)},
+        )
+
+        for verdict in details.get("retest_verdicts", []):
+            if not isinstance(verdict, dict):
+                continue
+            f_id = str(verdict.get("finding_id", "unknown"))
+            v_val = str(verdict.get("verdict", "UNKNOWN"))
+            init_state = str(verdict.get("initial_lifecycle_state", ""))
+            new_state = str(verdict.get("new_lifecycle_state", ""))
+            v_key = f"retest_verdict:{clean_target}:{f_id}:{v_val}"
+            v_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="RETEST_VERDICT_OBSERVED",
+                natural_key=v_key,
+                value={
+                    "finding_id": f_id,
+                    "verdict": v_val,
+                    "initial_lifecycle_state": init_state,
+                    "new_lifecycle_state": new_state,
+                    "reasoning": verdict.get("reasoning", ""),
+                    "confidence": verdict.get("confidence", 0.95),
+                },
+                confidence=float(verdict.get("confidence", 0.95)),
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=v_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="RETEST_EVIDENCE",
+                artifact_ref=v_key,
+                provenance=provenance,
+            )
+
+        for event in details.get("regression_events", []):
+            if not isinstance(event, dict):
+                continue
+            ev_id = str(event.get("event_id", "unknown"))
+            f_id = str(event.get("finding_id", "unknown"))
+            reg_key = f"regression_alert:{clean_target}:{f_id}:{ev_id}"
+            reg_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="REGRESSION_ALERT_OBSERVED",
+                natural_key=reg_key,
+                value={
+                    "event_id": ev_id,
+                    "finding_id": f_id,
+                    "previous_state": event.get("previous_state", "CLOSED_VERIFIED"),
+                    "trigger_surface_change": event.get("trigger_surface_change", ""),
+                    "evidence_summary": event.get("evidence_summary", ""),
+                },
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=reg_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="REGRESSION_EVIDENCE",
+                artifact_ref=reg_key,
+                provenance=provenance,
+            )
+
+        for finding in outcome.findings:
+            if not isinstance(finding, dict):
+                continue
+            f_title = str(finding.get("title", "Retest Finding"))
+            f_meta = finding.get("metadata", {})
+            f_id = str(f_meta.get("finding_id", "unknown"))
+            f_key = f"retest_finding:{clean_target}:{f_id}"
+            f_obs = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=app_entity["id"],
+                collector=outcome.name,
+                observation_type="RETEST_SIGNAL_OBSERVED",
+                natural_key=f_key,
+                value={
+                    "title": f_title,
+                    "summary": finding.get("summary", ""),
+                    "confidence": finding.get("confidence", 0.95),
+                    "metadata": f_meta,
+                },
+                confidence=float(finding.get("confidence", 0.95)),
+                provenance=provenance,
+                observed_at=observed_at,
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=f_obs["id"],
+                entity_id=app_entity["id"],
+                evidence_type="RETEST_SIGNAL_EVIDENCE",
                 artifact_ref=f_key,
                 provenance=provenance,
             )

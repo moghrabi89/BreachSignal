@@ -1,4 +1,4 @@
-# Architecture — BreachSignal 1.7.0
+# Architecture — BreachSignal 1.8.0
 
 ## Deployment contract
 

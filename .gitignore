@@ -38,6 +38,7 @@ playwright-report/
 
 # Release artifacts
 dist/
+uv.lock
 build/
 .coverage
 .coverage.*

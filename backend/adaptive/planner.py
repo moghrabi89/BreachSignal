@@ -43,6 +43,7 @@ REPLAY_IDEMPOTENCY_VALIDATOR_COLLECTOR = "replay_idempotency_validator"
 LIMIT_BOUNDARY_VALIDATOR_COLLECTOR = "limit_boundary_validator"
 APPROVAL_STATE_VALIDATOR_COLLECTOR = "approval_state_validator"
 EXPLOITABILITY_PROVER_COLLECTOR = "controlled_exploitability_prover"
+RETEST_EXECUTOR_COLLECTOR = "targeted_retest_executor"
 
 
 def _now() -> str:
@@ -116,6 +117,7 @@ class RuleRegistry:
         "RETEST_BUSINESS_LOGIC_DELTA",
         "PROVE_CONTROLLED_EXPLOITABILITY",
         "CORRELATE_ATTACK_PATH",
+        "RETEST_TARGETED_FINDING",
     )
     DNS_FAILURES = {"TIMEOUT", "QUERY_FAILED", "MALFORMED_RESPONSE"}
 
@@ -793,6 +795,55 @@ class RuleRegistry:
                     )
                 )
 
+            elif hypothesis_type in ("RETEST_PENDING_REQUIRES_VALIDATION", "REMEDIATION_CLAIM_UNVERIFIED"):
+                generated.append(
+                    RuleCandidate(
+                        rule_id="RETEST_TARGETED_FINDING",
+                        trigger="Reported remediation or retest pending requires authoritative validation",
+                        action_type="RETEST_TARGETED_FINDING",
+                        collector_name=RETEST_EXECUTOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=22.0 if not no_delta else 2.0,
+                        expected_information_gain=22.0 if not no_delta else 4.0,
+                        execution_cost=4.0,
+                        policy_risk=1.0,
+                        policy_class="CONTINUOUS_RETEST",
+                    )
+                )
+
+        # Retest delta trigger
+        retest_requested = bool(
+            material_delta.get("retest_requested")
+            or material_delta.get("trigger") in {"RETEST", "CONTINUOUS_RETEST"}
+            or any(
+                "remediation" in str(item).lower() or "retest" in str(item).lower()
+                for item in material_delta.get("added_observations", [])
+            )
+        )
+        if retest_requested:
+            generated.append(
+                RuleCandidate(
+                    rule_id="RETEST_TARGETED_FINDING",
+                    trigger="retest requested or remediation claim observed in delta",
+                    action_type="RETEST_TARGETED_FINDING",
+                    collector_name=RETEST_EXECUTOR_COLLECTOR,
+                    target=target,
+                    hypothesis_id=None,
+                    target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                    or self._entity_id(snapshot, "DOMAIN", target),
+                    evidence_strength=25.0 if not no_delta else 10.0,
+                    novelty=22.0 if not no_delta else 2.0,
+                    expected_information_gain=22.0 if not no_delta else 4.0,
+                    execution_cost=4.0,
+                    policy_risk=1.0,
+                    policy_class="CONTINUOUS_RETEST",
+                )
+            )
+
         for evidence in evidence_rows:
             observation_type = str(evidence.get("observation_type", ""))
             if not observation_type.startswith("DNS_"):
@@ -1250,6 +1301,11 @@ class PolicyGate:
         EXPLOITABILITY_PROVER_COLLECTOR,
     )
 
+    CONTINUOUS_RETEST_COLLECTORS = (
+        *CONTROLLED_EXPLOITABILITY_COLLECTORS,
+        RETEST_EXECUTOR_COLLECTOR,
+    )
+
     def policy_for_run(
         self,
         run_id: str,
@@ -1260,12 +1316,16 @@ class PolicyGate:
         max_auth_validations: int = 10,
     ) -> dict[str, Any]:
         now = _now()
-        is_exp = profile == "CONTROLLED_EXPLOITABILITY"
+        is_retest = profile == "CONTINUOUS_RETEST"
+        is_exp = is_retest or profile == "CONTROLLED_EXPLOITABILITY"
         is_bl = is_exp or profile == "BUSINESS_LOGIC_VALIDATION"
         is_dast = is_bl or profile == "DAST_INJECTION_VALIDATION"
         is_auth_app = is_dast or profile == "AUTHENTICATED_APP_VALIDATION"
         is_auth = is_auth_app or profile == "AUTHORIZED_VALIDATION" or authorized_validation_allowed
-        if is_exp:
+        if is_retest:
+            allowed = list(self.CONTINUOUS_RETEST_COLLECTORS)
+            active_profile = "CONTINUOUS_RETEST"
+        elif is_exp:
             allowed = list(self.CONTROLLED_EXPLOITABILITY_COLLECTORS)
             active_profile = "CONTROLLED_EXPLOITABILITY"
         elif is_bl:
@@ -1310,9 +1370,9 @@ class PolicyGate:
         if candidate.collector_name == AUTH_MATRIX_COLLECTOR:
             return True, "Authorization matrix compilation is analytical and LOCAL_SAFE."
 
-        if candidate.policy_class in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION", "CONTROLLED_EXPLOITABILITY"):
+        if candidate.policy_class in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION", "CONTROLLED_EXPLOITABILITY", "CONTINUOUS_RETEST"):
             profile_allowed = (
-                policy.get("profile") in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION", "CONTROLLED_EXPLOITABILITY")
+                policy.get("profile") in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION", "CONTROLLED_EXPLOITABILITY", "CONTINUOUS_RETEST")
                 or bool(policy.get("authorized_validation_allowed", False))
             )
             if not profile_allowed:
@@ -1410,8 +1470,15 @@ class DeterministicPlanner:
             if not isinstance(provenance, dict):
                 provenance = {}
 
+        is_retest = bool(
+            self.policy_profile == "CONTINUOUS_RETEST"
+            or str(run.get("scope_preset", "")).upper() == "CONTINUOUS_RETEST"
+            or provenance.get("continuous_retest") is True
+            or (material_delta and material_delta.get("continuous_retest") is True)
+        )
         is_exp = bool(
-            self.policy_profile == "CONTROLLED_EXPLOITABILITY"
+            is_retest
+            or self.policy_profile == "CONTROLLED_EXPLOITABILITY"
             or str(run.get("scope_preset", "")).upper() == "CONTROLLED_EXPLOITABILITY"
             or provenance.get("controlled_exploitability") is True
             or (material_delta and material_delta.get("controlled_exploitability") is True)
@@ -1440,11 +1507,13 @@ class DeterministicPlanner:
         auth_val_requested = bool(
             is_auth_app
             or self.authorized_validation_allowed
-            or self.policy_profile in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION", "CONTROLLED_EXPLOITABILITY")
+            or self.policy_profile in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION", "CONTROLLED_EXPLOITABILITY", "CONTINUOUS_RETEST")
             or provenance.get("authorized_validation") is True
             or (material_delta and material_delta.get("authorized_validation") is True)
         )
-        if is_exp:
+        if is_retest:
+            policy_profile = "CONTINUOUS_RETEST"
+        elif is_exp:
             policy_profile = "CONTROLLED_EXPLOITABILITY"
         elif is_bl:
             policy_profile = "BUSINESS_LOGIC_VALIDATION"
