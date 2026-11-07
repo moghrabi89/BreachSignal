@@ -3,7 +3,7 @@
 **Program:** Program A — Business Logic Intelligence & Validation v1  
 **Baseline:** BreachSignal v1.5.0 (Commit `d9d858cca59f3d0cd11f234b292a09f0ba09cc88`, CI `42400100517`, 351 tests PASS)  
 **Architecture:** Local-first / Single-company / Single-instance / Single-admin / SQLite Schema v8 / FastAPI / Docker  
-**Status:** COMPLETED — CLOSED / PASS — v1.6.0 (373 / 373 tests PASS, Chromium E2E PASS)
+**Status:** COMPLETED — CLOSED / PASS — v1.6.0 (380 / 380 tests PASS, Chromium E2E PASS)
 
 ---
 
@@ -53,7 +53,7 @@
 | **Phase A7** | Planner / Policy Integration & Hypotheses | COMPLETED | `backend/adaptive/planner.py` + normalizer + contracts (3 tests PASS) |
 | **Phase A8** | Adaptive Multi-Run Lifecycle (Run A/B/C) | COMPLETED | Saturation & retest integration tests (1 test PASS) |
 | **Phase A9** | Frontend Business Logic Intelligence UX & E2E | COMPLETED | Pure DOM panel in `frontend/adaptive.js` + Playwright assertions (PASS) |
-| **Phase A10** | Hardening, Non-Regression & Release Closure | COMPLETED | 373/373 tests PASS, 0 MyPy/Ruff/Bandit issues |
+| **Phase A10** | Hardening, Non-Regression & Release Closure | COMPLETED | 380/380 tests PASS, 0 MyPy/Ruff/Bandit issues |
 
 ---
 
@@ -89,7 +89,7 @@
 
 - **Baseline Tests:** 351/351 PASS
 - **Current Tests:** 380/380 PASS (+29 new business logic tests)
-- **Coverage:** 87% (9,665 statements / 1,296 missed)
+- **Coverage:** 86% (9,665 statements / 1,307 missed)
 - **MyPy:** 65 source files / 0 issues
 - **Ruff:** 0 errors
 - **Security:** 0 Bandit issues, 0 pip-audit vulnerabilities
