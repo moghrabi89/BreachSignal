@@ -5,7 +5,20 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from backend.auth import ROLE_ADMIN, audit_actor, require_role
+from backend.cci.benchmarks import (
+    BenchmarkConflictError,
+    BenchmarkPolicyError,
+    BenchmarkReferenceError,
+    BenchmarkRegistryService,
+)
 from backend.cci.contracts import (
+    BenchmarkDefinition,
+    BenchmarkDefinitionCreate,
+    BenchmarkDefinitionPage,
+    BenchmarkRun,
+    BenchmarkRunPage,
+    BenchmarkRunRequest,
+    BenchmarkSummary,
     CapabilityAliasCreate,
     CapabilityCreate,
     CapabilityPage,
@@ -19,6 +32,7 @@ from backend.cci.contracts import (
     CapabilityMappingCreate,
     CapabilityMappingPage,
     CapabilityMappingSummary,
+    ComparisonDimension,
     ComparisonVerdict,
     ClaimClassification,
     ContradictionResolutionRequest,
@@ -376,5 +390,108 @@ def build_cci_router(db: Database) -> APIRouter:
         if mapping is None:
             raise HTTPException(status_code=404, detail="CCI mapping not found")
         return mapping
+
+
+    benchmark_service = BenchmarkRegistryService(db)
+
+    @router.get("/benchmarks/summary", response_model=BenchmarkSummary)
+    async def cci_benchmark_summary() -> BenchmarkSummary:
+        return benchmark_service.summary()
+
+    @router.get("/benchmarks/runs", response_model=BenchmarkRunPage)
+    async def list_cci_benchmark_runs(
+        benchmark_id: str | None = Query(default=None, max_length=64),
+        limit: int = Query(default=100, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> BenchmarkRunPage:
+        return benchmark_service.list_runs(
+            benchmark_id=benchmark_id, limit=limit, offset=offset
+        )
+
+    @router.get("/benchmarks/runs/{run_id}", response_model=BenchmarkRun)
+    async def get_cci_benchmark_run(run_id: str) -> BenchmarkRun:
+        run = benchmark_service.get_run(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="CCI benchmark run not found")
+        return run
+
+    @router.get("/benchmarks", response_model=BenchmarkDefinitionPage)
+    async def list_cci_benchmarks(
+        dimension: ComparisonDimension | None = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> BenchmarkDefinitionPage:
+        return benchmark_service.list(
+            dimension=dimension.value if dimension else None,
+            limit=limit, offset=offset,
+        )
+
+    @router.post(
+        "/benchmarks",
+        response_model=BenchmarkDefinition,
+        status_code=status.HTTP_201_CREATED,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def create_cci_benchmark(
+        payload: BenchmarkDefinitionCreate,
+    ) -> BenchmarkDefinition:
+        actor = audit_actor()
+        try:
+            benchmark = benchmark_service.register(payload, actor=actor)
+        except BenchmarkReferenceError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except BenchmarkConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except BenchmarkPolicyError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        db.add_audit_log(
+            event_type="CCI_BENCHMARK_REGISTERED",
+            target_id=benchmark.id,
+            action_details=(
+                f"fixture={benchmark.fixture_id}@{benchmark.fixture_version}; "
+                f"dimension={benchmark.dimension.value}; "
+                f"expected={benchmark.expected_outcome.value}"
+            ),
+            analyst_id=actor,
+        )
+        return benchmark
+
+    @router.get("/benchmarks/{benchmark_id}", response_model=BenchmarkDefinition)
+    async def get_cci_benchmark(benchmark_id: str) -> BenchmarkDefinition:
+        benchmark = benchmark_service.get(benchmark_id)
+        if benchmark is None:
+            raise HTTPException(status_code=404, detail="CCI benchmark not found")
+        return benchmark
+
+    @router.post(
+        "/benchmarks/{benchmark_id}/runs",
+        response_model=BenchmarkRun,
+        status_code=status.HTTP_201_CREATED,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def run_cci_benchmark(
+        benchmark_id: str,
+        payload: BenchmarkRunRequest,
+    ) -> BenchmarkRun:
+        actor = audit_actor()
+        try:
+            run = benchmark_service.run(benchmark_id, payload, actor=actor)
+        except BenchmarkReferenceError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except BenchmarkConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except BenchmarkPolicyError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        db.add_audit_log(
+            event_type="CCI_BENCHMARK_RUN_COMPLETED",
+            target_id=run.id,
+            action_details=(
+                f"benchmark={run.benchmark_id}; status={run.status.value}; "
+                f"outcome={run.result.outcome.value}; "
+                f"reproducible={int(run.reproducible)}"
+            ),
+            analyst_id=actor,
+        )
+        return run
 
     return router

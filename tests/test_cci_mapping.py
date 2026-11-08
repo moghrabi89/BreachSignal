@@ -173,7 +173,7 @@ class CciCapabilityMappingTests(unittest.TestCase):
         self.assertEqual(verdicts["material_contradiction"], "UNVERIFIED")
         self.assertFalse(fixture["rules"]["superior_without_benchmark"])
 
-    def test_schema_v13_to_v14_preserves_existing_evidence_row(self) -> None:
+    def test_schema_v13_to_current_preserves_existing_evidence_row(self) -> None:
         conn = sqlite3.connect(self.db_path)
         conn.executescript(
             """
@@ -221,14 +221,14 @@ class CciCapabilityMappingTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(SCHEMA_VERSION, 14)
-        self.assertEqual(version, 14)
+        self.assertEqual(SCHEMA_VERSION, 15)
+        self.assertEqual(version, 15)
         self.assertEqual(str(row[0]), "preserve-me")
         self.assertIn("cci_mappings", tables)
+        self.assertIn("cci_benchmark_definitions", tables)
+        self.assertIn("cci_benchmark_runs", tables)
+        self.assertIn("cci_benchmark_results", tables)
         for future in (
-            "cci_benchmark_definitions",
-            "cci_benchmark_runs",
-            "cci_benchmark_results",
             "cci_scores",
             "cci_snapshots",
             "cci_material_deltas",
@@ -558,7 +558,7 @@ class CciCapabilityMappingTests(unittest.TestCase):
             self.assertEqual(summary.status, 200, summary.text)
             self.assertEqual(summary.json()["active_mappings"], 1)
             self.assertEqual(summary.json()["by_verdict"]["PARITY"], 1)
-            self.assertEqual(summary.json()["schema_version"], 14)
+            self.assertEqual(summary.json()["schema_version"], 15)
 
 
 if __name__ == "__main__":

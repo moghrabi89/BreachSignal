@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+import math
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -453,6 +454,7 @@ class CapabilityMappingCreate(BaseModel):
     reference_capability_id: str = Field(min_length=1, max_length=64)
     breachsignal_capability_ids: list[str] = Field(min_length=1, max_length=8)
     dimensions: list[MappingDimensionInput] = Field(min_length=1, max_length=11)
+    benchmark_run_ids: list[str] = Field(default_factory=list, max_length=20)
     supersedes_mapping_id: str | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
@@ -464,6 +466,10 @@ class CapabilityMappingCreate(BaseModel):
         dimensions = [item.dimension for item in self.dimensions]
         if len(dimensions) != len(set(dimensions)):
             raise ValueError("comparison dimensions must be unique")
+        if len(self.benchmark_run_ids) != len(set(self.benchmark_run_ids)):
+            raise ValueError("benchmark_run_ids must be unique")
+        if any(not value or len(value) > 64 for value in self.benchmark_run_ids):
+            raise ValueError("benchmark run IDs must be 1..64 characters")
         return self
 
 
@@ -542,3 +548,141 @@ class CapabilityMappingSummary(BaseModel):
     active_mappings: int = Field(ge=0)
     by_verdict: dict[str, int]
     schema_version: int = Field(ge=1)
+
+class BenchmarkDirection(StrEnum):
+    HIGHER_IS_BETTER = "HIGHER_IS_BETTER"
+    LOWER_IS_BETTER = "LOWER_IS_BETTER"
+
+
+class BenchmarkOutcome(StrEnum):
+    REFERENCE_SUPERIOR = "REFERENCE_SUPERIOR"
+    EQUIVALENT = "EQUIVALENT"
+    BREACHSIGNAL_SUPERIOR = "BREACHSIGNAL_SUPERIOR"
+
+
+class BenchmarkRunStatus(StrEnum):
+    COMPLETED = "COMPLETED"
+    EXPECTATION_MISMATCH = "EXPECTATION_MISMATCH"
+
+
+class BenchmarkFixture(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    fixture_id: str = Field(
+        min_length=3, max_length=80,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$",
+    )
+    fixture_version: int = Field(ge=1, le=1_000_000)
+    reference_samples: list[float] = Field(min_length=1, max_length=64)
+    breachsignal_samples: list[float] = Field(min_length=1, max_length=64)
+    unit: str = Field(default="", max_length=64)
+
+    @model_validator(mode="after")
+    def validate_fixture(self) -> BenchmarkFixture:
+        if len(self.reference_samples) != len(self.breachsignal_samples):
+            raise ValueError(
+                "reference_samples and breachsignal_samples must have equal length"
+            )
+        values = self.reference_samples + self.breachsignal_samples
+        if any(not math.isfinite(float(value)) for value in values):
+            raise ValueError("benchmark samples must be finite")
+        if any(abs(float(value)) > 1_000_000_000_000.0 for value in values):
+            raise ValueError("benchmark samples exceed the bounded numeric range")
+        return self
+
+
+class BenchmarkDefinitionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=3, max_length=200)
+    reference_capability_id: str = Field(min_length=1, max_length=64)
+    breachsignal_capability_id: str = Field(min_length=1, max_length=64)
+    dimension: ComparisonDimension
+    direction: BenchmarkDirection
+    tolerance: float = Field(default=0.0, ge=0.0, le=1_000_000_000.0)
+    expected_outcome: BenchmarkOutcome
+    fixture: BenchmarkFixture
+    scope_note: str = Field(min_length=3, max_length=1000)
+
+
+class BenchmarkDefinition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    natural_key: str
+    name: str
+    reference_capability_id: str
+    breachsignal_capability_id: str
+    dimension: ComparisonDimension
+    direction: BenchmarkDirection
+    tolerance: float = Field(ge=0.0)
+    expected_outcome: BenchmarkOutcome
+    fixture_id: str
+    fixture_version: int = Field(ge=1)
+    fixture_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    sample_count: int = Field(ge=1)
+    unit: str
+    config_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    scope_note: str
+    created_by: str
+    created_at: datetime
+
+
+class BenchmarkDefinitionPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[BenchmarkDefinition]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=200)
+    offset: int = Field(ge=0)
+
+
+class BenchmarkRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    idempotency_key: str = Field(
+        min_length=8, max_length=120,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+    )
+
+
+class BenchmarkResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcome: BenchmarkOutcome
+    reference_value: float
+    breachsignal_value: float
+    delta: float
+    tolerance: float = Field(ge=0.0)
+    expected_outcome: BenchmarkOutcome
+    expected_outcome_match: bool
+    result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class BenchmarkRun(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    benchmark_id: str
+    idempotency_key: str
+    status: BenchmarkRunStatus
+    config_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    reproduced_against_run_id: str | None = None
+    reproducible: bool
+    result: BenchmarkResult
+    created_by: str
+    created_at: datetime
+    completed_at: datetime
+
+
+class BenchmarkRunPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[BenchmarkRun]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=200)
+    offset: int = Field(ge=0)
+
+
+class BenchmarkSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    total_definitions: int = Field(ge=0)
+    total_runs: int = Field(ge=0)
+    reproducible_runs: int = Field(ge=0)
+    expectation_mismatches: int = Field(ge=0)
+    by_outcome: dict[str, int]
+    schema_version: int = Field(ge=1)
+

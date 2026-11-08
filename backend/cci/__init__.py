@@ -1,6 +1,19 @@
 """Competitive Capability Intelligence (CCI) package."""
 
+from backend.cci.benchmarks import BenchmarkRegistryService
 from backend.cci.contracts import (
+    BenchmarkDefinition,
+    BenchmarkDefinitionCreate,
+    BenchmarkDefinitionPage,
+    BenchmarkDirection,
+    BenchmarkFixture,
+    BenchmarkOutcome,
+    BenchmarkResult,
+    BenchmarkRun,
+    BenchmarkRunPage,
+    BenchmarkRunRequest,
+    BenchmarkRunStatus,
+    BenchmarkSummary,
     CapabilityAliasCreate,
     CapabilityCreate,
     CapabilityPage,
@@ -47,6 +60,19 @@ from backend.cci.ontology import CapabilityOntologyService
 from backend.cci.registry import SourceRegistryService
 
 __all__ = [
+    "BenchmarkDefinition",
+    "BenchmarkDefinitionCreate",
+    "BenchmarkDefinitionPage",
+    "BenchmarkDirection",
+    "BenchmarkFixture",
+    "BenchmarkOutcome",
+    "BenchmarkRegistryService",
+    "BenchmarkResult",
+    "BenchmarkRun",
+    "BenchmarkRunPage",
+    "BenchmarkRunRequest",
+    "BenchmarkRunStatus",
+    "BenchmarkSummary",
     "CapabilityAliasCreate",
     "CapabilityCreate",
     "CapabilityOntologyService",

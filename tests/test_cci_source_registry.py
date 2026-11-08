@@ -79,7 +79,7 @@ class CciSourceRegistryTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(version, 14)
+        self.assertEqual(version, 15)
         self.assertEqual(version, SCHEMA_VERSION)
         self.assertEqual(dict(row), {"id": "asset-v10", "domain": "example.com"})
         self.assertIn("cci_sources", tables)

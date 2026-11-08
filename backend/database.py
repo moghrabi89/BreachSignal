@@ -25,7 +25,7 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -783,6 +783,115 @@ _CCI_V14_STATEMENTS = (
 )
 
 
+_CCI_V15_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS cci_benchmark_definitions (
+        id TEXT PRIMARY KEY,
+        natural_key TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        reference_capability_id TEXT NOT NULL,
+        breachsignal_capability_id TEXT NOT NULL,
+        dimension TEXT NOT NULL CHECK (
+            dimension IN (
+                'TRIGGER','INPUTS','STATE_MEMORY','DECISION_LOGIC',
+                'EXECUTION_MECHANISM','EVIDENCE_OUTPUT','SAFETY_GOVERNANCE',
+                'STOP_CONDITION','RETEST_BEHAVIOR','OPERATOR_VISIBILITY',
+                'PERFORMANCE_RESOURCES'
+            )
+        ),
+        direction TEXT NOT NULL CHECK (
+            direction IN ('HIGHER_IS_BETTER','LOWER_IS_BETTER')
+        ),
+        tolerance REAL NOT NULL CHECK (tolerance >= 0.0),
+        expected_outcome TEXT NOT NULL CHECK (
+            expected_outcome IN (
+                'REFERENCE_SUPERIOR','EQUIVALENT','BREACHSIGNAL_SUPERIOR'
+            )
+        ),
+        fixture_id TEXT NOT NULL,
+        fixture_version INTEGER NOT NULL CHECK (fixture_version >= 1),
+        fixture_sha256 TEXT NOT NULL,
+        fixture_json TEXT NOT NULL,
+        sample_count INTEGER NOT NULL CHECK (sample_count >= 1),
+        unit TEXT NOT NULL DEFAULT '',
+        config_sha256 TEXT NOT NULL,
+        scope_note TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (reference_capability_id)
+            REFERENCES cci_capabilities(id) ON DELETE RESTRICT,
+        FOREIGN KEY (breachsignal_capability_id)
+            REFERENCES cci_capabilities(id) ON DELETE RESTRICT,
+        UNIQUE (
+            fixture_id, fixture_version, reference_capability_id,
+            breachsignal_capability_id, dimension
+        )
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS cci_benchmark_runs (
+        id TEXT PRIMARY KEY,
+        benchmark_id TEXT NOT NULL,
+        idempotency_key TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (
+            status IN ('COMPLETED','EXPECTATION_MISMATCH')
+        ),
+        config_sha256 TEXT NOT NULL,
+        result_sha256 TEXT NOT NULL,
+        reproduced_against_run_id TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        completed_at TEXT NOT NULL,
+        FOREIGN KEY (benchmark_id)
+            REFERENCES cci_benchmark_definitions(id) ON DELETE RESTRICT,
+        FOREIGN KEY (reproduced_against_run_id)
+            REFERENCES cci_benchmark_runs(id) ON DELETE RESTRICT,
+        UNIQUE (benchmark_id, idempotency_key)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS cci_benchmark_results (
+        run_id TEXT PRIMARY KEY,
+        benchmark_id TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (
+            outcome IN (
+                'REFERENCE_SUPERIOR','EQUIVALENT','BREACHSIGNAL_SUPERIOR'
+            )
+        ),
+        reference_value REAL NOT NULL,
+        breachsignal_value REAL NOT NULL,
+        delta REAL NOT NULL,
+        tolerance REAL NOT NULL CHECK (tolerance >= 0.0),
+        expected_outcome TEXT NOT NULL,
+        expected_outcome_match INTEGER NOT NULL CHECK (
+            expected_outcome_match IN (0,1)
+        ),
+        result_json TEXT NOT NULL,
+        result_sha256 TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (run_id)
+            REFERENCES cci_benchmark_runs(id) ON DELETE RESTRICT,
+        FOREIGN KEY (benchmark_id)
+            REFERENCES cci_benchmark_definitions(id) ON DELETE RESTRICT
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_bench_def_capability
+        ON cci_benchmark_definitions(
+            reference_capability_id, breachsignal_capability_id, dimension
+        )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_bench_runs_definition
+        ON cci_benchmark_runs(benchmark_id, created_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_bench_results_outcome
+        ON cci_benchmark_results(outcome, expected_outcome_match, created_at)
+    """,
+)
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -1157,6 +1266,25 @@ class Database:
                 current,
             )
             current = 14
+
+        if current < 15:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for statement in _CCI_V15_STATEMENTS:
+                    conn.execute(statement)
+                conn.execute("PRAGMA user_version=15")
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            logger.info(
+                "database schema migrated from %s to 15 (CCI benchmark registry)",
+                current,
+            )
+            current = 15
 
         if current < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

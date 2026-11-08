@@ -9,7 +9,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 from backend.adaptive.planner import RuleRegistry
+from backend.cci.benchmarks import BenchmarkRegistryService
 from backend.cci.contracts import (
+    BenchmarkOutcome,
+    BenchmarkRunStatus,
     CapabilityMapping,
     CapabilityMappingCreate,
     CapabilityMappingPage,
@@ -469,6 +472,67 @@ class CapabilityMappingService:
         verdict, confidence, freshness, contradiction = self._derive_verdict(
             dimension_results
         )
+
+        benchmark_service = BenchmarkRegistryService(self.db)
+        qualified_by_dimension: dict[str, bool] = {}
+        mapping_dimensions = {item.dimension for item in dimension_results}
+        for run_id in payload.benchmark_run_ids:
+            run = benchmark_service.get_run(run_id)
+            if run is None:
+                raise MappingReferenceError(f"Benchmark run does not exist: {run_id}")
+            definition = benchmark_service.get(run.benchmark_id)
+            if definition is None:
+                raise MappingReferenceError(
+                    f"Benchmark definition does not exist for run: {run_id}"
+                )
+            if definition.reference_capability_id != payload.reference_capability_id:
+                raise MappingPolicyError(
+                    f"Benchmark run {run_id} belongs to another reference capability."
+                )
+            if definition.breachsignal_capability_id not in payload.breachsignal_capability_ids:
+                raise MappingPolicyError(
+                    f"Benchmark run {run_id} belongs to an unrelated BreachSignal capability."
+                )
+            if definition.dimension not in mapping_dimensions:
+                raise MappingPolicyError(
+                    f"Benchmark run {run_id} targets a dimension absent from this mapping."
+                )
+            qualified = (
+                run.status == BenchmarkRunStatus.COMPLETED
+                and run.reproducible
+                and run.result.expected_outcome_match
+                and run.result.outcome == BenchmarkOutcome.BREACHSIGNAL_SUPERIOR
+            )
+            qualified_by_dimension[definition.dimension.value] = (
+                qualified_by_dimension.get(definition.dimension.value, False)
+                or qualified
+            )
+
+        material_active = [
+            item for item in dimension_results
+            if item.material and item.state != DimensionComparisonState.NOT_APPLICABLE
+        ]
+        superior_dimensions = [
+            item for item in material_active
+            if item.state == DimensionComparisonState.BREACHSIGNAL_SUPERIOR
+        ]
+        superior_covered = bool(superior_dimensions) and all(
+            qualified_by_dimension.get(item.dimension.value, False)
+            for item in superior_dimensions
+        )
+        superior_shape = bool(material_active) and all(
+            item.state in {
+                DimensionComparisonState.EQUIVALENT,
+                DimensionComparisonState.BREACHSIGNAL_SUPERIOR,
+            }
+            for item in material_active
+        )
+        if (
+            superior_shape and superior_covered and confidence >= 0.85
+            and freshness == SourceFreshnessState.CURRENT
+            and not contradiction
+        ):
+            verdict = ComparisonVerdict.SUPERIOR
         if verdict == ComparisonVerdict.GAP:
             if any(
                 item.material
@@ -478,10 +542,11 @@ class CapabilityMappingService:
             ):
                 verdict = ComparisonVerdict.UNVERIFIED
 
-        # Phase 4 can represent the SUPERIOR vocabulary, but cannot emit it before
-        # Phase 5 benchmark registry/fixtures exist.
         if verdict == ComparisonVerdict.SUPERIOR:
-            verdict = ComparisonVerdict.UNVERIFIED
+            plan = [
+                action for action in plan
+                if action.rule_id != "CCI_REQUIRE_REPRODUCIBLE_BENCHMARK"
+            ]
 
         deduped_plan: dict[tuple[str, str], MappingEnrichmentAction] = {}
         for action in sorted(plan, key=lambda item: (-item.priority, item.rule_id)):
@@ -502,6 +567,7 @@ class CapabilityMappingService:
             "reference_capability_id": payload.reference_capability_id,
             "breachsignal_capability_ids": sorted(payload.breachsignal_capability_ids),
             "dimensions": serialized_dimensions,
+            "benchmark_run_ids": sorted(payload.benchmark_run_ids),
             "supersedes_mapping_id": payload.supersedes_mapping_id or "",
         }
         canonical = json.dumps(
@@ -540,7 +606,9 @@ class CapabilityMappingService:
                 all_contradicting,
                 separators=(",", ":"),
             ),
-            "benchmark_ids_json": "[]",
+            "benchmark_ids_json": json.dumps(
+                sorted(payload.benchmark_run_ids), separators=(",", ":")
+            ),
             "dimensions_json": json.dumps(
                 serialized_dimensions,
                 ensure_ascii=False,
