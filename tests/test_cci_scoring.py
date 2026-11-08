@@ -129,14 +129,8 @@ class CciScoringTests(unittest.TestCase):
                     dimension=dimension,
                     state=state,
                     material=True,
-                    reference_evidence_ids=(
-                        [] if state == DimensionComparisonState.UNKNOWN
-                        else [ref_ev.evidence.id]
-                    ),
-                    breachsignal_evidence_ids=(
-                        [] if state == DimensionComparisonState.UNKNOWN
-                        else [bs_ev.evidence.id]
-                    ),
+                    reference_evidence_ids=[ref_ev.evidence.id],
+                    breachsignal_evidence_ids=[bs_ev.evidence.id],
                     contradicting_evidence_ids=[],
                     explanation=f"Phase 6 deterministic {dimension.value} fixture.",
                 )
