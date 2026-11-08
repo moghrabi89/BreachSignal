@@ -643,6 +643,334 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
             allowed, reason = gate.evaluate(candidate, permitted_policy)
             self.assertTrue(allowed, reason)
 
+    def test_advanced_capabilities_policy_to_worker_connected_chain(self) -> None:
+        """Prove caps 12-17 through one connected production execution chain per policy profile."""
+        target = "example.com"
+
+        def seed_run(run_id: str) -> None:
+            self.db.upsert_adaptive_run(
+                {
+                    "id": run_id,
+                    "target": target,
+                    "status": "RUNNING",
+                    "trigger": "MANUAL",
+                    "provenance": {"source": "OVP_CONNECTED_CHAIN"},
+                }
+            )
+
+        def seed_observation(
+            run_id: str,
+            observation_type: str,
+            natural_key: str,
+            value: dict[str, Any],
+        ) -> None:
+            self.db.upsert_adaptive_observation(
+                {
+                    "id": stable_adaptive_id(
+                        "observation", run_id, observation_type, natural_key
+                    ),
+                    "run_id": run_id,
+                    "collector": "ManualForensicEvidence",
+                    "observation_type": observation_type,
+                    "natural_key": natural_key,
+                    "value": value,
+                    "confidence": 1.0,
+                    "provenance": {
+                        "data_origin": "MANUAL",
+                        "source": "OVP_CONNECTED_CHAIN",
+                    },
+                }
+            )
+
+        def seed_hypothesis(
+            run_id: str,
+            hypothesis_id: str,
+            hypothesis_type: str,
+            natural_key: str,
+        ) -> None:
+            self.db.create_hypothesis_record(
+                {
+                    "id": hypothesis_id,
+                    "run_id": run_id,
+                    "target": target,
+                    "hypothesis_type": hypothesis_type,
+                    "natural_key": natural_key,
+                    "statement": f"Canonical connected-chain hypothesis: {hypothesis_type}",
+                    "status": "OPEN",
+                    "confidence": 0.99,
+                    "rationale": "Evidence-backed canonical acceptance prerequisite",
+                }
+            )
+
+        def assert_connected_execution(
+            run_id: str,
+            result: dict[str, Any],
+            expected_collectors: set[str],
+            grant_id: str,
+            observation_count_before: int,
+        ) -> None:
+            executed = {
+                item["collector"]
+                for item in result["selected_actions"]
+                if str(item["status"]).startswith("EXECUTED")
+            }
+            self.assertTrue(
+                expected_collectors.issubset(executed),
+                f"Expected real registry/worker executions {expected_collectors}; got {executed}",
+            )
+            self.assertFalse(
+                any(item["status"] == "SKIPPED_CONTEXT" for item in result["selected_actions"])
+            )
+
+            rows = self.db.planner_decisions_for_run(run_id)
+            for collector in expected_collectors:
+                selected_rows = [
+                    row
+                    for row in rows
+                    if row["collector_name"] == collector
+                    and row["decision"] == "SELECTED"
+                ]
+                self.assertTrue(
+                    selected_rows,
+                    f"{collector} must have a persisted SELECTED planner decision",
+                )
+                state = json.loads(str(selected_rows[0]["input_state_json"]))
+                semantics = execution_semantics_for_collector(collector)
+                self.assertIsNotNone(semantics)
+                self.assertEqual(
+                    set(state["operation_methods"]),
+                    set(semantics.methods),
+                )
+                self.assertTrue(state["is_mutation"])
+                self.assertTrue(state["policy"]["mutation_allowed"])
+                self.assertEqual(
+                    state["policy"]["execution_grant_id"],
+                    grant_id,
+                )
+
+            after_snapshot = self.db.adaptive_graph_snapshot(run_id)
+            self.assertGreater(
+                len(after_snapshot["observations"]),
+                observation_count_before,
+                "Worker outcomes must normalize and persist new observations",
+            )
+            self.assertFalse(result["readback"]["foreign_key_issues"])
+
+        # ------------------------------------------------------------------
+        # Capabilities 12-15: Evidence -> Planner -> Policy -> RunService ->
+        # real Registry -> concrete workers -> Normalizer -> SQLite.
+        # ------------------------------------------------------------------
+        bl_run = "run-connected-business-logic"
+        bl_grant = "grant-connected-business-logic"
+        seed_run(bl_run)
+        invariants = [
+            (
+                "inv-connected-sequence",
+                "SEQUENCE",
+                "/api/checkout/confirm",
+                {
+                    "prerequisite_operation": "/api/cart/review",
+                },
+            ),
+            (
+                "inv-connected-replay",
+                "SINGLE_USE",
+                "/api/promotions/redeem",
+                {"is_single_use": True},
+            ),
+            (
+                "inv-connected-limit",
+                "LIMIT",
+                "/api/cart/items",
+                {"min_value": 1.0, "max_value": 10.0},
+            ),
+            (
+                "inv-connected-approval",
+                "APPROVAL",
+                "/api/purchase_orders/approve",
+                {"allowed_roles": ["MANAGER", "DIRECTOR"]},
+            ),
+        ]
+        for invariant_id, rule_type, operation, extra in invariants:
+            seed_observation(
+                bl_run,
+                "WORKFLOW_INVARIANT_OBSERVED",
+                invariant_id,
+                {
+                    "id": invariant_id,
+                    "invariant_id": invariant_id,
+                    "rule_type": rule_type,
+                    "target_operation": operation,
+                    "description": f"Observed {rule_type} invariant",
+                    **extra,
+                },
+            )
+        for hypothesis_id, hypothesis_type in [
+            ("hypo-connected-sequence", "SEQUENCE_INVARIANT_SUSPECTED"),
+            ("hypo-connected-replay", "REPLAY_SUSPECTED"),
+            ("hypo-connected-limit", "LIMIT_INVARIANT_SUSPECTED"),
+            ("hypo-connected-approval", "APPROVAL_CHAIN_SUSPECTED"),
+        ]:
+            seed_hypothesis(
+                bl_run,
+                hypothesis_id,
+                hypothesis_type,
+                f"{target}:{hypothesis_type.lower()}",
+            )
+
+        bl_before = len(self.db.adaptive_graph_snapshot(bl_run)["observations"])
+        bl_service = AdaptiveRunService(
+            self.db,
+            self.settings,
+            actor="ovp-connected-chain",
+            authorized_validation_allowed=True,
+            policy_profile="BUSINESS_LOGIC_VALIDATION",
+            mutation_allowed=True,
+            execution_grant_id=bl_grant,
+            runtime_context={"http_executor": _mock_network_response},
+        )
+        bl_result = asyncio.run(
+            bl_service.continue_run(
+                run_id=bl_run,
+                target=target,
+                criticality="HIGH",
+                request=ScanRequest(domain=target),
+                material_delta={
+                    "added_observations": [
+                        "inv-connected-sequence",
+                        "inv-connected-replay",
+                        "inv-connected-limit",
+                        "inv-connected-approval",
+                    ]
+                },
+            )
+        )
+        assert_connected_execution(
+            bl_run,
+            bl_result,
+            {
+                "sequence_prereq_validator",
+                "replay_idempotency_validator",
+                "limit_boundary_validator",
+                "approval_state_validator",
+            },
+            bl_grant,
+            bl_before,
+        )
+
+        # ------------------------------------------------------------------
+        # Capability 16: real evidence-backed exploitability hypothesis through
+        # the same Planner -> Policy -> Registry -> Worker chain.
+        # ------------------------------------------------------------------
+        exp_run = "run-connected-exploitability"
+        exp_grant = "grant-connected-exploitability"
+        seed_run(exp_run)
+        seed_observation(
+            exp_run,
+            "EXPLOITABILITY_HYPOTHESIS",
+            "finding-connected-sqli",
+            {
+                "finding_id": "finding-connected-sqli",
+                "finding_type": "SQLI",
+                "target_endpoint": "https://example.com/api/v1/users/1",
+                "claimed_weakness": "SQL_INJECTION",
+                "expected_impact": "INTEGRITY",
+            },
+        )
+        seed_hypothesis(
+            exp_run,
+            "hypo-connected-exploitability",
+            "EXPLOITABILITY_SUSPECTED",
+            f"{target}:/api/v1/users/1",
+        )
+        exp_before = len(self.db.adaptive_graph_snapshot(exp_run)["observations"])
+        exp_service = AdaptiveRunService(
+            self.db,
+            self.settings,
+            actor="ovp-connected-chain",
+            authorized_validation_allowed=True,
+            policy_profile="CONTROLLED_EXPLOITABILITY",
+            mutation_allowed=True,
+            execution_grant_id=exp_grant,
+            runtime_context={"http_executor": _mock_network_response},
+        )
+        exp_result = asyncio.run(
+            exp_service.continue_run(
+                run_id=exp_run,
+                target=target,
+                criticality="HIGH",
+                request=ScanRequest(domain=target),
+                material_delta={"added_observations": ["finding-connected-sqli"]},
+            )
+        )
+        assert_connected_execution(
+            exp_run,
+            exp_result,
+            {"controlled_exploitability_prover"},
+            exp_grant,
+            exp_before,
+        )
+
+        # ------------------------------------------------------------------
+        # Capability 17: persisted lifecycle/remediation evidence through the
+        # connected policy-governed retest chain.
+        # ------------------------------------------------------------------
+        retest_run = "run-connected-retest"
+        retest_grant = "grant-connected-retest"
+        seed_run(retest_run)
+        seed_observation(
+            retest_run,
+            "FINDING_LIFECYCLE_RECORD",
+            "finding-connected-retest",
+            {
+                "finding_id": "finding-connected-retest",
+                "finding_type": "SQLI",
+                "remediation_claim": {
+                    "note": "Parameterized query deployed",
+                    "code_ref": "commit-connected-remediation",
+                    "affected_version": "1.9.1",
+                },
+            },
+        )
+        seed_hypothesis(
+            retest_run,
+            "hypo-connected-retest",
+            "RETEST_PENDING_REQUIRES_VALIDATION",
+            f"{target}:finding-connected-retest",
+        )
+        retest_before = len(
+            self.db.adaptive_graph_snapshot(retest_run)["observations"]
+        )
+        retest_service = AdaptiveRunService(
+            self.db,
+            self.settings,
+            actor="ovp-connected-chain",
+            authorized_validation_allowed=True,
+            policy_profile="CONTINUOUS_RETEST",
+            mutation_allowed=True,
+            execution_grant_id=retest_grant,
+            runtime_context={"http_executor": _mock_network_response},
+        )
+        retest_result = asyncio.run(
+            retest_service.continue_run(
+                run_id=retest_run,
+                target=target,
+                criticality="HIGH",
+                request=ScanRequest(domain=target),
+                material_delta={
+                    "added_observations": ["finding-connected-retest"],
+                    "retest_requested": True,
+                },
+            )
+        )
+        assert_connected_execution(
+            retest_run,
+            retest_result,
+            {"targeted_retest_executor"},
+            retest_grant,
+            retest_before,
+        )
+
     def test_continuous_retest_full_lifecycle_closure_and_regression(self) -> None:
         """Test complete 5-stage lifecycle: OPEN -> REMEDIATION_REPORTED -> CLOSED_VERIFIED -> REGRESSED -> REOPENED."""
         from backend.adaptive.retest_contracts import (

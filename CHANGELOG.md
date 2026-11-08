@@ -2,6 +2,14 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.9.1] — 2026-11-08
+
+### Connected Advanced Production-Chain Acceptance
+- Added a canonical connected-chain regression for capabilities 12–17 that starts from persisted evidence and open hypotheses, executes the real DeterministicPlanner and PolicyGate, persists planner traces, flows through AdaptiveRunService and the real registry, executes concrete workers, normalizes results, and proves SQLite readback.
+- Outbound HTTP is replaced only at the lowest transport boundary; no mock collector runner is used.
+- The test verifies exact worker method/mutation semantics and authoritative execution-grant identity from persisted planner input state.
+- Business Logic, Controlled Exploitability, and Continuous Retest prerequisites are evidence-backed; no worker fallback objects are accepted as closure evidence.
+
 ## [1.9.0] — 2026-11-08
 
 ### Forensic Closure Hardening — Policy Truth, Execution Grants & Release Provenance

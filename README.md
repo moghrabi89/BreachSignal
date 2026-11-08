@@ -1,9 +1,9 @@
-# BreachSignal v1.9.0
+# BreachSignal v1.9.1
 
 > **Sovereign Cyber Threat Intelligence, Business Logic Intelligence, Controlled Exploitability & Continuous Retest Platform**
 
 [![Python 3.11 | 3.12 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
-[![Release v1.9.0](https://img.shields.io/badge/release-v1.9.0-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.9.0)
+[![Release v1.9.1](https://img.shields.io/badge/release-v1.9.1-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.9.1)
 [![CI Pipeline](https://img.shields.io/badge/CI%20Pipeline-7%2F7%20PASS-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
