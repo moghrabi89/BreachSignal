@@ -56,7 +56,7 @@ def _canonical_json(payload: Any) -> str:
 
 
 def _sha256(payload: Any) -> str:
-    return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
+    return hashlib.sha256(_canonical_json(payload).encode()).hexdigest()
 
 
 def _json_list(value: Any) -> list[str]:
@@ -162,24 +162,33 @@ class RoadmapCandidateService:
         mapping_id: str | None,
         limit: int,
     ) -> list[sqlite3.Row]:
-        clauses = [
-            "m.verdict IN ('GAP','PARTIAL')",
-            "NOT EXISTS (SELECT 1 FROM cci_mappings newer "
-            "WHERE newer.supersedes_mapping_id = m.id)",
-        ]
-        params: list[Any] = []
         if mapping_id:
-            clauses.append("m.id = ?")
-            params.append(mapping_id)
-        params.append(limit)
+            return conn.execute(
+                """
+                SELECT m.* FROM cci_mappings m
+                WHERE m.verdict IN ('GAP','PARTIAL')
+                  AND m.id = ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM cci_mappings newer
+                      WHERE newer.supersedes_mapping_id = m.id
+                  )
+                ORDER BY m.created_at DESC,m.id
+                LIMIT ?
+                """,
+                (mapping_id, limit),
+            ).fetchall()
         return conn.execute(
-            f"""
+            """
             SELECT m.* FROM cci_mappings m
-            WHERE {" AND ".join(clauses)}
+            WHERE m.verdict IN ('GAP','PARTIAL')
+              AND NOT EXISTS (
+                  SELECT 1 FROM cci_mappings newer
+                  WHERE newer.supersedes_mapping_id = m.id
+              )
             ORDER BY m.created_at DESC,m.id
             LIMIT ?
             """,
-            tuple(params),
+            (limit,),
         ).fetchall()
 
     @staticmethod
@@ -227,18 +236,21 @@ class RoadmapCandidateService:
         reasons: list[str] = []
         if not evidence_ids:
             return ["No persisted supporting evidence backs this comparison."], False
-        placeholders = ",".join("?" for _ in evidence_ids)
-        rows = conn.execute(
-            f"""
-            SELECT e.id,e.freshness_state,e.confidence,e.extraction_method,
-                   c.classification,c.contradiction_state
-            FROM cci_evidence e
-            JOIN cci_claims c ON c.id = e.claim_id
-            WHERE e.id IN ({placeholders})
-            """,
-            tuple(evidence_ids),
-        ).fetchall()
-        if len(rows) != len(set(evidence_ids)):
+        wanted = set(evidence_ids)
+        rows = [
+            row
+            for row in conn.execute(
+                """
+                SELECT e.id,e.freshness_state,e.confidence,e.extraction_method,
+                       c.classification,c.contradiction_state
+                FROM cci_evidence e
+                JOIN cci_claims c ON c.id = e.claim_id
+                ORDER BY e.id
+                """
+            ).fetchall()
+            if str(row["id"]) in wanted
+        ]
+        if len(rows) != len(wanted):
             reasons.append("One or more supporting evidence IDs cannot be read back.")
         reproduced = False
         for row in rows:
@@ -262,17 +274,20 @@ class RoadmapCandidateService:
         evidence_reproduced: bool,
     ) -> RoadmapReproducibilityState:
         if run_ids:
-            placeholders = ",".join("?" for _ in run_ids)
-            rows = conn.execute(
-                f"""
-                SELECT r.id,r.status,r.reproduced_against_run_id,
-                       result.expected_outcome_match
-                FROM cci_benchmark_runs r
-                JOIN cci_benchmark_results result ON result.run_id = r.id
-                WHERE r.id IN ({placeholders})
-                """,
-                tuple(run_ids),
-            ).fetchall()
+            wanted = set(run_ids)
+            rows = [
+                row
+                for row in conn.execute(
+                    """
+                    SELECT r.id,r.status,r.reproduced_against_run_id,
+                           result.expected_outcome_match
+                    FROM cci_benchmark_runs r
+                    JOIN cci_benchmark_results result ON result.run_id = r.id
+                    ORDER BY r.id
+                    """
+                ).fetchall()
+                if str(row["id"]) in wanted
+            ]
             if any(
                 str(row["status"]) == "COMPLETED"
                 and bool(row["expected_outcome_match"])
@@ -717,27 +732,23 @@ class RoadmapCandidateService:
         conn: sqlite3.Connection,
         candidate: sqlite3.Row,
     ) -> bool:
-        evidence_ids = _json_list(candidate["evidence_ids_json"])
-        clauses = ["mapping_id = ?", "score_id = ?"]
-        params: list[Any] = [candidate["mapping_id"], candidate["score_id"]]
-        if evidence_ids:
-            placeholders = ",".join("?" for _ in evidence_ids)
-            clauses.append(f"evidence_id IN ({placeholders})")
-            params.extend(evidence_ids)
-        params.append(candidate["created_at"])
-        return (
-            conn.execute(
-                f"""
-                SELECT 1 FROM cci_material_deltas
-                WHERE material = 1
-                  AND ({" OR ".join(clauses)})
-                  AND created_at > ?
-                LIMIT 1
-                """,
-                tuple(params),
-            ).fetchone()
-            is not None
-        )
+        evidence_ids = set(_json_list(candidate["evidence_ids_json"]))
+        rows = conn.execute(
+            """
+            SELECT mapping_id,score_id,evidence_id
+            FROM cci_material_deltas
+            WHERE material = 1 AND created_at > ?
+            """,
+            (candidate["created_at"],),
+        ).fetchall()
+        for row in rows:
+            if row["mapping_id"] == candidate["mapping_id"]:
+                return True
+            if candidate["score_id"] is not None and row["score_id"] == candidate["score_id"]:
+                return True
+            if row["evidence_id"] is not None and str(row["evidence_id"]) in evidence_ids:
+                return True
+        return False
 
     def decide(
         self,
@@ -829,30 +840,65 @@ class RoadmapCandidateService:
     ) -> RoadmapCandidatePage:
         bounded_limit = max(1, min(int(limit), 200))
         bounded_offset = max(0, int(offset))
-        clauses: list[str] = []
-        params: list[Any] = []
-        if status is not None:
-            clauses.append("status = ?")
-            params.append(status.value)
-        if policy_state is not None:
-            clauses.append("policy_state = ?")
-            params.append(policy_state.value)
-        where = " WHERE " + " AND ".join(clauses) if clauses else ""
         with self.db._read() as conn:
-            total = int(
-                conn.execute(
-                    f"SELECT COUNT(*) FROM cci_roadmap_candidates{where}",
-                    tuple(params),
-                ).fetchone()[0]
-            )
-            rows = conn.execute(
-                f"""
-                SELECT * FROM cci_roadmap_candidates{where}
-                ORDER BY priority_score DESC,created_at DESC,id
-                LIMIT ? OFFSET ?
-                """,
-                tuple([*params, bounded_limit, bounded_offset]),
-            ).fetchall()
+            if status is not None and policy_state is not None:
+                count_row = conn.execute(
+                    """
+                    SELECT COUNT(*) FROM cci_roadmap_candidates
+                    WHERE status = ? AND policy_state = ?
+                    """,
+                    (status.value, policy_state.value),
+                ).fetchone()
+                rows = conn.execute(
+                    """
+                    SELECT * FROM cci_roadmap_candidates
+                    WHERE status = ? AND policy_state = ?
+                    ORDER BY priority_score DESC,created_at DESC,id
+                    LIMIT ? OFFSET ?
+                    """,
+                    (status.value, policy_state.value, bounded_limit, bounded_offset),
+                ).fetchall()
+            elif status is not None:
+                count_row = conn.execute(
+                    "SELECT COUNT(*) FROM cci_roadmap_candidates WHERE status = ?",
+                    (status.value,),
+                ).fetchone()
+                rows = conn.execute(
+                    """
+                    SELECT * FROM cci_roadmap_candidates
+                    WHERE status = ?
+                    ORDER BY priority_score DESC,created_at DESC,id
+                    LIMIT ? OFFSET ?
+                    """,
+                    (status.value, bounded_limit, bounded_offset),
+                ).fetchall()
+            elif policy_state is not None:
+                count_row = conn.execute(
+                    "SELECT COUNT(*) FROM cci_roadmap_candidates WHERE policy_state = ?",
+                    (policy_state.value,),
+                ).fetchone()
+                rows = conn.execute(
+                    """
+                    SELECT * FROM cci_roadmap_candidates
+                    WHERE policy_state = ?
+                    ORDER BY priority_score DESC,created_at DESC,id
+                    LIMIT ? OFFSET ?
+                    """,
+                    (policy_state.value, bounded_limit, bounded_offset),
+                ).fetchall()
+            else:
+                count_row = conn.execute(
+                    "SELECT COUNT(*) FROM cci_roadmap_candidates"
+                ).fetchone()
+                rows = conn.execute(
+                    """
+                    SELECT * FROM cci_roadmap_candidates
+                    ORDER BY priority_score DESC,created_at DESC,id
+                    LIMIT ? OFFSET ?
+                    """,
+                    (bounded_limit, bounded_offset),
+                ).fetchall()
+            total = int(count_row[0]) if count_row is not None else 0
             items = [self._candidate_from_row(conn, row) for row in rows]
         return RoadmapCandidatePage(
             items=items,

@@ -56,10 +56,10 @@ class CciRoadmapTests(unittest.TestCase):
                     'src-roadmap','src-roadmap','Roadmap fixture','AUTHORIZED_ENVIRONMENT',
                     'AUTHORIZED_OBSERVED_ENV','urn:cci:roadmap:source',
                     'Deterministic Phase 8 fixture','HEALTHY','CURRENT','ALLOW',
-                    'fixture','test',?,?,?
+                    'fixture','test',?,?
                 )
                 """,
-                (now, now, now),
+                (now, now),
             )
             conn.execute(
                 """
