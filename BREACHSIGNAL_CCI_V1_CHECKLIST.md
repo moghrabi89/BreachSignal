@@ -841,3 +841,76 @@ Phase 6 implementation status = NOT STARTED
 
 Canonical Google Drive synchronization and post-write readback must record the final Phase 5 closure HEAD, exact-head CI, 494/494 tests, 85% coverage, Schema v15, experimental-data note, preserved OVP 17/17 state, and Phase 6 as the next authorized state.
 
+---
+
+## 20. Phase 6 — Comparative Scoring
+
+**Execution status:** CLOSED / PASS — FULL CI + BROWSER / CONTAINER VERIFIED  
+**Entry HEAD:** `1c292d42a1496165e62bebd8714168333b02ea3d`  
+**Implementation verification HEAD:** `efb7642417f87557b840f9270719c0454b7f4d7f`  
+**Target schema:** SQLite v16  
+**Data note:** current database content is experimental/test data; score evidence remains fail-honest.  
+**Scope discipline:** scoring + immutable regression snapshots only; no Phase 7 material-delta scheduling.
+
+### Implemented deliverables
+
+- Server-owned `CCI_SCORE_V1` profile over all 11 canonical dimensions; weights total 100.
+- Critical dimensions: `EVIDENCE_OUTPUT`, `SAFETY_GOVERNANCE`, `STOP_CONDITION`, `RETEST_BEHAVIOR`.
+- Dimension position values are separate from confidence: verified absence=0, partial=25, equivalent=50, benchmark-qualified superiority=100.
+- UNKNOWN/non-current/open-contradiction/under-confidence/unqualified-superiority dimensions retain `score=null`.
+- Any unverified critical dimension forces `BLOCKED_UNVERIFIED` and withholds aggregate.
+- Non-critical uncertainty yields `PARTIAL` plus explicit coverage rather than hidden normalization.
+- Mapping/profile idempotency and deterministic score identity.
+- Immutable same-subject sequence snapshots and regression state.
+- SQLite v16 additive transaction with exactly `cci_scores` + `cci_snapshots`.
+- Authenticated list/detail/summary API; Admin-only score creation and audit event.
+- Pure-DOM Comparative Scorecards with evidence/benchmark drill-down.
+- Deterministic `CCI-FIX-009`, migration, API/RBAC, idempotency, regression and backup/restore tests.
+- Chromium score creation/readback/reload and critical-blocker assertions.
+
+### Phase 6 truth invariants
+
+```text
+unknown != zero
+stale != zero
+contradiction != zero
+confidence != capability position
+weighted aggregate != permission to hide uncertainty
+critical unverified dimension => aggregate WITHHELD
+noncritical unknown => PARTIAL + explicit coverage
+snapshot regression != Phase 7 material delta
+experimental DB content != production provenance
+```
+
+### Closure evidence — 2026-11-08
+
+- Implementation CI: `42482456046` — **8/8 PASS**.
+- Release provenance: `42482665635` — **SUCCESS**.
+- Python 3.11 / 3.12 / 3.13: PASS.
+- Compile / Ruff / MyPy: PASS.
+- Full unit/integration suite: **503/503 PASS**.
+- Coverage: **85%** — 14,066 statements / 2,078 missed.
+- Security gates (pip-audit + Bandit + secret check): PASS.
+- SBOM: PASS.
+- Provider profiles: PASS.
+- Container build: PASS.
+- Chromium Browser E2E: PASS.
+- SQLite v15 → v16 preservation + exactly two Phase 6 tables: PASS.
+- Score idempotency, critical aggregate withholding, non-critical partial coverage, snapshot regression and backup/restore: PASS.
+- Phase 7+ `cci_material_deltas` / roadmap candidate tables absent: PASS.
+- OVP 17/17 closure preserved: PASS.
+
+Environment-incompatible canonical tests: **NONE**.
+
+### Closure judgment
+
+```text
+BreachSignal CCI v1 — Phase 6 Comparative Scoring = CLOSED / PASS
+Schema = v16
+OVP 17/17 closure = PRESERVED
+Next authorized action = Phase 7 — Market Delta and Freshness Tracking
+Phase 7 implementation status = NOT STARTED
+```
+
+Canonical Google Drive synchronization and post-write readback must bind the final Phase 6 closure HEAD, exact-head CI, tests, coverage, Schema v16, experimental-data note, preserved OVP closure, and Phase 7 as the next authorized state.
+

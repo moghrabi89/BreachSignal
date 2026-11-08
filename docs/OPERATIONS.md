@@ -407,3 +407,19 @@ Schema v15 adds the three benchmark tables transactionally over v14. Rollback re
 
 Fixtures are immutable by `fixture_id + fixture_version`; changed content requires a new version. The runner is synchronous, local, numeric, deterministic and bounded to 64 paired samples. It uses no shell, subprocess, network, external target, provider, randomness, or system-clock input in semantic result calculation. Reproducibility requires a distinct persisted run with the same semantic result SHA-256. `EXPECTATION_MISMATCH` is retained and cannot promote a mapping. Experimental database rows do not relax migration, integrity, audit, backup or fail-honest verdict controls.
 
+### CCI Phase 6 scoring migration and operations
+
+Schema v16 transactionally adds `cci_scores` and `cci_snapshots` over v15. Rollback remains restore-from-verified-backup. Scores and snapshots are immutable; the API exposes no update/delete path.
+
+Operational invariants:
+
+- score creation references an existing immutable mapping;
+- the scoring profile is fixed in the server as `CCI_SCORE_V1`;
+- the same mapping/profile is idempotent and returns the same score/snapshot;
+- UNKNOWN/non-current/contradicted/under-confidence dimensions retain `score=null`;
+- any unverified critical dimension withholds the aggregate rather than converting uncertainty to zero;
+- non-critical uncertainty lowers explicit coverage and produces `PARTIAL`;
+- snapshot comparison is same-subject only and preserves sequence/history;
+- Phase 7 material-delta tables, scheduling, TTL revalidation and candidate generation remain unavailable;
+- experimental database content does not weaken evidence, migration, backup, audit, or fail-honest score controls.
+

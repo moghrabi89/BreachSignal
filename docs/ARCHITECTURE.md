@@ -51,11 +51,11 @@ Request
 
 ## Persistence
 
-SQLite schema version **15** is the source of truth. Important tables include
+SQLite schema version **16** is the source of truth. Important tables include
 `assets`, `threats`, `stealers`, `iab_listings`, `scan_jobs`,
 `admin_users`, `sessions`, `login_attempts`, `api_keys`,
 `rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`, `dlq_tasks`, and
-`webhook_replay`, `provider_deliveries`, `cci_sources`, `cci_source_revisions`, `cci_capabilities`, `cci_capability_aliases`, `cci_claims`, `cci_evidence`, `cci_contradictions`, `cci_mappings`, `cci_benchmark_definitions`, `cci_benchmark_runs`, and `cci_benchmark_results`. Schema v11 preserves the active Adaptive Intelligence
+`webhook_replay`, `provider_deliveries`, `cci_sources`, `cci_source_revisions`, `cci_capabilities`, `cci_capability_aliases`, `cci_claims`, `cci_evidence`, `cci_contradictions`, `cci_mappings`, `cci_benchmark_definitions`, `cci_benchmark_runs`, `cci_benchmark_results`, `cci_scores`, and `cci_snapshots`. Schema v11 preserves the active Adaptive Intelligence
 v1 state: `adaptive_runs`, `entities`, `relationships`, `observations`,
 `evidence_links`, `hypotheses`, `hypothesis_evidence`, `execution_policies`,
 `planner_candidates`, `planner_decisions`, and `planner_traces`. Provider delivery idempotency/readback is durable in the same SQLite SSOT.
@@ -510,4 +510,26 @@ Immutable numeric fixture
 ```
 
 No command runner, network request, provider call, external product execution, or target mutation exists in Phase 5. Reproduced results may support `SUPERIOR` only for the exact capability pair, dimension, fixture/version/config and current evidence state.
+
+## CCI Phase 6 — Comparative Scoring and Snapshots
+
+Schema v16 adds exactly `cci_scores` and `cci_snapshots`. Phase 7 `cci_material_deltas` and Phase 8 roadmap-candidate tables remain deferred.
+
+```text
+persisted mapping
+→ server-owned CCI_SCORE_V1 profile
+→ per-dimension verification gate
+→ confidence/freshness/contradiction preservation
+→ qualifying benchmark binding for SUPERIOR
+→ critical-dimension blocker check
+→ aggregate or WITHHELD
+→ immutable score
+→ immutable sequence snapshot
+→ regression comparison
+→ API/UI evidence drill-down
+```
+
+The scoring profile is not client-configurable. Its dimension weights sum to 100, but the aggregate is secondary to the dimension evidence. `EVIDENCE_OUTPUT`, `SAFETY_GOVERNANCE`, `STOP_CONDITION`, and `RETEST_BEHAVIOR` are critical: any unverified critical dimension forces `BLOCKED_UNVERIFIED` and `aggregate_score = null`. An unverified non-critical dimension yields explicit partial coverage rather than being normalized to zero or silently dropped.
+
+Snapshots compare immutable scores for the same reference/BreachSignal capability pair. Phase 6 records regression state only; it does not schedule revalidation, emit material-delta events, or generate roadmap candidates.
 

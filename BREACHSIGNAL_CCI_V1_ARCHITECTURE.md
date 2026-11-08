@@ -65,10 +65,8 @@ The directory is not created in Phase 0 because runtime implementation is not au
 
 ## 4. Persistence boundary
 
-CCI persistence is staged by phase rather than pre-creating future tables. Schema v11 introduced `cci_sources` and `cci_source_revisions`; Schema v12 introduced `cci_capabilities` and `cci_capability_aliases`; Schema v13 introduced only `cci_claims`, `cci_evidence`, and `cci_contradictions`; Schema v14 introduces only `cci_mappings`. Future tables remain deferred until their owning phase:
-`cci_benchmark_definitions`, `cci_benchmark_runs`, `cci_benchmark_results`,
-`cci_scores`, `cci_snapshots`, `cci_material_deltas`,
-`cci_roadmap_candidates`, `cci_candidate_decisions`.
+CCI persistence is staged by phase rather than pre-creating future tables. Schema v11 introduced `cci_sources` and `cci_source_revisions`; v12 added `cci_capabilities` and `cci_capability_aliases`; v13 added `cci_claims`, `cci_evidence`, and `cci_contradictions`; v14 added `cci_mappings`; v15 added `cci_benchmark_definitions`, `cci_benchmark_runs`, and `cci_benchmark_results`; v16 adds only `cci_scores` and `cci_snapshots`. Future tables remain deferred until their owning phase:
+`cci_material_deltas`, `cci_roadmap_candidates`, `cci_candidate_decisions`.
 
 Rules: additive migration only, explicit FKs/uniqueness, deterministic natural keys, restart reconstruction, verified backup/restore, and no sensitive raw evidence in read models.
 
@@ -202,4 +200,23 @@ Phase 5 advances persistence to SQLite Schema v15 and activates only `backend/cc
 The runner is not a generic execution engine. It consumes only immutable bounded numeric fixtures, performs deterministic arithmetic-mean comparison, applies persisted direction/tolerance, and hashes the semantic result. It has no network, command, provider or target-execution path.
 
 Phase 5 preserves ACRIP evidence-first and contradiction/negative-space rules: benchmark evidence cannot erase stale/unknown/contradicted dimensions; idempotency cannot fabricate reproducibility; source/benchmark count does not create confidence; and a reproduced result remains scoped to its fixture/version/config. Phase 6 scoring, Phase 7 delta scheduling and Phase 8 candidates remain unimplemented.
+
+## 14. Phase 6 implementation addendum
+
+Phase 6 activates only:
+
+- `backend/cci/scoring.py`;
+- server-owned `CCI_SCORE_V1` profile and strict score/snapshot contracts;
+- `cci_scores`;
+- `cci_snapshots`;
+- authenticated score list/detail/summary readback;
+- Admin-only score creation with audit event;
+- pure-DOM Comparative Scorecards with per-dimension evidence drill-down;
+- immutable same-subject regression comparison.
+
+The profile covers the 11 canonical Phase 4 dimensions. Capability-position values are 0 for verified absence, 25 for partial, 50 for equivalent and 100 for benchmark-qualified BreachSignal superiority. Confidence is not multiplied into this position number; it remains a separate evidence-strength gate, preventing a capability score from becoming a disguised confidence score.
+
+Critical dimensions are `EVIDENCE_OUTPUT`, `SAFETY_GOVERNANCE`, `STOP_CONDITION`, and `RETEST_BEHAVIOR`. UNKNOWN, non-current evidence, open material contradiction, insufficient confidence or unqualified superiority makes a dimension UNVERIFIED. If any critical dimension is unverified, the aggregate is withheld. Non-critical uncertainty remains visible via explicit coverage and `PARTIAL`.
+
+Snapshots are immutable comparisons, not Phase 7 delta events. Phase 6 does not implement freshness scheduling, `cci_material_deltas`, saturation decisions, or roadmap candidates.
 

@@ -691,3 +691,18 @@ Run requests use idempotency keys. Reusing a key returns the same run and does n
 
 `CapabilityMappingCreate.benchmark_run_ids` may unlock `SUPERIOR` only when each material superior dimension has a reproduced `COMPLETED`, expectation-matching `BREACHSIGNAL_SUPERIOR` run for the same capability pair/dimension, while evidence is CURRENT, contradiction-free and confidence >=0.85. The verdict is fixture-scoped, not universal superiority.
 
+## CCI Phase 6 — Comparative Scoring
+
+Routes:
+
+- `GET /api/cci/scores/summary`
+- `GET /api/cci/scores?score_state=...`
+- `POST /api/cci/scores` — Admin only; accepts only `mapping_id`
+- `GET /api/cci/scores/{score_id}`
+
+Callers cannot provide weights, dimension scores, confidence, freshness, blockers, aggregate values, or regression states. `CCI_SCORE_V1` is server-owned and derives each dimension from the persisted mapping plus qualifying Phase 5 benchmark evidence.
+
+Dimension states are fail-honest: UNKNOWN, stale/non-current evidence, open material contradiction, insufficient confidence, or an unqualified `BREACHSIGNAL_SUPERIOR` state produce an unverified dimension with `score=null`. Critical unverified dimensions withhold the aggregate entirely. Non-critical unverified dimensions remain visible through `PARTIAL` and `coverage_ratio`.
+
+Every persisted score has one immutable `cci_snapshots` record. Later scores for a superseding mapping of the same capability pair increment `sequence_no` and compare dimension scores, critical blockers, and coverage to classify `BASELINE/UNCHANGED/IMPROVED/REGRESSED/MIXED/INCOMPARABLE`. These are Phase 6 comparison semantics only; no Phase 7 material-delta scheduling occurs.
+

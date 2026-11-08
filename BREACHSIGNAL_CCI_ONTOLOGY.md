@@ -114,3 +114,9 @@ Runtime laws: caller never submits the final verdict; every persisted mapping re
 
 The resulting mapping verdict means only that BreachSignal is materially better for that governed dimension under that persisted fixture/version/config; it is not a universal or market-wide superiority statement.
 
+## 11. Phase 6 scoring semantics
+
+The canonical 11 mapping dimensions are scored independently under `CCI_SCORE_V1`; no new ontology dimension is introduced. A numeric dimension position exists only for a verified mapping state. UNKNOWN, stale/non-current, contradicted or under-confidence evidence remains unverified and retains no numeric score.
+
+The four critical dimensions are evidence output, safety/governance, stop condition, and retest behavior. An unverified critical dimension blocks the aggregate. This preserves the ontology rule that missing knowledge is a first-class state rather than an implicit zero or negative capability claim.
+

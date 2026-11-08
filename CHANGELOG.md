@@ -4,6 +4,16 @@ All notable changes to BreachSignal are documented here.
 
 ## [Unreleased] — Competitive Capability Intelligence (CCI) v1
 
+### Phase 6 — Comparative Scoring
+- Added SQLite Schema v16 with `cci_scores` and `cci_snapshots` only; Phase 7+ delta/candidate tables remain deferred.
+- Added server-owned `CCI_SCORE_V1` dimension weights and evidence-preserving per-dimension scorecards.
+- UNKNOWN, stale/non-current, material contradiction, under-confidence and unqualified superiority states remain unverified with no fabricated numeric value.
+- Critical unverified dimensions withhold the aggregate as `BLOCKED_UNVERIFIED`; non-critical uncertainty yields explicit `PARTIAL` coverage.
+- Added immutable same-subject score snapshots with baseline/unchanged/improved/regressed/mixed/incomparable regression comparison.
+- Added authenticated score read APIs, Admin-only score creation, audit events, pure-DOM scorecards/evidence drill-down, migration/backup/API and Chromium regressions.
+- Phase 6 verification: CI `42482456046` 8/8 PASS; 503/503 tests PASS; 85% coverage; release provenance `42482665635` SUCCESS.
+
+
 ### Phase 5 — Benchmark Registry and Reproducible Fixtures
 - Added SQLite Schema v15 with benchmark definitions, runs and results only.
 - Added immutable fixture/version hashing, bounded deterministic local execution, idempotency and semantic result hashing.

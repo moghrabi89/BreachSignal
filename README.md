@@ -320,7 +320,7 @@ BreachSignal/
 │   │       └── boundary_validator.py         # Session & CSRF boundary validator
 │   ├── auth.py                # Sessions, Argon2id, CSRF & single-admin logic
 │   ├── config.py              # Environment settings, validation & production guards
-│   ├── database.py            # SQLite WAL Schema v15, migrations & online backup
+│   ├── database.py            # SQLite WAL Schema v16, migrations & online backup
 │   ├── main.py                # FastAPI application factory, routes & TAXII endpoints
 │   ├── models.py              # Strict Pydantic domain models
 │   ├── security.py            # SSRF protection, HMAC signing & security headers
@@ -358,6 +358,10 @@ CCI Phase 4 adds deterministic evidence-backed capability mapping and gap analys
 ## CCI Benchmark Registry (Unreleased Phase 5)
 
 CCI Phase 5 adds SQLite Schema v15 with a deterministic local benchmark registry and fixture runner. Definitions bind immutable fixture ID/version/hash, capabilities, dimension, direction, tolerance, expected outcome and scope. Runs are idempotent and persist a semantic result hash; a distinct second run with the same fixture/config/result proves reproducibility. No benchmark invokes a network target or shell command. `SUPERIOR` requires current, contradiction-free strong evidence plus a reproduced expectation-matching benchmark and remains fixture-scoped.
+
+## CCI Comparative Scoring (Unreleased Phase 6)
+
+CCI Phase 6 advances SQLite to Schema v16 with `cci_scores` and `cci_snapshots` only. The server-owned `CCI_SCORE_V1` profile preserves all 11 comparison dimensions, confidence, freshness, contradiction state, evidence IDs and qualifying benchmark IDs. Unknown/stale/contradicted or under-confidence dimensions are never coerced to zero. If any governed critical dimension is unverified, the aggregate is withheld (`null`) and the score is `BLOCKED_UNVERIFIED`; non-critical missing dimensions remain visible through `PARTIAL` plus explicit coverage. Immutable snapshots compare successive mappings for the same capability pair and expose baseline/unchanged/improved/regressed/mixed state without creating Phase 7 material-delta records.
 
 ## Version Release History
 

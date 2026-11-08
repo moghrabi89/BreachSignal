@@ -71,3 +71,11 @@ Execution is local-data-only: no shell, subprocess, network, live vendor target,
 
 A benchmark qualifies only when it matches the mapping capability pair and material dimension, is `COMPLETED`, expectation-matching, reproduced, and yields `BREACHSIGNAL_SUPERIOR`. Mapping evidence must also be CURRENT, contradiction-free and >=0.85 confidence. This is fixture-scoped evidence, never a universal market-superiority claim.
 
+## 8. Phase 6 scoring fixture
+
+| ID | Fixture | Purpose | Expected semantic outcome |
+|---|---|---|---|
+| CCI-FIX-009 | `scoring_unknown_critical_v1.json` | prove aggregate fail-closed on an unverified critical score dimension | `BLOCKED_UNVERIFIED`; aggregate withheld |
+
+Phase 6 consumes qualifying Phase 5 benchmark IDs only for `BREACHSIGNAL_SUPERIOR` dimensions. Benchmark output does not override stale evidence, open contradiction, critical unknown state, or the server-owned score profile.
+
