@@ -17,7 +17,7 @@ Designed for security operations centers, sovereign enterprises, and critical in
 
 ```text
  ┌─────────────────────────────────────────────────────────────────────────────┐
- │                         BREACHSIGNAL v1.8.0 PLATFORM                        │
+ │                         BREACHSIGNAL v1.9.1 PLATFORM                        │
  ├──────────────────────────────────────┬──────────────────────────────────────┤
  │  SOVEREIGN CTI & ATTACK SURFACE      │  CONTINUOUS RETEST & VERIFIED CLOSURE│
  │  • Surface OSINT (DNS/TLS/HTTP)      │  • Authoritative Targeted Retesting  │

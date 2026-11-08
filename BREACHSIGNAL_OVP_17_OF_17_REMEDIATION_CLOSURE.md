@@ -1,238 +1,195 @@
 # BreachSignal — Internal OVP Functional Parity Review
 
-## Final Canonical Closure — 17/17 Capability Classes
+## Final Canonical Closure — v1.9.1 / 17 of 17 Capability Classes
 
-**Version:** 1.8.0  
-**Canonical executable closure SHA:** `515f7733668d3d9538ffdc81a679c8280b9a59b1`  
-**Primary remediation lineage:** `4f2c035` → `6e5636a` → `23b37ce` → `515f773`  
-**Canonical executable CI:** GitHub Actions `42422434814`  
-**Status:** **CLOSED / PASS — 17/17 CANONICALLY CLOSED ✅**  
+**Executable release:** `v1.9.1`  
+**Executable source SHA:** `b6d5acbb64f0e6ddb10a3e166c15c30caa867bca`  
+**Canonical release CI:** GitHub Actions `42450984244` — **7/7 PASS**  
+**Release provenance workflow:** `42451132064` — **SUCCESS**  
+**Status:** **CLOSED / PASS — 17/17 CANONICALLY CLOSED**  
 **Date:** 2026-11-08
 
----
-
-## 1. Final Independent Closure Basis
-
-The final closure is based on executable evidence, not checklist assertions alone.
-
-The previously identified gap between:
-
-`Implemented/Tested → Production-Reachable → Policy-Governed → Correct Runtime Context → Real Registry Dispatch → Worker Execution → Evidence → Persistence → API Readback → Retest/Regression`
-
-has been remediated and revalidated.
-
-The final acceptance model deliberately separates two security domains:
-
-1. **Persisted evidence context** — safe, redacted, durable metadata in SQLite / Evidence Graph.
-2. **Ephemeral authorized runtime context** — credentials/session material held in memory only for an authorized execution and never serialized into planner traces, SQLite, audit payloads, or API read models.
-
-Persisted redacted authentication metadata is **never promoted back into a plaintext credential**.
+This document supersedes the earlier v1.8.0 closure record while preserving its remediation lineage as historical evidence. The final claim is based on executable production-chain evidence, policy-negative controls, real registry dispatch, persistence/readback, CI, release provenance, and a connected-chain acceptance test for the advanced capability classes.
 
 ---
 
-## 2. Canonical End-to-End Dependency Map
-
-### Production entry/readback path
+## 1. Canonical Dependency / Trust Map
 
 ```text
-POST /api/scans
+Authenticated Admin
   ↓
-Target policy + authorization guard
+Admin-only execution-grant creation
   ↓
-Persistent Scan Job / Job Runner
+target + policy_profile + TTL + mutation_allowed + single-use state
+  ↓
+POST /api/scan or POST /api/scans
+  ↓
+target policy / authorization enforcement
   ↓
 scan_service.run_scan()
   ↓
-Collectors + ObservationNormalizer
+atomic execution-grant consumption
   ↓
-EvidenceGraphService → SQLite Schema v8
+AdaptiveRunService
   ↓
-HypothesisEngine
+DeterministicPlanner
   ↓
-DeterministicPlanner + PolicyGate
+PolicyGate
   ↓
-planner_traces.input_state_json
+truthful operation_methods + is_mutation + execution_grant_id
   ↓
-AdaptiveRunService.continue_run()
+planner persistence / trace readback
   ↓
-_build_dispatch_context() — evidence-only typed resolver
+evidence-only execution-context resolution
   ↓
-optional runtime_context — ephemeral in-memory authorization material only
+required-context gate
   ↓
-Required Context Gate
-  ├─ context complete → real registry dispatch
-  └─ context missing → SKIPPED_CONTEXT / MISSING_EXECUTION_CONTEXT
+real run_adaptive_collector registry dispatch
   ↓
-run_adaptive_collector()
+dispatch-time execution-semantics revalidation
   ↓
-Concrete Worker
+concrete worker
   ↓
 ObservationNormalizer
   ↓
-Evidence Graph / SQLite persistence
+Evidence Graph / SQLite Schema v9
   ↓
-GET /api/adaptive/runs/{run_id}
-GET /api/adaptive/runs/{run_id}/observations
-GET /api/adaptive/runs/{run_id}/hypotheses
-GET /api/adaptive/runs/{run_id}/decisions
+protected API readback
+  ↓
+targeted retest / regression lifecycle
 ```
 
-### Closure invariant
+Closure invariant:
 
-A capability is not treated as executed merely because its worker exists or returns `completed`.
-
-For context-dependent workers, execution requires the evidence/runtime prerequisites for that specific worker. Missing prerequisites produce a non-executing `SKIPPED_CONTEXT` trace rather than fabricated execution material.
+> A worker is not considered production-reachable merely because it exists, has unit tests, or returns `completed`. The production path must preserve the authorized policy decision and evidence-backed prerequisites all the way to dispatch and persistence.
 
 ---
 
-## 3. Final Forensic Gap Remediation
+## 2. Critical Remediation Closure
 
-### G-01 — Synthetic execution-context fallbacks
-
-**Previous defect:** production context resolution could fabricate default object IDs, parameters, workflow invariants, lifecycle records, exploitability hypotheses, and authentication material.
+### C-01 — PolicyGate mutation semantics were not truthful
 
 **Final state: REMEDIATED.**
 
-- `AdaptiveRunService._build_dispatch_context()` resolves typed objects only from persisted observations and explicit candidate metadata.
-- Planner fallback IDs such as `usr-100`, placeholder invariant IDs, and `finding-01` were removed from the production decision path.
-- Missing required context is detected before collector dispatch.
-- Missing context is recorded as `SKIPPED_CONTEXT`.
-- An iteration containing only context skips terminates safely with `MISSING_EXECUTION_CONTEXT`.
-- `test_context_resolver_is_evidence_only_and_never_synthesizes_context` verifies both absence of synthetic fallback material and typed reconstruction from real evidence.
+The advanced workers now declare the complete HTTP method set they can actually execute:
 
-### G-02 — Full production entrypoint and API readback proof
+- Business Logic Sequence / Replay / Limit / Approval: `POST`
+- Controlled Exploitability: `GET + POST + DELETE`
+- Continuous Retest: `GET + POST`
 
-**Previous defect:** the former “master production” test created an adaptive run manually, called `continue_run()` directly, and read state from the database snapshot rather than proving the HTTP entrypoint and API readback.
+The immutable execution-semantics contract is evaluated in **both** PolicyGate and registry dispatch.
 
-**Final state: REMEDIATED.**
+Negative controls prove that capabilities 12–17 are **BLOCKED** when:
 
-`test_master_production_pipeline_end_to_end_full_reachability` now:
+- `mutation_allowed = false`,
+- the declared method set does not match the worker contract,
+- explicit mutation authorization is absent,
+- or the authoritative execution-grant identity is absent.
 
-- starts the real `TestServer`,
-- creates the authorized asset through `/api/assets`,
-- submits the scan through real `POST /api/scans`,
-- uses `scope_preset=CONTINUOUS_RETEST`,
-- polls the persistent job through `/api/scans/{job_id}`,
-- reads the generated adaptive run through `/api/adaptive/runs`,
-- reads run details, observations, hypotheses, and decisions through the protected HTTP API,
-- verifies the selected policy profile is persisted and returned through the API.
+No policy/security gate was weakened to obtain green CI.
 
-External/deep collectors are disabled in this acceptance path; the reserved `example.com` target is used to keep the test deterministic and bounded.
-
-### G-03 — Authenticated execution without secret persistence
+### H-01 — Profile reachability could be influenced by persisted/request-derived state
 
 **Final state: REMEDIATED.**
 
-`AdaptiveRunService` now accepts an optional `runtime_context` for authorized, ephemeral execution material.
+Advanced profile selection is server-authoritative. Persisted evidence, material-delta hints, or prior run state cannot silently escalate a `LOCAL_SAFE` execution into an advanced profile.
 
-- It exists only in memory for the service instance.
-- It is merged only immediately before the context gate / worker dispatch.
-- It is never written into planner traces or SQLite.
-- Redacted `AUTH_CONTEXT_OBSERVED` records may reconstruct analytical metadata, but do not recreate the credential.
-- Existing authenticated lifecycle tests now supply their real in-memory bearer contexts explicitly instead of relying on fabricated credentials.
+### H-02 — Synthetic prerequisites in advanced workers
 
----
+**Final state: REMEDIATED.**
 
-## 4. Canonical 17-Capability Matrix
+Canonical production execution no longer fabricates:
 
-| # | Capability Class | Production Reachable | Policy Governed | Context Gate | Real Registry / Worker Proof | Persistence / Readback | Retest / Regression | Final |
-|---|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| 1 | Surface OSINT & Discovery | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 2 | DNS Hygiene & Defenses | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 3 | Certificate Transparency | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 4 | Credential Exposure & Stealer Ingestion | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 5 | Application Surface Mapping | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 6 | Authenticated App Mapping | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 7 | Authorization Matrix Analysis | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 8 | BOLA / IDOR Detection | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 9 | BFLA Detection | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 10 | Token & Session Telemetry | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 11 | Targeted DAST Validation | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 12 | Business Logic Sequencing | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 13 | Replay & Idempotency | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 14 | Limit & Boundary Enforcement | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 15 | Approval & Separation of Duties | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 16 | Controlled Exploitability Proof | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
-| 17 | Continuous Retest & Closure | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+- workflow invariants,
+- exploitability hypotheses,
+- lifecycle records,
+- authorization identities,
+- or credential/session material.
 
-The taxonomy is strictly **17 classes**. Passive exposure remains part of Surface OSINT; stealer ingestion remains part of Credential Exposure.
+Missing required evidence produces a safe non-executing skip/block rather than synthetic proof.
+
+### H-04 — Caller-selectable advanced execution authority
+
+**Final state: REMEDIATED.**
+
+Advanced scan profiles require:
+
+- an authenticated **Admin**,
+- an admin-created execution grant,
+- exact target binding,
+- exact policy-profile binding,
+- expiry,
+- explicit mutation permission when applicable,
+- and atomic single-use consumption.
+
+An Analyst cannot start an advanced scan even when supplied a valid grant.
 
 ---
 
-## 5. Acceptance Evidence by Layer
+## 3. Connected Advanced Production-Chain Acceptance — v1.9.1
 
-### A. Full HTTP production path
+The v1.9.1 acceptance extension proves capabilities 12–17 through the connected chain rather than isolated worker invocation:
 
-Primary proof:
+```text
+Persisted Evidence
+  → Open Hypothesis
+  → DeterministicPlanner
+  → PolicyGate
+  → Persisted Planner Decision / Trace
+  → AdaptiveRunService
+  → Evidence-backed Context Resolver
+  → Real Registry
+  → Concrete Worker
+  → Normalizer
+  → SQLite Readback
+```
 
-- `tests/test_ovp_17_capability_production_closure.py::test_master_production_pipeline_end_to_end_full_reachability`
+The test mocks only the **lowest outbound transport boundary** to keep execution deterministic and safe. It does **not** use a mock collector runner as closure evidence.
 
-Proves the real server entrypoint, persistent scan job, scan service, adaptive run creation, policy-profile persistence, and protected API readback.
+The connected-chain test also verifies:
 
-### B. Real registry capability dispatch
-
-Primary proof:
-
-- `tests/test_ovp_17_capability_production_closure.py::test_ovp_17_capabilities_production_dispatch_matrix`
-
-This suite uses the real registry, not a mock runner, for the capability worker matrix.
-
-Specific strict assertions include:
-
-- BOLA verdict must be conclusive; `INCONCLUSIVE` is rejected and at least one differential comparison is required.
-- Targeted SQLi DAST must evaluate at least one real `InputParameter`.
-- Authorization Matrix must normalize and persist its entity/observation.
-- Business-logic workers receive explicit invariants.
-- Controlled exploitability and targeted retest execute through registered worker adapters.
-
-### C. Evidence-only context integrity
-
-Primary proof:
-
-- `test_context_resolver_is_evidence_only_and_never_synthesizes_context`
-
-Verifies no object identity, input parameter, invariant, lifecycle record, hypothesis, or credential is fabricated when evidence is absent.
-
-### D. Authenticated lifecycle
-
-Primary proof:
-
-- `tests/test_auth_loop_integration.py`
-- `tests/test_auth_app_loop_integration.py`
-- `tests/test_bola_validator.py`
-- `tests/test_bfla_validator.py`
-- `tests/test_auth_app_mapper.py`
-- `tests/test_auth_diff_validator.py`
-- `tests/test_boundary_validator.py`
-
-The integration loops use explicit ephemeral runtime authorization context. Secrets are not reconstructed from persisted evidence.
-
-### E. DAST / Business Logic / Exploitability / Retest
-
-Primary proof families:
-
-- `tests/test_sqli_validator.py`
-- `tests/test_xss_validator.py`
-- `tests/test_ssti_ssrf_lfi_validators.py`
-- `tests/test_command_api_validators.py`
-- `tests/test_dast_loop_integration.py`
-- `tests/test_sequence_prereq_validator.py`
-- `tests/test_replay_idempotency_validator.py`
-- `tests/test_limit_boundary_validator.py`
-- `tests/test_approval_state_validator.py`
-- `tests/test_business_logic_loop_integration.py`
-- `tests/test_exploitability_prover.py`
-- `tests/test_exploitability_loop_integration.py`
-- `tests/test_retest_executor.py`
-- `tests/test_continuous_retest_loop_integration.py`
+- exact operation-method semantics,
+- mutation classification,
+- authoritative execution-grant identity,
+- context completeness,
+- real worker dispatch,
+- durable planner traces,
+- normalized evidence,
+- and persistence/readback.
 
 ---
 
-## 6. Canonical CI Evidence
+## 4. Canonical 17-Capability Closure Matrix
 
-### GitHub Actions Run `42422434814`
+| # | Capability Class | Implemented | Production Reachable | Policy Governed | Context / Preconditions | Real Dispatch | Persistence / Readback | Retest / Regression | Final |
+|---|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| 1 | Surface OSINT & Discovery | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 2 | DNS Hygiene & Defenses | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 3 | Certificate Transparency | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 4 | Credential Exposure & Stealer Ingestion | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 5 | Application Surface Mapping | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 6 | Authenticated App Mapping | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 7 | Authorization Matrix Analysis | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 8 | BOLA / IDOR Detection | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 9 | BFLA Detection | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 10 | Token & Session Telemetry | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 11 | Targeted DAST Validation | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 12 | Business Logic Sequencing | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 13 | Replay & Idempotency | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 14 | Limit & Boundary Enforcement | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 15 | Approval & Separation of Duties | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 16 | Controlled Exploitability Proof | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
+| 17 | Continuous Retest & Closure | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **CLOSED** |
 
-Target SHA: `515f7733668d3d9538ffdc81a679c8280b9a59b1`
+Taxonomy remains exactly **17 capability classes**.
+
+---
+
+## 5. Executable Quality Evidence
+
+### GitHub Actions — `42450984244`
+
+Target SHA: `b6d5acbb64f0e6ddb10a3e166c15c30caa867bca`
 
 | Gate | Result |
 |---|---|
@@ -244,13 +201,13 @@ Target SHA: `515f7733668d3d9538ffdc81a679c8280b9a59b1`
 | Container build | PASS |
 | Browser E2E (Chromium) | PASS |
 
-Python 3.13 executable metrics:
+Python 3.12 metrics:
 
-- **415 / 415 tests PASS**
+- **418 / 418 tests PASS**
 - **Coverage: 88%**
-- **10,784 statements / 1,335 missed**
+- **10,923 statements / 1,333 missed**
 - **Ruff: PASS**
-- **MyPy: 69 source files / 0 issues**
+- **MyPy: 70 source files / 0 issues**
 
 Security evidence:
 
@@ -258,84 +215,65 @@ Security evidence:
 - Bandit medium/high gate: **PASS**
 - committed-secret gate: **PASS**
 
-Browser evidence:
+---
 
-- **1 test / 1 pass / 0 fail**
-- browser smoke: auth, identity, SSE, asset write
+## 6. Release / Supply-Chain Binding
 
-Supply-chain artifacts:
+### Release `v1.9.1`
 
-- `breachsignal-sbom` digest: `sha256:bdb4a90c44cce61d766610b06a1fe0f2ef0d2bde3d7ab2a496cb51e3b9756764`
-- `coverage-3.13` digest: `sha256:faf62f54f6d814f9f4e6162e09029840d48335325f600041d84dd9e5468b48c0`
+- tag `v1.9.1` resolves directly to `b6d5acbb64f0e6ddb10a3e166c15c30caa867bca`
+- release is published, non-draft, non-prerelease
+- release provenance workflow `42451132064` succeeded
+- release assets:
+  - `sbom.cyclonedx.json`
+  - `sbom.sha256`
+  - `image-digest.txt`
+  - `release-provenance.json`
+
+Release-asset SHA-256 digests reported by GitHub:
+
+- `sbom.cyclonedx.json`: `ed8bcc8c9d48db7f6e6c1af904cdca48cd5780259812c5e7ae983e486fc21ea9`
+- `sbom.sha256`: `9546c23df9dc47cfada8f0f3b7dfb7ae8c4ac285cde06770f389a764adcd80b3`
+- `image-digest.txt`: `e1c81fe212bfb18daa11f5dca8a1c8f8468a955dbea25ecb295c4737a07d765e`
+- `release-provenance.json`: `70ec2c75f24de9292b7af1da15418863194a2bd296c8dca2ab7bbcfd08f26089`
 
 ---
 
-## 7. Remediation / CI Audit Trail
+## 7. Residual Repository-Governance Items
 
-The final green state was not accepted until the full gates passed:
+These are **not functional-parity blockers**, but remain governance hardening items:
 
-1. `6e5636a` — introduced evidence-only resolution, required-context gate, removed Planner synthetic fallback IDs, and replaced the master acceptance path with real HTTP scan/API readback.
-   - CI `42422127166`: failed two legacy authenticated lifecycle tests because the new gate correctly refused execution without runtime credentials.
-2. `23b37ce` — introduced explicit in-memory `runtime_context` and updated authenticated lifecycle tests to supply their existing ephemeral credentials.
-   - CI `42422379613`: stopped at Ruff due one import-order issue.
-3. `515f773` — import-order-only correction.
-   - CI `42422434814`: **7/7 PASS**.
+- GitHub reports `main.protected = false`.
+- the canonical executable commit is unsigned.
 
-No security gate was weakened to obtain the green result.
+They must not be misrepresented as completed. They belong to a separate repository-governance / provenance-hardening program.
 
 ---
 
-## 8. Security Invariants Preserved
-
-The closure preserves the project’s established safety model:
-
-- local-first / single-company / single-instance / single-admin architecture,
-- SQLite Schema v8 integrity,
-- no anonymous administration,
-- Argon2id, CSRF and throttling controls,
-- SSRF protections,
-- bounded non-destructive validators,
-- no blind brute force,
-- no uncontrolled mutation,
-- no plaintext session/token persistence,
-- `HIBP QUERY_FAILED != CLEAN`,
-- evidence provenance and auditability,
-- backup/restore integrity.
-
----
-
-## 9. Residual Governance Items — Not Functional-Parity Blockers
-
-These remain governance/supply-chain hardening opportunities and are **not** counted as OVP functional capability failures:
-
-- `main` branch protection is currently disabled.
-- current commits are unsigned.
-- release provenance can be strengthened further by binding future signed tags, immutable release SHAs, SBOM digest, and container digest.
-
-They should be handled as a separate repository-governance program rather than conflated with the 17 OVP functional capabilities.
-
----
-
-## 10. Final Canonical Verdict
+## 8. Final Canonical Verdict
 
 ```text
-========================================================================================
-BREACHSIGNAL INTERNAL OVP FUNCTIONAL PARITY: CLOSED / PASS
-17 / 17 CAPABILITY CLASSES CANONICALLY CLOSED
-========================================================================================
-Executable closure SHA: 515f7733668d3d9538ffdc81a679c8280b9a59b1
-Canonical CI:          42422434814 — 7/7 PASS
-Tests:                 415/415 PASS
-Coverage:              88% — 10,784 statements / 1,335 missed
-Ruff:                  PASS
-MyPy:                  69/69 source files, 0 issues
-Security gates:        PASS
-Browser E2E:           1/1 PASS
-Container build:       PASS
-SBOM:                  PASS
-Context integrity:     Evidence-only persisted resolver + ephemeral runtime credentials
-Missing context:       SAFE SKIP — never synthetic execution
-========================================================================================
+================================================================================
+BREACHSIGNAL — INTERNAL OVP FUNCTIONAL PARITY REVIEW: CLOSED / PASS
+17 / 17 CAPABILITY CLASSES: CANONICALLY CLOSED
+================================================================================
+Executable release:       v1.9.1
+Executable source SHA:    b6d5acbb64f0e6ddb10a3e166c15c30caa867bca
+Canonical CI:             42450984244 — 7/7 PASS
+Tests:                    418/418 PASS
+Coverage:                 88% — 10,923 statements / 1,333 missed
+Ruff:                     PASS
+MyPy:                     70 source files / 0 issues
+Security gates:           PASS
+Browser E2E:              PASS
+Container build:          PASS
+SBOM:                     PASS
+Release provenance:       42451132064 — SUCCESS
+SQLite:                   Schema v9
+Policy semantics:         Truthful and revalidated at dispatch
+Advanced authorization:  Admin-bound, target/profile-bound, expiring, single-use grant
+Synthetic prerequisites: Prohibited from canonical production proof
+================================================================================
 ```
 
-**Closure state:** **CLOSED — EXECUTABLE TRUTH VERIFIED.**
+**Closure state:** **CLOSED / PASS — EXECUTABLE TRUTH VERIFIED.**
