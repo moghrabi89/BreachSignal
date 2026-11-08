@@ -118,7 +118,11 @@ from backend.collectors import (
 from backend.collectors.base import CollectorOutcome
 from backend.collectors.provider_intelligence import (
     BREACH_NAME as PROVIDER_BREACH_NAME,
+)
+from backend.collectors.provider_intelligence import (
     REPOSITORY_NAME as PROVIDER_REPOSITORY_NAME,
+)
+from backend.collectors.provider_intelligence import (
     WEB_NAME as PROVIDER_WEB_NAME,
 )
 from backend.collectors.provider_intelligence import (
