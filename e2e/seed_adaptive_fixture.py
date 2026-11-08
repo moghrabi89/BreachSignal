@@ -19,6 +19,12 @@ from backend.adaptive.auth_context import (  # noqa: E402
     build_auth_context_observation,
     create_bearer_context,
 )
+from backend.adaptive.retest_contracts import (  # noqa: E402
+    FindingLifecycleRecord,
+    FindingLifecycleState,
+    RemediationClaim,
+)
+from backend.adaptive.workers.retest_executor import TargetedRetestExecutor  # noqa: E402
 from backend.collectors.base import CollectorOutcome  # noqa: E402
 from backend.collectors.surface_osint import NAME as SURFACE_COLLECTOR  # noqa: E402
 from backend.collectors.urlscan import NAME as URLSCAN_COLLECTOR  # noqa: E402
@@ -36,6 +42,45 @@ def main() -> None:
         return
 
     xss_marker = "<img src=x onerror=console.error('phase7-xss')>"
+
+    # Real closure chain: production retest worker -> normalizer -> SQLite -> API -> browser.
+    # The fixture supplies only a deterministic target transport; the verdict is generated
+    # by TargetedRetestExecutor rather than being pre-seeded into the UI evidence.
+    retest_finding_id = "find-e2e-sqli-closed"
+    remediation_claim = RemediationClaim.create(
+        finding_id=retest_finding_id,
+        note="Parameterized query remediation deployed for browser E2E verification",
+        code_ref="e2e-remediation-fixture",
+    )
+    retest_record = FindingLifecycleRecord.create(
+        finding_id=retest_finding_id,
+        target="example.com",
+        finding_type="SQL_INJECTION",
+        initial_state=FindingLifecycleState.CONFIRMED,
+        actor="e2e-fixture",
+        reason="Seeded confirmed SQL injection finding for production retest flow",
+    ).transition_to(
+        FindingLifecycleState.REMEDIATION_REPORTED,
+        actor="e2e-fixture",
+        reason="Remediation submitted for authoritative retest",
+        remediation_claim=remediation_claim,
+    )
+
+    def retest_transport(url: str, **kwargs: object) -> dict[str, object]:
+        del url, kwargs
+        return {
+            "status": 400,
+            "text": "Request rejected by parameterized query validation",
+            "headers": {},
+        }
+
+    retest_outcome = TargetedRetestExecutor(executor=retest_transport).run_collector(
+        base_url="https://example.com",
+        lifecycle_records=[retest_record],
+        endpoints_map={retest_finding_id: "/api/v1/items"},
+        run_id=run_id,
+    )
+
     outcomes = [
         CollectorOutcome(
             name="Certificate Transparency (crt.sh)",
@@ -257,38 +302,7 @@ def main() -> None:
             ],
             details={"target": "example.com"},
         ),
-        CollectorOutcome(
-            name="targeted_retest_executor",
-            layer=11,
-            status="ok",
-            data_origin="LIVE",
-            findings=[
-                {
-                    "title": "Verified Closed: /api/v1/preview Template Injection",
-                    "severity": "INFO",
-                    "summary": "Target endpoint confirmed remediated and closed under authoritative retest verification.",
-                    "metadata": {
-                        "finding_id": "find-e2e-ssti-closed",
-                        "verdict": "VERIFIED_FIXED",
-                    },
-                    "confidence": 0.98,
-                }
-            ],
-            details={
-                "target": "example.com",
-                "retest_verdicts": [
-                    {
-                        "finding_id": "find-e2e-ssti-closed",
-                        "verdict": "VERIFIED_FIXED",
-                        "initial_lifecycle_state": "REMEDIATION_REPORTED",
-                        "new_lifecycle_state": "CLOSED_VERIFIED",
-                        "reasoning": "Authoritative probe confirmed template expressions safely escaped",
-                        "confidence": 0.98,
-                    }
-                ],
-                "regression_events": [],
-            },
-        ),
+        retest_outcome,
     ]
 
     graph = EvidenceGraphService(db)
@@ -316,6 +330,19 @@ def main() -> None:
     bundle.observations.append(build_auth_context_observation(run_id, ctx_user).model_dump())
 
     graph.commit(bundle)
+    snapshot = db.adaptive_graph_snapshot(run_id)
+    retest_observations = [
+        row
+        for row in snapshot["observations"]
+        if row["observation_type"] == "RETEST_VERDICT_OBSERVED"
+    ]
+    if not any(
+        row.get("value", {}).get("finding_id") == retest_finding_id
+        and row.get("value", {}).get("new_lifecycle_state") == "CLOSED_VERIFIED"
+        for row in retest_observations
+    ):
+        raise RuntimeError("E2E retest worker verdict did not persist as typed closure evidence")
+
     delta = graph.material_delta_since_prior_run("example.com", run_id)
     HypothesisEngine(db, actor="e2e-phase7").generate_for_run(
         run_id=run_id,

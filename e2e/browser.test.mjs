@@ -819,7 +819,7 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   const retestIntelContent = await page.textContent("#adaptive-retest-section");
   assert.match(retestIntelContent, /إعادة الاختبار المستمر والإغلاق المؤكد/);
   assert.match(retestIntelContent, /سجل إعادة الاختبار ودورة حياة الثغرات/);
-  assert.match(retestIntelContent, /find-e2e-ssti-closed/);
+  assert.match(retestIntelContent, /find-e2e-sqli-closed/);
   assert.match(retestIntelContent, /CLOSED_VERIFIED/);
   assert.match(retestIntelContent, /حوكمة الإغلاق المؤكد ومنع الإغلاق الزائف/);
 
