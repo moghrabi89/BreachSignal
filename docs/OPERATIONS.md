@@ -150,7 +150,7 @@ Remove-Item -Recurse -Force legacy
 ## 7. Schema migrations
 
 Migrations are additive and automatic at startup, driven by
-`PRAGMA user_version` (current schema version: 14). Before upgrading:
+`PRAGMA user_version` (current schema version: 18). Before upgrading:
 
 1. back up the database and audit log;
 2. stop the service;

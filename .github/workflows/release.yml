@@ -40,9 +40,15 @@ jobs:
           )"
           TAG="v${VERSION}"
           SHA="${{ github.event.workflow_run.head_sha }}"
+          SCHEMA_VERSION="$(python - <<'PY'
+          from backend.database import SCHEMA_VERSION
+          print(SCHEMA_VERSION)
+          PY
+          )"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "schema_version=${SCHEMA_VERSION}" >> "$GITHUB_OUTPUT"
           if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
@@ -82,15 +88,21 @@ jobs:
           SOURCE_SHA: ${{ steps.meta.outputs.sha }}
           CI_RUN_ID: ${{ github.event.workflow_run.id }}
           CI_RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          SCHEMA_VERSION: ${{ steps.meta.outputs.schema_version }}
         run: |
           python - <<'PY'
           import hashlib, json, os
           from pathlib import Path
           sbom = Path("sbom.cyclonedx.json").read_bytes()
           payload = {
+              "version": os.environ["RELEASE_VERSION"],
+              "tag": os.environ["RELEASE_TAG"],
               "source_sha": os.environ["SOURCE_SHA"],
               "ci_run_id": os.environ["CI_RUN_ID"],
               "ci_run_url": os.environ["CI_RUN_URL"],
+              "schema_version": int(os.environ["SCHEMA_VERSION"]),
               "sbom_sha256": hashlib.sha256(sbom).hexdigest(),
               "container": Path("image-digest.txt").read_text().strip(),
           }
@@ -98,6 +110,13 @@ jobs:
               json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
           )
           PY
+
+      - name: Create release asset checksum manifest
+        if: steps.meta.outputs.skip != 'true'
+        run: |
+          sha256sum sbom.cyclonedx.json sbom.sha256 image-digest.txt release-provenance.json \
+            | tee release-assets.sha256
+          sha256sum -c release-assets.sha256
 
       - name: Create immutable GitHub release
         if: steps.meta.outputs.skip != 'true'
@@ -108,8 +127,55 @@ jobs:
           set -euo pipefail
           TAG="${{ steps.meta.outputs.tag }}"
           SHA="${{ steps.meta.outputs.sha }}"
-          printf 'BreachSignal %s — forensic closure hardening.\n\nSource SHA: %s\nCanonical CI: %s\n' \
-            "$TAG" "$SHA" "${{ github.event.workflow_run.html_url }}" > release-notes.md
+          printf 'BreachSignal %s — Competitive Capability Intelligence v1 canonical closure.\n\nSource SHA: %s\nCanonical CI: %s\nSQLite Schema: v%s\n' \
+            "$TAG" "$SHA" "${{ github.event.workflow_run.html_url }}" \
+            "${{ steps.meta.outputs.schema_version }}" > release-notes.md
           gh release create "$TAG" --target "$SHA" --title "BreachSignal $TAG" \
             --notes-file release-notes.md \
-            sbom.cyclonedx.json sbom.sha256 image-digest.txt release-provenance.json
+            sbom.cyclonedx.json sbom.sha256 image-digest.txt release-provenance.json \
+            release-assets.sha256
+
+      - name: Verify immutable release binding and asset readback
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_SHA: ${{ steps.meta.outputs.sha }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="$RELEASE_TAG"
+          SHA="$SOURCE_SHA"
+
+          git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          test "$(git rev-parse "${TAG}^{commit}")" = "$SHA"
+
+          RELEASE_TARGET="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.target_commitish')"
+          test "$RELEASE_TARGET" = "$SHA"
+
+          mkdir -p release-readback
+          gh release download "$TAG" --dir release-readback
+          for asset in sbom.cyclonedx.json sbom.sha256 image-digest.txt release-provenance.json release-assets.sha256; do
+            test -s "release-readback/${asset}"
+          done
+          (
+            cd release-readback
+            sha256sum -c release-assets.sha256
+          )
+
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          payload = json.loads(
+              Path("release-readback/release-provenance.json").read_text(encoding="utf-8")
+          )
+          assert payload["version"] == os.environ["RELEASE_VERSION"], payload
+          assert payload["tag"] == os.environ["RELEASE_TAG"], payload
+          assert payload["source_sha"] == os.environ["SOURCE_SHA"], payload
+          assert str(payload["ci_run_id"]) == os.environ["CI_RUN_ID"], payload
+          assert str(payload["container"]).count("@sha256:") == 1, payload
+          assert len(str(payload["sbom_sha256"])) == 64, payload
+          PY

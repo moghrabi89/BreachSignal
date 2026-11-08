@@ -46,7 +46,7 @@ The default command runs BreachSignal only. `local-intelligence` adds ntfy, whil
 
 ## Executive Overview
 
-**BreachSignal** is a local-first, auditable Cyber Threat Intelligence (CTI), Business Logic Intelligence, Controlled Exploitability Proof, and Continuous Retest & Verified Closure platform built with FastAPI, SQLite WAL Schema v10, Pydantic, and pure vanilla DOM frontend architecture.
+**BreachSignal** is a local-first, auditable Cyber Threat Intelligence (CTI), Business Logic Intelligence, Controlled Exploitability Proof, and Continuous Retest & Verified Closure platform built with FastAPI, SQLite WAL Schema v18, Pydantic, and pure vanilla DOM frontend architecture.
 
 Designed for security operations centers, sovereign enterprises, and critical infrastructure, BreachSignal correlates live external attack surface intelligence (OSINT, DNS hygiene, CT logs, HIBP) with authenticated application mapping, business logic invariant validation, bounded non-destructive controlled exploitability proof with mandatory automatic rollback, and authoritative continuous retest with regression detection.
 
@@ -82,7 +82,7 @@ Designed for security operations centers, sovereign enterprises, and critical in
    All automated crawlers, mappers, and posture collectors are strictly constrained to non-mutating safe methods (`GET`, `HEAD`, `OPTIONS`). Unsafe HTTP methods (`POST`, `PUT`, `DELETE`, `PATCH`) are never triggered automatically without explicit human authorization.
 3. **Forensic Evidence Separation:**  
    $$\text{Observation} \neq \text{Hypothesis} \neq \text{Vulnerability Finding}$$  
-   Every analytical artifact is persisted in SQLite Schema v10 with explicit provenance, cryptographic run IDs, and reproducible traces. Security claims are backed by structured evidence rather than LLM hallucinations.
+   Every analytical artifact is persisted in SQLite Schema v18 with explicit provenance, cryptographic run IDs, and reproducible traces. Security claims are backed by structured evidence rather than LLM hallucinations.
 4. **Bounded Injection Validation & Stop-on-First-Proof:**  
    Probing is strictly throttled to a maximum budget of 4 candidate requests per targeted input parameter with strict 10-second per-request timeouts. Probing halts immediately upon positive cryptographic or signature verification.
 5. **Deterministic Negative Controls:**  
