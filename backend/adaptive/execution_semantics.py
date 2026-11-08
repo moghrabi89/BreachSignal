@@ -1,6 +1,7 @@
 """Immutable execution-semantics contracts for adaptive mutation-capable workers."""
 
 from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Any
 

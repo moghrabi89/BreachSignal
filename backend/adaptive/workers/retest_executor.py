@@ -18,7 +18,6 @@ from backend.adaptive.retest_contracts import (
     FindingLifecycleRecord,
     FindingLifecycleState,
     RegressionEvent,
-    RemediationClaim,
     RetestEvidence,
     RetestVerdict,
 )

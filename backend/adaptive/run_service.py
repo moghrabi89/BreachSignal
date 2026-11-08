@@ -21,12 +21,12 @@ from backend.adaptive.contracts import (
     stable_adaptive_id,
     utc_now_iso,
 )
+from backend.adaptive.execution_semantics import ADVANCED_POLICY_PROFILES
 from backend.adaptive.exploitability_contracts import (
     ExploitabilityHypothesis,
     ImpactClass,
     ProofClass,
 )
-from backend.adaptive.execution_semantics import ADVANCED_POLICY_PROFILES
 from backend.adaptive.graph import EvidenceGraphService
 from backend.adaptive.hypotheses import HypothesisEngine
 from backend.adaptive.input_surface import InputLocation, InputParameter, InputType

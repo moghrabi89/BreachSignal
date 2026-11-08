@@ -232,7 +232,7 @@ class ScanRequest(BaseModel):
     execution_grant_id: str | None = Field(default=None, max_length=120)
 
     @model_validator(mode="after")
-    def _consistent_policy_profile(self) -> "ScanRequest":
+    def _consistent_policy_profile(self) -> ScanRequest:
         if self.scope_preset and self.policy_profile and self.scope_preset != self.policy_profile:
             raise ValueError(
                 "scope_preset and policy_profile must match when both are supplied"

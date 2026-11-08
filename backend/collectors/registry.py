@@ -12,6 +12,7 @@ from typing import Any
 from backend.adaptive.auth_matrix import (
     collect_authorization_matrix,
 )
+from backend.adaptive.execution_semantics import validate_authorized_dispatch
 from backend.adaptive.workers.api_validator import (
     NAME as API_VALIDATOR_NAME,
 )
@@ -116,7 +117,6 @@ from backend.collectors import (
     urlscan,
 )
 from backend.collectors.base import CollectorOutcome
-from backend.adaptive.execution_semantics import validate_authorized_dispatch
 from backend.config import Settings
 from backend.models import ScanRequest
 
