@@ -279,13 +279,10 @@ async def collect_approval_state_validation(
 ) -> CollectorOutcome:
     """Asynchronous collector entrypoint for role, state, and approval chain validation."""
     clean_target = domain if domain.startswith("http") else f"https://{domain}"
-    validator = ApprovalStateValidator()
     ctx = context or kwargs.get("context") or {}
-    inv_list = invariants or ctx.get("invariants") or [
-        WorkflowInvariant.create(
-            rule_type=BusinessRuleType.APPROVAL,
-            target_operation="/api/purchase_orders/approve",
-            description="Purchase order requires dual-control approval",
-        )
-    ]
+    validator = ApprovalStateValidator(executor=ctx.get("http_executor"))
+    inv_list = invariants or ctx.get("invariants") or []
+    if not inv_list:
+        return CollectorOutcome(name=NAME, layer=9, status="skipped", data_origin="NONE", notes="No evidence-backed approval/state invariants supplied.")
+
     return validator.run_collector(base_url=clean_target, invariants=inv_list)

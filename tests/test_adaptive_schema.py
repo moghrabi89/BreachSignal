@@ -179,10 +179,41 @@ class AdaptiveSchemaTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(version, 8)
+        self.assertEqual(version, 9)
         self.assertEqual(dict(row), {"id": "asset-old", "domain": "example.com"})
         self.assertIn("adaptive_runs", tables)
         self.assertIn("planner_traces", tables)
+        self.assertIn("adaptive_execution_grants", tables)
+
+    def test_execution_grant_is_target_profile_bound_single_use(self) -> None:
+        db = self._db()
+        grant = db.create_adaptive_execution_grant(
+            target="example.com",
+            policy_profile="CONTINUOUS_RETEST",
+            mutation_allowed=True,
+            created_by="admin [key-test]",
+            reason="Authorized forensic closure regression test",
+            ttl_minutes=30,
+        )
+        self.assertEqual(grant["status"], "ACTIVE")
+        validated = db.validate_adaptive_execution_grant(
+            grant["id"], target="example.com", policy_profile="CONTINUOUS_RETEST"
+        )
+        self.assertEqual(validated["id"], grant["id"])
+        with self.assertRaises(ValueError):
+            db.validate_adaptive_execution_grant(
+                grant["id"], target="example.net", policy_profile="CONTINUOUS_RETEST"
+            )
+        consumed = db.consume_adaptive_execution_grant(
+            grant["id"], target="example.com",
+            policy_profile="CONTINUOUS_RETEST", consumed_by="scan-job-test",
+        )
+        self.assertEqual(consumed["status"], "CONSUMED")
+        with self.assertRaises(ValueError):
+            db.consume_adaptive_execution_grant(
+                grant["id"], target="example.com",
+                policy_profile="CONTINUOUS_RETEST", consumed_by="scan-job-replay",
+            )
 
     def test_migration_is_idempotent(self) -> None:
         db = self._db()

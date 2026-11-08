@@ -26,6 +26,7 @@ from backend.adaptive.exploitability_contracts import (
     ImpactClass,
     ProofClass,
 )
+from backend.adaptive.execution_semantics import ADVANCED_POLICY_PROFILES
 from backend.adaptive.graph import EvidenceGraphService
 from backend.adaptive.hypotheses import HypothesisEngine
 from backend.adaptive.input_surface import InputLocation, InputParameter, InputType
@@ -91,6 +92,8 @@ class AdaptiveRunService:
         actor: str = "SOC_AUTOMATION",
         authorized_validation_allowed: bool = False,
         policy_profile: str = "LOCAL_SAFE",
+        mutation_allowed: bool = False,
+        execution_grant_id: str | None = None,
         runtime_context: dict[str, Any] | None = None,
     ):
         self.db = db
@@ -102,14 +105,21 @@ class AdaptiveRunService:
         self.normalizer = ObservationNormalizer()
         self.hypotheses = HypothesisEngine(db, actor=actor)
         self.authorized_validation_allowed = authorized_validation_allowed
-        self.policy_profile = policy_profile
+        self.policy_profile = (
+            policy_profile if policy_profile in ADVANCED_POLICY_PROFILES or policy_profile == "LOCAL_SAFE"
+            else "LOCAL_SAFE"
+        )
+        self.mutation_allowed = bool(mutation_allowed)
+        self.execution_grant_id = execution_grant_id
         # Authorized execution material is ephemeral: never persist or serialize it.
         self.runtime_context = dict(runtime_context or {})
         self.planner = DeterministicPlanner(
             db,
             actor=actor,
             authorized_validation_allowed=authorized_validation_allowed,
-            policy_profile=policy_profile,
+            policy_profile=self.policy_profile,
+            mutation_allowed=self.mutation_allowed,
+            execution_grant_id=self.execution_grant_id,
         )
 
     async def continue_run(
@@ -139,80 +149,17 @@ class AdaptiveRunService:
         if not isinstance(prov_dict, dict):
             prov_dict = {}
 
-        is_retest = (
-            self.policy_profile == "CONTINUOUS_RETEST"
-            or str(run.get("scope_preset", "")).upper() == "CONTINUOUS_RETEST"
-            or str(prov_dict.get("scope_preset", "")).upper() == "CONTINUOUS_RETEST"
-            or bool(run.get("continuous_retest"))
-            or bool(prov_dict.get("continuous_retest"))
-            or (isinstance(material_delta, dict) and bool(material_delta.get("continuous_retest")))
-        )
-        is_exploitability = (
-            is_retest
-            or self.policy_profile == "CONTROLLED_EXPLOITABILITY"
-            or str(run.get("scope_preset", "")).upper() == "CONTROLLED_EXPLOITABILITY"
-            or str(prov_dict.get("scope_preset", "")).upper() == "CONTROLLED_EXPLOITABILITY"
-            or bool(run.get("controlled_exploitability"))
-            or bool(prov_dict.get("controlled_exploitability"))
-            or (isinstance(material_delta, dict) and bool(material_delta.get("controlled_exploitability")))
-        )
-        is_business_logic = (
-            is_exploitability
-            or self.policy_profile == "BUSINESS_LOGIC_VALIDATION"
-            or str(run.get("scope_preset", "")).upper() == "BUSINESS_LOGIC_VALIDATION"
-            or str(prov_dict.get("scope_preset", "")).upper() == "BUSINESS_LOGIC_VALIDATION"
-            or bool(run.get("business_logic_validation"))
-            or bool(prov_dict.get("business_logic_validation"))
-            or (isinstance(material_delta, dict) and bool(material_delta.get("business_logic_validation")))
-        )
-        is_dast = (
-            is_business_logic
-            or self.policy_profile == "DAST_INJECTION_VALIDATION"
-            or str(run.get("scope_preset", "")).upper() == "DAST_INJECTION_VALIDATION"
-            or str(prov_dict.get("scope_preset", "")).upper() == "DAST_INJECTION_VALIDATION"
-            or bool(run.get("dast_injection_validation"))
-            or bool(prov_dict.get("dast_injection_validation"))
-            or (isinstance(material_delta, dict) and bool(material_delta.get("dast_injection_validation")))
-        )
-        is_auth_app = (
-            is_dast
-            or self.policy_profile == "AUTHENTICATED_APP_VALIDATION"
-            or str(run.get("scope_preset", "")).upper() == "AUTHENTICATED_APP_VALIDATION"
-            or str(prov_dict.get("scope_preset", "")).upper() == "AUTHENTICATED_APP_VALIDATION"
-            or bool(run.get("authenticated_app_validation"))
-            or bool(prov_dict.get("authenticated_app_validation"))
-            or (isinstance(material_delta, dict) and bool(material_delta.get("authenticated_app_validation")))
-        )
-        auth_allowed = (
-            is_auth_app
-            or self.authorized_validation_allowed
-            or str(run.get("scope_preset", "")).upper() == "AUTHORIZED_VALIDATION"
-            or str(prov_dict.get("scope_preset", "")).upper() == "AUTHORIZED_VALIDATION"
-            or bool(run.get("authorized_validation"))
-            or bool(prov_dict.get("authorized_validation"))
-            or (isinstance(material_delta, dict) and bool(material_delta.get("authorized_validation")))
-        )
-        if is_retest:
-            selected_profile = "CONTINUOUS_RETEST"
-        elif is_exploitability:
-            selected_profile = "CONTROLLED_EXPLOITABILITY"
-        elif is_business_logic:
-            selected_profile = "BUSINESS_LOGIC_VALIDATION"
-        elif is_dast:
-            selected_profile = "DAST_INJECTION_VALIDATION"
-        elif is_auth_app:
-            selected_profile = "AUTHENTICATED_APP_VALIDATION"
-        elif auth_allowed:
-            selected_profile = "AUTHORIZED_VALIDATION"
-        else:
+        selected_profile = self.policy_profile
+        if selected_profile != "LOCAL_SAFE" and not self.authorized_validation_allowed:
             selected_profile = "LOCAL_SAFE"
-
         if selected_profile != "LOCAL_SAFE":
             self.planner = DeterministicPlanner(
                 self.db,
                 actor=self.actor,
                 authorized_validation_allowed=True,
                 policy_profile=selected_profile,
+                mutation_allowed=self.mutation_allowed,
+                execution_grant_id=self.execution_grant_id,
             )
         bounds = {
             "max_planner_iterations": self.limits.max_planner_iterations,
@@ -226,6 +173,8 @@ class AdaptiveRunService:
             status="RUNNING",
             provenance_update={
                 "policy_profile": selected_profile,
+                "execution_grant_id": self.execution_grant_id,
+                "mutation_allowed": self.mutation_allowed,
                 "adaptive_loop": {
                     "version": self.VERSION,
                     "bounds": bounds,
@@ -795,6 +744,10 @@ class AdaptiveRunService:
             or input_state.get("target_entity_id"),
             endpoint_path=endpoint_path,
             http_method=str(input_state.get("http_method") or "GET"),
+            operation_methods=tuple(input_state.get("operation_methods") or ()),
+            is_mutation=bool(input_state.get("is_mutation", False)),
+            execution_grant_id=str((input_state.get("policy") or {}).get("execution_grant_id") or "") or None,
+            mutation_authorized=bool((input_state.get("policy") or {}).get("mutation_allowed", False)),
             auth_context_id=input_state.get("auth_context_id"),
             resource_type=input_state.get("resource_type"),
             input_parameter_ids=tuple(

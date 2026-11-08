@@ -25,7 +25,7 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -418,7 +418,23 @@ CREATE INDEX IF NOT EXISTS idx_hypotheses_run_status ON hypotheses(run_id, statu
 CREATE INDEX IF NOT EXISTS idx_hypotheses_target ON hypotheses(target);
 CREATE INDEX IF NOT EXISTS idx_planner_candidates_run_status ON planner_candidates(run_id, status);
 CREATE INDEX IF NOT EXISTS idx_planner_decisions_run ON planner_decisions(run_id);
+CREATE TABLE IF NOT EXISTS adaptive_execution_grants (
+    id TEXT PRIMARY KEY,
+    target TEXT NOT NULL,
+    policy_profile TEXT NOT NULL,
+    mutation_allowed INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ACTIVE',
+    consumed_at TEXT,
+    consumed_by TEXT,
+    revoked_at TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_planner_traces_run_sequence ON planner_traces(run_id, sequence_no);
+CREATE INDEX IF NOT EXISTS idx_adaptive_grants_target_status
+    ON adaptive_execution_grants(target, status, expires_at);
 """
 
 
@@ -598,6 +614,11 @@ class Database:
                 "next_retry_at": "TEXT",
             },
             "api_keys": {"expires_at": "TEXT", "rotated_from": "TEXT"},
+            "execution_policies": {
+                "authorized_validation_allowed": "INTEGER NOT NULL DEFAULT 0",
+                "mutation_allowed": "INTEGER NOT NULL DEFAULT 0",
+                "execution_grant_id": "TEXT",
+            },
         }
         for table, columns in additions.items():
             existing = self._columns(conn, table)
@@ -920,8 +941,135 @@ class Database:
         return events
 
     # ------------------------------------------------------------------
-    # Adaptive Intelligence persistence foundation (schema v8)
+    # Adaptive Intelligence persistence foundation (schema v9)
     # ------------------------------------------------------------------
+
+    def create_adaptive_execution_grant(
+        self,
+        *,
+        target: str,
+        policy_profile: str,
+        mutation_allowed: bool,
+        created_by: str,
+        reason: str,
+        ttl_minutes: int = 30,
+    ) -> dict[str, Any]:
+        grant_id = f"grant-{uuid.uuid4().hex[:16]}"
+        now_dt = datetime.now(UTC)
+        now = now_dt.isoformat()
+        expires_at = (
+            now_dt + timedelta(minutes=max(1, min(int(ttl_minutes), 1440)))
+        ).isoformat()
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO adaptive_execution_grants (
+                    id, target, policy_profile, mutation_allowed, created_by,
+                    reason, created_at, expires_at, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
+                """,
+                (
+                    grant_id,
+                    target.lower(),
+                    policy_profile,
+                    1 if mutation_allowed else 0,
+                    created_by,
+                    reason,
+                    now,
+                    expires_at,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM adaptive_execution_grants WHERE id = ?",
+                (grant_id,),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def get_adaptive_execution_grant(self, grant_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM adaptive_execution_grants WHERE id = ?",
+                (grant_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    @staticmethod
+    def _validate_execution_grant_row(
+        row: sqlite3.Row | dict[str, Any] | None,
+        *,
+        target: str,
+        policy_profile: str,
+    ) -> dict[str, Any]:
+        if not row:
+            raise ValueError("Execution grant not found")
+        grant = dict(row)
+        if str(grant.get("status")) != "ACTIVE":
+            raise ValueError("Execution grant is not active")
+        if str(grant.get("target", "")).lower() != target.lower():
+            raise ValueError("Execution grant target does not match scan target")
+        if str(grant.get("policy_profile", "")) != policy_profile:
+            raise ValueError(
+                "Execution grant policy profile does not match requested profile"
+            )
+        try:
+            expiry = datetime.fromisoformat(
+                str(grant.get("expires_at", "")).replace("Z", "+00:00")
+            )
+        except ValueError as exc:
+            raise ValueError("Execution grant has invalid expiry") from exc
+        if expiry <= datetime.now(UTC):
+            raise ValueError("Execution grant has expired")
+        return grant
+
+    def validate_adaptive_execution_grant(
+        self,
+        grant_id: str,
+        *,
+        target: str,
+        policy_profile: str,
+    ) -> dict[str, Any]:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM adaptive_execution_grants WHERE id = ?",
+                (grant_id,),
+            ).fetchone()
+        return self._validate_execution_grant_row(
+            row, target=target, policy_profile=policy_profile
+        )
+
+    def consume_adaptive_execution_grant(
+        self,
+        grant_id: str,
+        *,
+        target: str,
+        policy_profile: str,
+        consumed_by: str,
+    ) -> dict[str, Any]:
+        with self._write() as conn:
+            row = conn.execute(
+                "SELECT * FROM adaptive_execution_grants WHERE id = ?",
+                (grant_id,),
+            ).fetchone()
+            self._validate_execution_grant_row(
+                row, target=target, policy_profile=policy_profile
+            )
+            now = _utc_now()
+            cursor = conn.execute(
+                """
+                UPDATE adaptive_execution_grants
+                SET status = 'CONSUMED', consumed_at = ?, consumed_by = ?
+                WHERE id = ? AND status = 'ACTIVE'
+                """,
+                (now, consumed_by, grant_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Execution grant could not be consumed atomically")
+            updated = conn.execute(
+                "SELECT * FROM adaptive_execution_grants WHERE id = ?",
+                (grant_id,),
+            ).fetchone()
+        return dict(updated) if updated else {}
+
     def upsert_adaptive_run(self, run: dict[str, Any]) -> dict[str, Any]:
         now = _utc_now()
         created_at = str(run.get("created_at") or now)
@@ -1378,6 +1526,9 @@ class Database:
                     p.name AS policy_name,
                     p.profile AS policy_profile,
                     p.external_submission_allowed,
+                    p.authorized_validation_allowed,
+                    p.mutation_allowed,
+                    p.execution_grant_id,
                     t.input_state_json,
                     t.output_state_json,
                     t.rationale AS trace_rationale
@@ -1747,13 +1898,17 @@ class Database:
                 INSERT INTO execution_policies (
                     id, run_id, name, profile, allowed_collectors_json,
                     max_concurrency, external_submission_allowed,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    authorized_validation_allowed, mutation_allowed,
+                    execution_grant_id, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(run_id, name) DO UPDATE SET
                     profile = excluded.profile,
                     allowed_collectors_json = excluded.allowed_collectors_json,
                     max_concurrency = excluded.max_concurrency,
                     external_submission_allowed = excluded.external_submission_allowed,
+                    authorized_validation_allowed = excluded.authorized_validation_allowed,
+                    mutation_allowed = excluded.mutation_allowed,
+                    execution_grant_id = excluded.execution_grant_id,
                     updated_at = excluded.updated_at
                 """,
                 (
@@ -1768,6 +1923,9 @@ class Database:
                     ),
                     int(policy.get("max_concurrency", 1)),
                     1 if policy.get("external_submission_allowed", False) else 0,
+                    1 if policy.get("authorized_validation_allowed", False) else 0,
+                    1 if policy.get("mutation_allowed", False) else 0,
+                    policy.get("execution_grant_id"),
                     policy.get("created_at", _utc_now()),
                     policy.get("updated_at", _utc_now()),
                 ),
@@ -2024,6 +2182,9 @@ class Database:
                     p.name AS policy_name,
                     p.profile AS policy_profile,
                     p.external_submission_allowed,
+                    p.authorized_validation_allowed,
+                    p.mutation_allowed,
+                    p.execution_grant_id,
                     t.input_state_json,
                     t.output_state_json,
                     t.rationale AS trace_rationale

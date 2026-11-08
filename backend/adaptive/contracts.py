@@ -260,6 +260,10 @@ class AdaptiveExecutionContext(AdaptiveContract):
     target_entity_id: str | None = None
     endpoint_path: str = ""
     http_method: str = "GET"
+    operation_methods: tuple[str, ...] = Field(default_factory=tuple)
+    is_mutation: bool = False
+    execution_grant_id: str | None = None
+    mutation_authorized: bool = False
     auth_context_id: str | None = None
     resource_type: str | None = None
     input_parameter_ids: tuple[str, ...] = Field(default_factory=tuple)
@@ -280,6 +284,10 @@ class AdaptiveExecutionContext(AdaptiveContract):
             "target_entity_id": self.target_entity_id,
             "endpoint_path": self.endpoint_path,
             "http_method": self.http_method,
+            "operation_methods": list(self.operation_methods),
+            "is_mutation": self.is_mutation,
+            "execution_grant_id": self.execution_grant_id,
+            "mutation_authorized": self.mutation_authorized,
             "auth_context_id": self.auth_context_id,
             "resource_type": self.resource_type,
             "input_parameter_ids": list(self.input_parameter_ids),

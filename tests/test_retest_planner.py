@@ -71,7 +71,10 @@ class TestRetestPlanner(unittest.TestCase):
 
     def test_policy_gate_continuous_retest_profile(self) -> None:
         gate = PolicyGate()
-        policy = gate.policy_for_run("run_test_retest", profile="CONTINUOUS_RETEST")
+        policy = gate.policy_for_run(
+            "run_test_retest", profile="CONTINUOUS_RETEST",
+            mutation_allowed=True, execution_grant_id="grant-test-retest",
+        )
 
         self.assertEqual(policy["profile"], "CONTINUOUS_RETEST")
         self.assertIn(RETEST_EXECUTOR_COLLECTOR, policy["allowed_collectors"])
@@ -90,6 +93,9 @@ class TestRetestPlanner(unittest.TestCase):
             execution_cost=4.0,
             policy_risk=1.0,
             policy_class="CONTINUOUS_RETEST",
+            http_method="POST",
+            operation_methods=("GET", "POST"),
+            is_mutation=True,
         )
 
         allowed, reason = gate.evaluate(candidate, policy)
@@ -107,6 +113,8 @@ class TestRetestPlanner(unittest.TestCase):
             self.mock_db,
             policy_profile="CONTINUOUS_RETEST",
             authorized_validation_allowed=True,
+            mutation_allowed=True,
+            execution_grant_id="grant-test-retest",
         )
 
         hypotheses = [

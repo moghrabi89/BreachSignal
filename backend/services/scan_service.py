@@ -145,6 +145,21 @@ async def run_scan(
 ) -> dict[str, Any]:
     started = time.perf_counter()
     domain = request.domain
+    requested_profile = str(request.policy_profile or request.scope_preset or "LOCAL_SAFE").upper()
+    execution_grant: dict[str, Any] | None = None
+    if requested_profile != "LOCAL_SAFE":
+        if not bool(getattr(settings, "adaptive_execution_enabled", False)):
+            raise ValueError(
+                "Advanced adaptive profile requested while adaptive execution is disabled"
+            )
+        if not request.execution_grant_id:
+            raise ValueError("Advanced adaptive profile requires an execution grant")
+        execution_grant = db.consume_adaptive_execution_grant(
+            request.execution_grant_id,
+            target=domain,
+            policy_profile=requested_profile,
+            consumed_by=initiated_by or actor,
+        )
     scan_id = f"scan-{uuid.uuid4().hex[:12]}"
     existing_asset = db.get_asset(domain)
     organization_name = (
@@ -250,17 +265,19 @@ async def run_scan(
         adaptive_readback = graph.commit(bundle)
         material_delta = graph.material_delta_since_prior_run(domain, adaptive_run_id)
         if bool(getattr(settings, "adaptive_execution_enabled", False)):
-            req_profile = (
-                getattr(scan_request, "policy_profile", None)
-                or getattr(scan_request, "scope_preset", None)
-                or "LOCAL_SAFE"
-            )
+            req_profile = requested_profile
             adaptive_run = await AdaptiveRunService(
                 db,
                 settings,
                 actor=actor,
-                authorized_validation_allowed=req_profile != "LOCAL_SAFE",
+                authorized_validation_allowed=execution_grant is not None,
                 policy_profile=req_profile,
+                mutation_allowed=bool(
+                    execution_grant and execution_grant.get("mutation_allowed")
+                ),
+                execution_grant_id=(
+                    str(execution_grant["id"]) if execution_grant else None
+                ),
             ).continue_run(
                 run_id=adaptive_run_id,
                 target=domain,

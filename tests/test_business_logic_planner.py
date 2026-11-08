@@ -80,10 +80,15 @@ class TestBusinessLogicPlanner(unittest.TestCase):
         seq_cand = next(c for c in candidates if c.rule_id == "VALIDATE_SEQUENCE_INVARIANT")
         self.assertEqual(seq_cand.collector_name, SEQUENCE_PREREQ_VALIDATOR_COLLECTOR)
         self.assertEqual(seq_cand.policy_class, "BUSINESS_LOGIC_VALIDATION")
+        self.assertEqual(seq_cand.operation_methods, ("POST",))
+        self.assertTrue(seq_cand.is_mutation)
 
     def test_policy_gate_business_logic_profile(self) -> None:
         gate = PolicyGate()
-        policy = gate.policy_for_run("run_test_bl", profile="BUSINESS_LOGIC_VALIDATION")
+        policy = gate.policy_for_run(
+            "run_test_bl", profile="BUSINESS_LOGIC_VALIDATION",
+            mutation_allowed=True, execution_grant_id="grant-test-bl",
+        )
 
         self.assertEqual(policy["profile"], "BUSINESS_LOGIC_VALIDATION")
         allowed = policy["allowed_collectors"]
@@ -106,6 +111,7 @@ class TestBusinessLogicPlanner(unittest.TestCase):
             execution_cost=4.0,
             policy_risk=1.0,
             policy_class="BUSINESS_LOGIC_VALIDATION",
+            http_method="POST", operation_methods=("POST",), is_mutation=True,
         )
 
         allowed_bool, reason = gate.evaluate(candidate, policy)
@@ -129,6 +135,9 @@ class TestBusinessLogicPlanner(unittest.TestCase):
         planner = DeterministicPlanner(
             db=self.mock_db,
             policy_profile="BUSINESS_LOGIC_VALIDATION",
+            authorized_validation_allowed=True,
+            mutation_allowed=True,
+            execution_grant_id="grant-test-bl",
         )
 
         planner.plan_run(

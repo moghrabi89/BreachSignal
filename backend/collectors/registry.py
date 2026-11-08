@@ -116,6 +116,7 @@ from backend.collectors import (
     urlscan,
 )
 from backend.collectors.base import CollectorOutcome
+from backend.adaptive.execution_semantics import validate_authorized_dispatch
 from backend.config import Settings
 from backend.models import ScanRequest
 
@@ -286,6 +287,10 @@ async def run_adaptive_collector(
     context: dict[str, Any] | None = None,
 ) -> CollectorOutcome:
     """Execute one existing LOCAL_SAFE collector for an adaptive action."""
+    dispatch_allowed, dispatch_reason = validate_authorized_dispatch(collector_name, context)
+    if not dispatch_allowed:
+        return CollectorOutcome(name=collector_name, layer=0, status="blocked", data_origin="NONE", notes=dispatch_reason)
+
     spec = ADAPTIVE_SAFE_COLLECTORS.get(collector_name)
     if spec is None:
         return CollectorOutcome(

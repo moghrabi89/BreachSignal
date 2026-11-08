@@ -323,27 +323,8 @@ async def collect_targeted_retest(
     ctx = kwargs.get("context") or {}
     records = lifecycle_records or ctx.get("lifecycle_records")
     if not records:
-        fid = str(ctx.get("finding_id") or "find-e2e-ssti-closed")
-        claim = RemediationClaim.create(
-            finding_id=fid,
-            note="Template sandbox applied",
-            code_ref="commit-fix-1",
-            affected_version="1.8.0",
-        )
-        base_record = FindingLifecycleRecord.create(
-            finding_id=fid,
-            target=domain,
-            finding_type="SSTI",
-            initial_state=FindingLifecycleState.OPEN,
-        )
-        record = base_record.transition_to(
-            FindingLifecycleState.REMEDIATION_REPORTED,
-            actor="eng-lead@example.com",
-            reason="Remediation claim filed by engineer",
-            remediation_claim=claim,
-        )
-        records = [record]
-    retester = TargetedRetestExecutor(executor=executor)
+        return CollectorOutcome(name=NAME, layer=11, status="skipped", data_origin="NONE", notes="No evidence-backed finding lifecycle records supplied.")
+    retester = TargetedRetestExecutor(executor=executor or ctx.get("http_executor"))
     return retester.run_collector(
         base_url=url,
         lifecycle_records=records,

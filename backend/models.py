@@ -8,7 +8,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 _DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 _RESERVED_SUFFIXES = (".local", ".internal", ".localhost", ".home.arpa", ".onion")
@@ -187,6 +187,29 @@ class AssetCreate(BaseModel):
         return cleaned
 
 
+AdaptivePolicyProfile = Literal[
+    "LOCAL_SAFE",
+    "AUTHORIZED_VALIDATION",
+    "AUTHENTICATED_APP_VALIDATION",
+    "DAST_INJECTION_VALIDATION",
+    "BUSINESS_LOGIC_VALIDATION",
+    "CONTROLLED_EXPLOITABILITY",
+    "CONTINUOUS_RETEST",
+]
+
+class AdaptiveExecutionGrantCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    domain: str
+    policy_profile: AdaptivePolicyProfile
+    mutation_allowed: bool = False
+    reason: str = Field(min_length=10, max_length=500)
+    ttl_minutes: int = Field(default=30, ge=1, le=1440)
+
+    @field_validator("domain")
+    @classmethod
+    def _domain(cls, value: str) -> str:
+        return normalize_domain(value)
+
 class ScanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -204,8 +227,17 @@ class ScanRequest(BaseModel):
     urlscan_public: bool = False
     hibp_enabled: bool = True
     include_simulated: bool = False
-    scope_preset: str | None = Field(default=None, max_length=80)
-    policy_profile: str | None = Field(default=None, max_length=80)
+    scope_preset: AdaptivePolicyProfile | None = None
+    policy_profile: AdaptivePolicyProfile | None = None
+    execution_grant_id: str | None = Field(default=None, max_length=120)
+
+    @model_validator(mode="after")
+    def _consistent_policy_profile(self) -> "ScanRequest":
+        if self.scope_preset and self.policy_profile and self.scope_preset != self.policy_profile:
+            raise ValueError(
+                "scope_preset and policy_profile must match when both are supplied"
+            )
+        return self
 
     @field_validator("domain")
     @classmethod

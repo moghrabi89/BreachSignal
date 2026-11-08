@@ -83,6 +83,8 @@ class BusinessLogicLoopIntegrationTests(unittest.IsolatedAsyncioTestCase):
             db=self.db,
             policy_profile="BUSINESS_LOGIC_VALIDATION",
             authorized_validation_allowed=True,
+            mutation_allowed=True,
+            execution_grant_id="grant-loop-bl",
         )
 
         plan_a = planner_a.plan_run(
@@ -145,6 +147,8 @@ class BusinessLogicLoopIntegrationTests(unittest.IsolatedAsyncioTestCase):
             db=self.db,
             policy_profile="BUSINESS_LOGIC_VALIDATION",
             authorized_validation_allowed=True,
+            mutation_allowed=True,
+            execution_grant_id="grant-loop-bl",
         )
 
         # No material delta between runs
@@ -192,6 +196,8 @@ class BusinessLogicLoopIntegrationTests(unittest.IsolatedAsyncioTestCase):
             db=self.db,
             policy_profile="BUSINESS_LOGIC_VALIDATION",
             authorized_validation_allowed=True,
+            mutation_allowed=True,
+            execution_grant_id="grant-loop-bl",
         )
 
         plan_c = planner_c.plan_run(

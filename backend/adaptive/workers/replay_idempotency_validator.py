@@ -242,14 +242,10 @@ async def collect_replay_idempotency_validation(
 ) -> CollectorOutcome:
     """Asynchronous collector entrypoint for replay and idempotency validation."""
     clean_target = domain if domain.startswith("http") else f"https://{domain}"
-    validator = ReplayIdempotencyValidator()
     ctx = context or kwargs.get("context") or {}
-    inv_list = invariants or ctx.get("invariants") or [
-        WorkflowInvariant.create(
-            rule_type=BusinessRuleType.SINGLE_USE,
-            target_operation="/api/promotions/redeem",
-            description="Promotion voucher can only be used once",
-            is_single_use=True,
-        )
-    ]
+    validator = ReplayIdempotencyValidator(executor=ctx.get("http_executor"))
+    inv_list = invariants or ctx.get("invariants") or []
+    if not inv_list:
+        return CollectorOutcome(name=NAME, layer=9, status="skipped", data_origin="NONE", notes="No evidence-backed replay/idempotency invariants supplied.")
+
     return validator.run_collector(base_url=clean_target, invariants=inv_list)

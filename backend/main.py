@@ -64,6 +64,7 @@ from backend.auth import (
     csrf_cookie_settings,
     generate_api_key,
     generate_csrf_token,
+    get_current_principal,
     hash_password,
     make_auth_dependency,
     require_role,
@@ -79,6 +80,7 @@ from backend.database import Database
 from backend.engine.stix_generator import STIX21BundleGenerator, validate_bundle
 from backend.logging_config import configure_logging
 from backend.models import (
+    AdaptiveExecutionGrantCreate,
     AnalystOverrideRequest,
     ApiKeyCreate,
     AssetCreate,
@@ -1256,6 +1258,74 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return {"status": "DELETED", "domain": normalized}
 
+    def _authorize_adaptive_scan_profile(payload: ScanRequest) -> str:
+        profile = str(payload.policy_profile or payload.scope_preset or "LOCAL_SAFE").upper()
+        if profile == "LOCAL_SAFE":
+            return profile
+        principal = get_current_principal()
+        if principal is None or principal.role != ROLE_ADMIN:
+            raise HTTPException(
+                status_code=403,
+                detail="Advanced adaptive profiles require an authenticated admin.",
+            )
+        if not payload.execution_grant_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Advanced adaptive profiles require an execution grant.",
+            )
+        try:
+            db.validate_adaptive_execution_grant(
+                payload.execution_grant_id,
+                target=payload.domain,
+                policy_profile=profile,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        return profile
+
+    @api.post(
+        "/adaptive/execution-grants",
+        status_code=201,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def create_adaptive_execution_grant(payload: AdaptiveExecutionGrantCreate):
+        principal = get_current_principal()
+        if principal is None or principal.role != ROLE_ADMIN:
+            raise HTTPException(status_code=403, detail="Admin authorization required")
+        if payload.policy_profile == "LOCAL_SAFE":
+            raise HTTPException(
+                status_code=422,
+                detail="LOCAL_SAFE does not require an execution grant.",
+            )
+        grant = db.create_adaptive_execution_grant(
+            target=payload.domain,
+            policy_profile=payload.policy_profile,
+            mutation_allowed=payload.mutation_allowed,
+            created_by=audit_actor(),
+            reason=payload.reason,
+            ttl_minutes=payload.ttl_minutes,
+        )
+        db.add_audit_log(
+            event_type="ADAPTIVE_EXECUTION_GRANT_CREATED",
+            target_id=grant["id"],
+            action_details=(
+                f"target={payload.domain}; profile={payload.policy_profile}; "
+                f"mutation_allowed={payload.mutation_allowed}; expires_at={grant['expires_at']}"
+            ),
+            analyst_id=audit_actor(),
+        )
+        return grant
+
+    @api.get(
+        "/adaptive/execution-grants/{grant_id}",
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def get_adaptive_execution_grant(grant_id: str):
+        grant = db.get_adaptive_execution_grant(grant_id)
+        if not grant:
+            raise HTTPException(status_code=404, detail="Execution grant not found")
+        return grant
+
     @api.post(
         "/scan",
         dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
@@ -1263,6 +1333,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def scan(payload: ScanRequest, request: Request):
         _enforce_target_policy(payload.domain, settings)
         _enforce_target_authorization(payload.domain, db, settings)
+        _authorize_adaptive_scan_profile(payload)
         actor = audit_actor()
         result = await _run_scan_limited(payload, actor, initiated_by=actor)
         await app.state.bus.publish(
@@ -1289,6 +1360,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Queue a long-running scan instead of holding the HTTP worker."""
         _enforce_target_policy(payload.domain, settings)
         _enforce_target_authorization(payload.domain, db, settings)
+        _authorize_adaptive_scan_profile(payload)
         # Enforce queue size using persistent jobs
         queued_count = db.list_scan_jobs(limit=1, offset=0)[1]
         if queued_count >= settings.scan_queue_size:

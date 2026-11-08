@@ -37,7 +37,10 @@ from backend.adaptive.auth_context import (
 )
 from backend.adaptive.auth_matrix import create_object_identity
 from backend.adaptive.business_logic_contracts import BusinessRuleType, WorkflowInvariant
+from backend.adaptive.execution_semantics import execution_semantics_for_collector
 from backend.adaptive.exploitability_contracts import (
+    ExploitabilityHypothesis,
+    ImpactClass,
     ProofClass,
 )
 from backend.adaptive.input_surface import InputLocation, InputParameter, InputType
@@ -149,6 +152,22 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
             demo_mode=False,
             outbound_timeout_seconds=2.0,
         )
+
+    def _authorized_advanced_context(
+        self,
+        collector_name: str,
+        **extra: Any,
+    ) -> dict[str, Any]:
+        semantics = execution_semantics_for_collector(collector_name)
+        self.assertIsNotNone(semantics)
+        return {
+            "operation_methods": list(semantics.methods),
+            "is_mutation": semantics.mutation_capable,
+            "mutation_authorized": True,
+            "execution_grant_id": "grant-ovp-canonical",
+            "http_executor": _mock_network_response,
+            **extra,
+        }
 
     def tearDown(self) -> None:
         for p in self.patchers:
@@ -400,10 +419,30 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
                 description="Purchase order requires dual-control approval",
                 allowed_roles=["MANAGER", "DIRECTOR"],
             )
-            seq_out = await run_adaptive_collector("sequence_prereq_validator", target, self.settings, context={"invariants": [inv_seq]})
-            rep_out = await run_adaptive_collector("replay_idempotency_validator", target, self.settings, context={"invariants": [inv_rep]})
-            lim_out = await run_adaptive_collector("limit_boundary_validator", target, self.settings, context={"invariants": [inv_lim]})
-            app_out = await run_adaptive_collector("approval_state_validator", target, self.settings, context={"invariants": [inv_app]})
+            seq_out = await run_adaptive_collector(
+                "sequence_prereq_validator", target, self.settings,
+                context=self._authorized_advanced_context(
+                    "sequence_prereq_validator", invariants=[inv_seq]
+                ),
+            )
+            rep_out = await run_adaptive_collector(
+                "replay_idempotency_validator", target, self.settings,
+                context=self._authorized_advanced_context(
+                    "replay_idempotency_validator", invariants=[inv_rep]
+                ),
+            )
+            lim_out = await run_adaptive_collector(
+                "limit_boundary_validator", target, self.settings,
+                context=self._authorized_advanced_context(
+                    "limit_boundary_validator", invariants=[inv_lim]
+                ),
+            )
+            app_out = await run_adaptive_collector(
+                "approval_state_validator", target, self.settings,
+                context=self._authorized_advanced_context(
+                    "approval_state_validator", invariants=[inv_app]
+                ),
+            )
             return [seq_out, rep_out, lim_out, app_out]
 
         bl_outcomes = asyncio.run(run_business_logic())
@@ -421,12 +460,20 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
                 "controlled_exploitability_prover",
                 target,
                 self.settings,
-                context={
-                    "run_id": run_id,
-                    "finding_id": "find-ssti-e2e",
-                    "weakness_type": "SERVER_SIDE_EXECUTION_BOUNDARY",
-                    "proof_class": ProofClass.READ_ONLY_PROOF.value,
-                },
+                context=self._authorized_advanced_context(
+                    "controlled_exploitability_prover",
+                    run_id=run_id,
+                    hypotheses=[
+                        ExploitabilityHypothesis.create(
+                            finding_id="find-ssti-e2e",
+                            finding_type="SSTI",
+                            target_endpoint="https://example.com/api/v1/users/1",
+                            claimed_weakness="SERVER_SIDE_EXECUTION_BOUNDARY",
+                            expected_impact=ImpactClass.INTEGRITY,
+                            proposed_proof_class=ProofClass.READ_ONLY_PROOF,
+                        )
+                    ],
+                ),
             )
 
         exp_out = asyncio.run(run_exploitability())
@@ -444,7 +491,28 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
                 "targeted_retest_executor",
                 target,
                 self.settings,
-                context={"run_id": run_id, "finding_id": "find-ssti-closed"},
+                context=self._authorized_advanced_context(
+                    "targeted_retest_executor",
+                    run_id=run_id,
+                    lifecycle_records=[
+                        FindingLifecycleRecord.create(
+                            finding_id="find-ssti-closed",
+                            target=target,
+                            finding_type="SSTI",
+                            initial_state=FindingLifecycleState.OPEN,
+                        ).transition_to(
+                            FindingLifecycleState.REMEDIATION_REPORTED,
+                            actor="security-engineer",
+                            reason="Evidence-backed remediation claim",
+                            remediation_claim=RemediationClaim.create(
+                                finding_id="find-ssti-closed",
+                                note="Template sandbox deployed",
+                                code_ref="commit-real-remediation",
+                                affected_version="1.9.0",
+                            ),
+                        )
+                    ],
+                ),
             )
 
         retest_out = asyncio.run(run_retest_closure())
@@ -475,9 +543,37 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
         # Assert restored DB matches original table counts exactly
         with sqlite3.connect(str(backup_file)) as restored:
             user_ver = restored.execute("PRAGMA user_version").fetchone()[0]
-            self.assertEqual(user_ver, 8)
+            self.assertEqual(user_ver, 9)
             restored_obs = restored.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
             self.assertTrue(restored_obs >= 5)
+
+    def test_advanced_registry_rejects_missing_or_forged_execution_semantics(self) -> None:
+        async def run_missing() -> CollectorOutcome:
+            return await run_adaptive_collector(
+                "sequence_prereq_validator",
+                "example.com",
+                self.settings,
+                context={"invariants": []},
+            )
+
+        missing = asyncio.run(run_missing())
+        self.assertEqual(missing.status, "blocked")
+
+        async def run_forged() -> CollectorOutcome:
+            return await run_adaptive_collector(
+                "controlled_exploitability_prover",
+                "example.com",
+                self.settings,
+                context={
+                    "operation_methods": ["GET"],
+                    "is_mutation": False,
+                    "mutation_authorized": True,
+                    "execution_grant_id": "grant-forged",
+                },
+            )
+
+        forged = asyncio.run(run_forged())
+        self.assertEqual(forged.status, "blocked")
 
     def test_advanced_profile_reachability_and_governance(self) -> None:
         """Verify explicit reachability and strict governance of advanced policy profiles."""
@@ -491,24 +587,61 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
         self.assertNotIn("controlled_exploitability_prover", policy_default["allowed_collectors"])
         self.assertNotIn("targeted_retest_executor", policy_default["allowed_collectors"])
 
-        # 2. BUSINESS_LOGIC_VALIDATION profile allows business logic collectors
-        policy_bl = service_default.planner.policy_gate.policy_for_run(
-            "run-test-2", profile="BUSINESS_LOGIC_VALIDATION", authorized_validation_allowed=True
-        )
-        self.assertIn("sequence_prereq_validator", policy_bl["allowed_collectors"])
-        self.assertIn("approval_state_validator", policy_bl["allowed_collectors"])
+        gate = service_default.planner.policy_gate
+        advanced_candidates = [
+            ("BUSINESS_LOGIC_VALIDATION", "sequence_prereq_validator", ("POST",)),
+            ("BUSINESS_LOGIC_VALIDATION", "replay_idempotency_validator", ("POST",)),
+            ("BUSINESS_LOGIC_VALIDATION", "limit_boundary_validator", ("POST",)),
+            ("BUSINESS_LOGIC_VALIDATION", "approval_state_validator", ("POST",)),
+            (
+                "CONTROLLED_EXPLOITABILITY",
+                "controlled_exploitability_prover",
+                ("GET", "POST", "DELETE"),
+            ),
+            ("CONTINUOUS_RETEST", "targeted_retest_executor", ("GET", "POST")),
+        ]
+        from backend.adaptive.planner import RuleCandidate
 
-        # 3. CONTROLLED_EXPLOITABILITY profile allows exploitability prover
-        policy_exp = service_default.planner.policy_gate.policy_for_run(
-            "run-test-3", profile="CONTROLLED_EXPLOITABILITY", authorized_validation_allowed=True
-        )
-        self.assertIn("controlled_exploitability_prover", policy_exp["allowed_collectors"])
-
-        # 4. CONTINUOUS_RETEST profile allows retest executor
-        policy_retest = service_default.planner.policy_gate.policy_for_run(
-            "run-test-4", profile="CONTINUOUS_RETEST", authorized_validation_allowed=True
-        )
-        self.assertIn("targeted_retest_executor", policy_retest["allowed_collectors"])
+        for profile, collector, methods in advanced_candidates:
+            candidate = RuleCandidate(
+                rule_id=f"RULE-{collector}",
+                trigger="forensic policy semantics test",
+                action_type=f"ACTION-{collector}",
+                collector_name=collector,
+                target=target,
+                hypothesis_id="hypo-policy",
+                target_entity_id=None,
+                evidence_strength=25.0,
+                novelty=20.0,
+                expected_information_gain=20.0,
+                execution_cost=4.0,
+                policy_risk=2.0,
+                policy_class=profile,
+                http_method="POST",
+                operation_methods=methods,
+                is_mutation=True,
+            )
+            blocked_policy = gate.policy_for_run(
+                f"run-block-{collector}",
+                profile=profile,
+                authorized_validation_allowed=True,
+                mutation_allowed=False,
+                execution_grant_id="grant-blocked",
+            )
+            blocked, _ = gate.evaluate(candidate, blocked_policy)
+            self.assertFalse(
+                blocked,
+                f"{collector} must be blocked when mutation_allowed=False",
+            )
+            permitted_policy = gate.policy_for_run(
+                f"run-allow-{collector}",
+                profile=profile,
+                authorized_validation_allowed=True,
+                mutation_allowed=True,
+                execution_grant_id="grant-authorized",
+            )
+            allowed, reason = gate.evaluate(candidate, permitted_policy)
+            self.assertTrue(allowed, reason)
 
     def test_continuous_retest_full_lifecycle_closure_and_regression(self) -> None:
         """Test complete 5-stage lifecycle: OPEN -> REMEDIATION_REPORTED -> CLOSED_VERIFIED -> REGRESSED -> REOPENED."""
@@ -599,6 +732,10 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
             target_entity_id="ent-app-1",
             endpoint_path="/api/checkout/confirm",
             http_method="POST",
+            operation_methods=("POST",),
+            is_mutation=True,
+            execution_grant_id="grant-ctx-100",
+            mutation_authorized=True,
             auth_context_id="ctx-user-1",
             resource_type="checkout",
             input_parameter_ids=("param-1", "param-2"),
@@ -610,6 +747,10 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
         dispatch = ctx.to_dispatch_context()
         self.assertEqual(dispatch["endpoint_path"], "/api/checkout/confirm")
         self.assertEqual(dispatch["http_method"], "POST")
+        self.assertEqual(dispatch["operation_methods"], ["POST"])
+        self.assertTrue(dispatch["is_mutation"])
+        self.assertEqual(dispatch["execution_grant_id"], "grant-ctx-100")
+        self.assertTrue(dispatch["mutation_authorized"])
         self.assertEqual(dispatch["invariant_ids"], ["inv-seq-checkout"])
         self.assertEqual(dispatch["priority_boost"], 5.0)
 
@@ -776,12 +917,56 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
             )
             self.assertIn(asset.status, (200, 201), asset.text)
 
+            grant_response = server.request(
+                "/api/adaptive/execution-grants",
+                method="POST",
+                body={
+                    "domain": target,
+                    "policy_profile": "CONTINUOUS_RETEST",
+                    "mutation_allowed": True,
+                    "reason": "Canonical OVP end-to-end authorized validation",
+                    "ttl_minutes": 30,
+                },
+            )
+            self.assertEqual(grant_response.status, 201, grant_response.text)
+            grant_id = grant_response.json()["id"]
+
+            analyst_key_response = server.request(
+                "/api/admin/keys",
+                method="POST",
+                body={"label": "ovp-analyst", "role": "analyst"},
+            )
+            self.assertEqual(analyst_key_response.status, 201, analyst_key_response.text)
+            analyst_key = analyst_key_response.json()["api_key"]
+            analyst_attempt = server.request(
+                "/api/scans",
+                method="POST",
+                key=analyst_key,
+                body={
+                    "domain": target,
+                    "scope_preset": "CONTINUOUS_RETEST",
+                    "execution_grant_id": grant_id,
+                    "deep_scan_surface": False,
+                    "deep_scan_code": False,
+                    "deep_scan_paste": False,
+                    "deep_scan_stealers": False,
+                    "deep_scan_teleint": False,
+                    "deep_scan_darknet": False,
+                    "deep_scan_iab": False,
+                    "urlscan_enabled": False,
+                    "hibp_enabled": False,
+                    "include_simulated": False,
+                },
+            )
+            self.assertEqual(analyst_attempt.status, 403, analyst_attempt.text)
+
             submitted = server.request(
                 "/api/scans",
                 method="POST",
                 body={
                     "domain": target,
                     "scope_preset": "CONTINUOUS_RETEST",
+                    "execution_grant_id": grant_id,
                     "deep_scan_surface": False,
                     "deep_scan_code": False,
                     "deep_scan_paste": False,
@@ -860,6 +1045,13 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
                 provenance.get("policy_profile"),
                 "CONTINUOUS_RETEST",
             )
+            self.assertEqual(provenance.get("execution_grant_id"), grant_id)
+            self.assertTrue(provenance.get("mutation_allowed"))
+            grant_readback = server.request(
+                f"/api/adaptive/execution-grants/{grant_id}"
+            )
+            self.assertEqual(grant_readback.status, 200, grant_readback.text)
+            self.assertEqual(grant_readback.json()["status"], "CONSUMED")
 
 
 if __name__ == "__main__":

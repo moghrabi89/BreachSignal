@@ -198,14 +198,10 @@ async def collect_sequence_prereq_validation(
 ) -> CollectorOutcome:
     """Asynchronous collector entrypoint for sequence and prerequisite validation."""
     clean_target = domain if domain.startswith("http") else f"https://{domain}"
-    validator = SequencePrerequisiteValidator()
     ctx = context or kwargs.get("context") or {}
-    inv_list = invariants or ctx.get("invariants") or [
-        WorkflowInvariant.create(
-            rule_type=BusinessRuleType.SEQUENCE,
-            target_operation="/api/checkout/confirm",
-            description="Checkout confirmation requires prior cart review",
-            prerequisite_operation="/api/cart/review",
-        )
-    ]
+    validator = SequencePrerequisiteValidator(executor=ctx.get("http_executor"))
+    inv_list = invariants or ctx.get("invariants") or []
+    if not inv_list:
+        return CollectorOutcome(name=NAME, layer=9, status="skipped", data_origin="NONE", notes="No evidence-backed sequence/prerequisite invariants supplied.")
+
     return validator.run_collector(base_url=clean_target, invariants=inv_list)

@@ -2,6 +2,17 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.9.0] — 2026-11-08
+
+### Forensic Closure Hardening — Policy Truth, Execution Grants & Release Provenance
+- Capabilities 12–17 declare the complete HTTP method set their workers can execute; PolicyGate and registry dispatch both enforce the contract.
+- Mutation-capable advanced actions require an admin-created, target/profile-bound, expiring, single-use execution grant.
+- SQLite Schema v9 persists execution grants and policy authorization/mutation readback.
+- Advanced workers no longer fabricate invariants, exploitability hypotheses, or lifecycle records when prerequisites are absent.
+- Runtime profile selection is server-authoritative and cannot be escalated by persisted evidence or request-derived material delta.
+- Canonical tests prove mutation-disabled policy blocks capabilities 12–17 and analyst callers cannot start advanced scans.
+- Post-CI release provenance binds source SHA, CycloneDX SBOM, and GHCR container digest to v1.9.0.
+
 ## [1.8.0] — 2026-11-07
 
 ### BreachSignal v1.8.0 — Continuous Retest & Verified Closure v1

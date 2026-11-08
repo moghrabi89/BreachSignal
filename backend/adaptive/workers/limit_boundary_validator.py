@@ -194,16 +194,10 @@ async def collect_limit_boundary_validation(
 ) -> CollectorOutcome:
     """Asynchronous collector entrypoint for limit and boundary validation."""
     clean_target = domain if domain.startswith("http") else f"https://{domain}"
-    validator = LimitBoundaryValidator()
     ctx = context or kwargs.get("context") or {}
-    inv_list = invariants or ctx.get("invariants") or [
-        WorkflowInvariant.create(
-            rule_type=BusinessRuleType.LIMIT,
-            target_operation="/api/cart/items",
-            description="Item quantity must be a positive integer",
-            min_value=1.0,
-            max_value=100.0,
-            metadata={"param_name": "quantity"},
-        )
-    ]
+    validator = LimitBoundaryValidator(executor=ctx.get("http_executor"))
+    inv_list = invariants or ctx.get("invariants") or []
+    if not inv_list:
+        return CollectorOutcome(name=NAME, layer=9, status="skipped", data_origin="NONE", notes="No evidence-backed limit/boundary invariants supplied.")
+
     return validator.run_collector(base_url=clean_target, invariants=inv_list)

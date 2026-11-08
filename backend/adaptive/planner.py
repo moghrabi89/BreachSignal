@@ -16,6 +16,12 @@ from backend.adaptive.contracts import (
     PlannerDecisionType,
     stable_adaptive_id,
 )
+from backend.adaptive.execution_semantics import (
+    ADVANCED_EXECUTION_SEMANTICS,
+    ADVANCED_POLICY_PROFILES,
+    MUTATION_METHODS,
+    validate_declared_execution_semantics,
+)
 from backend.adaptive.workers.api_validator import NAME as API_VALIDATOR_COLLECTOR
 from backend.adaptive.workers.app_mapper import NAME as APP_MAPPER_COLLECTOR
 from backend.adaptive.workers.posture_validator import NAME as POSTURE_VALIDATOR_COLLECTOR
@@ -71,6 +77,7 @@ class RuleCandidate:
     policy_class: str = "LOCAL_SAFE"
     endpoint_path: str = ""
     http_method: str = "GET"
+    operation_methods: tuple[str, ...] = ()
     auth_context_id: str | None = None
     is_mutation: bool = False
     resource_type: str | None = None
@@ -91,6 +98,8 @@ class RuleCandidate:
             target_entity_id=self.target_entity_id,
             endpoint_path=self.endpoint_path,
             http_method=self.http_method,
+            operation_methods=self.operation_methods,
+            is_mutation=self.is_mutation,
             auth_context_id=self.auth_context_id,
             resource_type=self.resource_type,
             input_parameter_ids=self.input_parameter_ids,
@@ -759,6 +768,9 @@ class RuleRegistry:
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
                         endpoint_path="/api/checkout/confirm",
+                        http_method="POST",
+                        operation_methods=("POST",),
+                        is_mutation=True,
                         invariant_ids=tuple(inv_ids),
                     )
                 )
@@ -781,6 +793,9 @@ class RuleRegistry:
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
                         endpoint_path="/api/promotions/redeem",
+                        http_method="POST",
+                        operation_methods=("POST",),
+                        is_mutation=True,
                         invariant_ids=(),
                     )
                 )
@@ -803,6 +818,9 @@ class RuleRegistry:
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
                         endpoint_path="/api/cart/items",
+                        http_method="POST",
+                        operation_methods=("POST",),
+                        is_mutation=True,
                         invariant_ids=(),
                     )
                 )
@@ -830,6 +848,9 @@ class RuleRegistry:
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
                         endpoint_path="/api/purchase_orders/approve",
+                        http_method="POST",
+                        operation_methods=("POST",),
+                        is_mutation=True,
                         invariant_ids=(),
                     )
                 )
@@ -852,6 +873,9 @@ class RuleRegistry:
                         policy_risk=1.0,
                         policy_class="BUSINESS_LOGIC_VALIDATION",
                         endpoint_path="/api/checkout/confirm",
+                        http_method="POST",
+                        operation_methods=("POST",),
+                        is_mutation=True,
                         invariant_ids=(),
                     )
                 )
@@ -874,6 +898,9 @@ class RuleRegistry:
                         policy_risk=2.0,
                         policy_class="CONTROLLED_EXPLOITABILITY",
                         endpoint_path="/api/v1/users/1",
+                        http_method="POST",
+                        operation_methods=("GET", "POST", "DELETE"),
+                        is_mutation=True,
                         metadata={}
                     )
                 )
@@ -906,6 +933,9 @@ class RuleRegistry:
                         execution_cost=4.0,
                         policy_risk=1.0,
                         policy_class="CONTINUOUS_RETEST",
+                        http_method="POST",
+                        operation_methods=("GET", "POST"),
+                        is_mutation=True,
                         lifecycle_record_ids=tuple(rec_ids),
                         metadata={"finding_id": rec_ids[0]} if rec_ids else {},
                     )
@@ -937,6 +967,9 @@ class RuleRegistry:
                     execution_cost=4.0,
                     policy_risk=1.0,
                     policy_class="CONTINUOUS_RETEST",
+                    http_method="POST",
+                    operation_methods=("GET", "POST"),
+                    is_mutation=True,
                 )
             )
 
@@ -1410,6 +1443,7 @@ class PolicyGate:
         authorized_validation_allowed: bool = False,
         mutation_allowed: bool = False,
         max_auth_validations: int = 10,
+        execution_grant_id: str | None = None,
     ) -> dict[str, Any]:
         now = _now()
         is_retest = profile == "CONTINUOUS_RETEST"
@@ -1450,6 +1484,7 @@ class PolicyGate:
             "external_submission_allowed": False,
             "authorized_validation_allowed": is_auth,
             "mutation_allowed": mutation_allowed,
+            "execution_grant_id": execution_grant_id,
             "max_auth_validations": max_auth_validations,
             "created_at": now,
             "updated_at": now,
@@ -1474,12 +1509,21 @@ class PolicyGate:
             if not profile_allowed:
                 return False, f"Candidate requires {candidate.policy_class} policy profile, which is not permitted by current policy."
 
-            if candidate.is_mutation:
-                if not bool(policy.get("mutation_allowed", False)):
-                    return False, "State-modifying mutation operation is blocked by default safety policy."
-
-            if candidate.http_method.upper() in {"POST", "PUT", "PATCH", "DELETE"} and not bool(policy.get("mutation_allowed", False)):
-                return False, f"Method {candidate.http_method} is a mutation method and is blocked by policy."
+            semantics_ok, semantics_reason = validate_declared_execution_semantics(
+                candidate.collector_name, candidate.operation_methods, candidate.is_mutation
+            )
+            if not semantics_ok:
+                return False, semantics_reason
+            declared_methods = {m.upper() for m in candidate.operation_methods} or {candidate.http_method.upper()}
+            mutation_declared = candidate.is_mutation or bool(declared_methods.intersection(MUTATION_METHODS))
+            if mutation_declared and not bool(policy.get("mutation_allowed", False)):
+                return False, "State-modifying operation is blocked by default safety policy."
+            if (
+                candidate.collector_name in ADVANCED_EXECUTION_SEMANTICS
+                and mutation_declared
+                and not str(policy.get("execution_grant_id") or "").strip()
+            ):
+                return False, "Mutation-capable advanced action requires an authoritative execution grant."
 
             if not candidate.target or not candidate.target.strip():
                 return False, f"Target must be non-empty for {candidate.collector_name}."
@@ -1519,11 +1563,18 @@ class DeterministicPlanner:
         *,
         authorized_validation_allowed: bool = False,
         policy_profile: str = "LOCAL_SAFE",
+        mutation_allowed: bool = False,
+        execution_grant_id: str | None = None,
     ):
         self.db = db
         self.actor = actor
         self.authorized_validation_allowed = authorized_validation_allowed
-        self.policy_profile = policy_profile
+        self.policy_profile = (
+            policy_profile if policy_profile in ADVANCED_POLICY_PROFILES or policy_profile == "LOCAL_SAFE"
+            else "LOCAL_SAFE"
+        )
+        self.mutation_allowed = bool(mutation_allowed)
+        self.execution_grant_id = execution_grant_id
         self.registry = RuleRegistry(db)
         self.scoring = PlannerScoring()
         self.policy_gate = PolicyGate()
@@ -1566,66 +1617,17 @@ class DeterministicPlanner:
             if not isinstance(provenance, dict):
                 provenance = {}
 
-        is_retest = bool(
-            self.policy_profile == "CONTINUOUS_RETEST"
-            or str(run.get("scope_preset", "")).upper() == "CONTINUOUS_RETEST"
-            or provenance.get("continuous_retest") is True
-            or (material_delta and material_delta.get("continuous_retest") is True)
-        )
-        is_exp = bool(
-            is_retest
-            or self.policy_profile == "CONTROLLED_EXPLOITABILITY"
-            or str(run.get("scope_preset", "")).upper() == "CONTROLLED_EXPLOITABILITY"
-            or provenance.get("controlled_exploitability") is True
-            or (material_delta and material_delta.get("controlled_exploitability") is True)
-        )
-        is_bl = bool(
-            is_exp
-            or self.policy_profile == "BUSINESS_LOGIC_VALIDATION"
-            or str(run.get("scope_preset", "")).upper() == "BUSINESS_LOGIC_VALIDATION"
-            or provenance.get("business_logic_validation") is True
-            or (material_delta and material_delta.get("business_logic_validation") is True)
-        )
-        is_dast = bool(
-            is_bl
-            or self.policy_profile == "DAST_INJECTION_VALIDATION"
-            or str(run.get("scope_preset", "")).upper() == "DAST_INJECTION_VALIDATION"
-            or provenance.get("dast_injection_validation") is True
-            or (material_delta and material_delta.get("dast_injection_validation") is True)
-        )
-        is_auth_app = bool(
-            is_dast
-            or self.policy_profile == "AUTHENTICATED_APP_VALIDATION"
-            or str(run.get("scope_preset", "")).upper() == "AUTHENTICATED_APP_VALIDATION"
-            or provenance.get("authenticated_app_validation") is True
-            or (material_delta and material_delta.get("authenticated_app_validation") is True)
-        )
+        policy_profile = self.policy_profile
         auth_val_requested = bool(
-            is_auth_app
-            or self.authorized_validation_allowed
-            or self.policy_profile in ("AUTHORIZED_VALIDATION", "AUTHENTICATED_APP_VALIDATION", "DAST_INJECTION_VALIDATION", "BUSINESS_LOGIC_VALIDATION", "CONTROLLED_EXPLOITABILITY", "CONTINUOUS_RETEST")
-            or provenance.get("authorized_validation") is True
-            or (material_delta and material_delta.get("authorized_validation") is True)
+            self.authorized_validation_allowed and policy_profile != "LOCAL_SAFE"
         )
-        if is_retest:
-            policy_profile = "CONTINUOUS_RETEST"
-        elif is_exp:
-            policy_profile = "CONTROLLED_EXPLOITABILITY"
-        elif is_bl:
-            policy_profile = "BUSINESS_LOGIC_VALIDATION"
-        elif is_dast:
-            policy_profile = "DAST_INJECTION_VALIDATION"
-        elif is_auth_app:
-            policy_profile = "AUTHENTICATED_APP_VALIDATION"
-        elif auth_val_requested:
-            policy_profile = "AUTHORIZED_VALIDATION"
-        else:
-            policy_profile = "LOCAL_SAFE"
 
         policy = self.policy_gate.policy_for_run(
             run_id,
             profile=policy_profile,
             authorized_validation_allowed=auth_val_requested,
+            mutation_allowed=self.mutation_allowed,
+            execution_grant_id=self.execution_grant_id,
         )
 
         persisted_candidates: list[dict[str, Any]] = []
@@ -1707,6 +1709,8 @@ class DeterministicPlanner:
                         "score_components": components,
                         "endpoint_path": candidate.endpoint_path,
                         "http_method": candidate.http_method,
+                        "operation_methods": list(candidate.operation_methods),
+                        "is_mutation": candidate.is_mutation,
                         "auth_context_id": candidate.auth_context_id,
                         "resource_type": candidate.resource_type,
                         "target_entity_id": candidate.target_entity_id,
@@ -1721,6 +1725,9 @@ class DeterministicPlanner:
                                 "external_submission_allowed"
                             ],
                             "allowed_collectors": policy["allowed_collectors"],
+                            "authorized_validation_allowed": policy["authorized_validation_allowed"],
+                            "mutation_allowed": policy["mutation_allowed"],
+                            "execution_grant_id": policy.get("execution_grant_id"),
                         },
                     },
                     "output_state": {
