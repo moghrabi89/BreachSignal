@@ -464,12 +464,12 @@ class FreshnessDeltaService:
             ).fetchone()
             if previous is None:
                 continue
-            before = {
+            before: dict[str, Any] = {
                 "aggregate_score": previous["aggregate_score"],
                 "coverage_ratio": float(previous["coverage_ratio"]),
                 "score_state": str(previous["score_state"]),
             }
-            after = {
+            after: dict[str, Any] = {
                 "aggregate_score": item["aggregate_score"],
                 "coverage_ratio": float(item["coverage_ratio"]),
                 "score_state": str(item["score_state"]),
@@ -605,12 +605,12 @@ class FreshnessDeltaService:
                     and abs(confidence - float(row["confidence"])) <= 0.000001
                 ):
                     continue
-                before = {
+                before: dict[str, Any] = {
                     "freshness_state": str(row["freshness_state"]),
                     "confidence": float(row["confidence"]),
                     "confidence_band": str(row["confidence_band"]),
                 }
-                after = {
+                after: dict[str, Any] = {
                     "freshness_state": freshness.value,
                     "confidence": confidence,
                     "confidence_band": band.value,
