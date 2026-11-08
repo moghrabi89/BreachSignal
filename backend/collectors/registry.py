@@ -114,13 +114,14 @@ from backend.collectors import (
     github_live,
     hibp,
     surface_osint,
-    urlscan,
 )
 from backend.collectors.base import CollectorOutcome
 from backend.collectors.provider_intelligence import (
     BREACH_NAME as PROVIDER_BREACH_NAME,
     REPOSITORY_NAME as PROVIDER_REPOSITORY_NAME,
     WEB_NAME as PROVIDER_WEB_NAME,
+)
+from backend.collectors.provider_intelligence import (
     collect_breach_intelligence,
     collect_repository_intelligence,
     collect_web_intelligence,

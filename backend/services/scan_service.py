@@ -37,7 +37,6 @@ from backend.models import (
     ThreatFinding,
     ThreatSource,
 )
-
 from backend.providers.notifications import send as send_provider_notification
 
 logger = logging.getLogger("BreachSignal.ScanService")
