@@ -155,7 +155,8 @@ class CciBenchmarkTests(unittest.TestCase):
         PRAGMA user_version=14;
         """)
         conn.close()
-        db=Database(self.db_path,self.audit_path); db.init()
+        db = Database(self.db_path, self.audit_path)
+        db.init()
         with db._read() as conn:
             version=int(conn.execute("PRAGMA user_version").fetchone()[0])
             row=conn.execute(

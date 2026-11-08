@@ -457,7 +457,7 @@ class EvidenceIntakeService:
         for target in contradiction_targets:
             target_id = str(target["id"])
             digest = hashlib.sha256(
-                f"{target_id}|{claim_id}".encode("utf-8")
+                f"{target_id}|{claim_id}".encode()
             ).hexdigest()
             contradictions.append(
                 {

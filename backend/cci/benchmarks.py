@@ -364,12 +364,6 @@ class BenchmarkRegistryService:
     def list(
         self, *, dimension: str | None=None, limit: int=100, offset: int=0
     ) -> BenchmarkDefinitionPage:
-        clauses = []
-        params: list[Any] = []
-        if dimension is not None:
-            clauses.append("dimension=?")
-            params.append(dimension)
-        where = " WHERE " + " AND ".join(clauses) if clauses else ""
         limit = max(1, min(int(limit), 200))
         offset = max(0, int(offset))
         with self.db._read() as conn:
@@ -412,12 +406,6 @@ class BenchmarkRegistryService:
     def list_runs(
         self, *, benchmark_id: str | None=None, limit: int=100, offset: int=0
     ) -> BenchmarkRunPage:
-        clauses = []
-        params: list[Any] = []
-        if benchmark_id is not None:
-            clauses.append("r.benchmark_id=?")
-            params.append(benchmark_id)
-        where = " WHERE " + " AND ".join(clauses) if clauses else ""
         limit = max(1, min(int(limit), 200))
         offset = max(0, int(offset))
         with self.db._read() as conn:

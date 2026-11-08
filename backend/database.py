@@ -4299,7 +4299,7 @@ class Database:
                 tuple(params),
             ).fetchone()
             rows = conn.execute(
-                "SELECT * FROM cci_sources"
+                "SELECT * FROM cci_sources"  # nosec B608 -- fixed predicates; values parameterized
                 + where
                 + " ORDER BY created_at DESC, id LIMIT ? OFFSET ?",  # nosec B608 -- fixed predicates; values parameterized
                 (*params, bounded_limit, bounded_offset),
@@ -4498,7 +4498,7 @@ class Database:
                 tuple(params),
             ).fetchone()
             rows = conn.execute(
-                "SELECT * FROM cci_capabilities"
+                "SELECT * FROM cci_capabilities"  # nosec B608 -- fixed predicates; values parameterized
                 + where
                 + " ORDER BY ovp_class_id, immutable_ovp_root DESC, "
                   "canonical_name, id LIMIT ? OFFSET ?",  # nosec B608 -- fixed predicates; values parameterized
@@ -4976,7 +4976,7 @@ class Database:
                 tuple(params),
             ).fetchone()
             rows = conn.execute(
-                "SELECT m.* FROM cci_mappings m"
+                "SELECT m.* FROM cci_mappings m"  # nosec B608 -- fixed predicates; values parameterized
                 + where
                 + " ORDER BY m.created_at DESC, m.id LIMIT ? OFFSET ?",  # nosec B608 -- fixed predicates; values parameterized
                 (*params, bounded_limit, bounded_offset),
