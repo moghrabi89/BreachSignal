@@ -995,7 +995,7 @@ Canonical Google Drive synchronization and post-write readback must bind the fin
 
 ## 22. Phase 8 — Roadmap Candidate Generation
 
-**Execution status:** IMPLEMENTED — FINAL CLOSURE EVIDENCE PENDING  
+**Execution status:** CLOSED / PASS — FULL CI + BROWSER / CONTAINER VERIFIED  
 **Entry HEAD:** `6bf9ced58f7cfe8f72746bebfcedb58b782b34d1`  
 **Target schema:** SQLite v18  
 **Data note:** current database content is experimental/test data; no production provenance claim is made for existing rows.
@@ -1024,4 +1024,37 @@ duplicate semantic identity != duplicate candidate
 experimental DB rows != production provenance
 ```
 
-Final closure requires exact-head CI, Chromium candidate review/readback, container/provider gates, release provenance, repository documentation synchronization and Google Drive post-write readback.
+### Closure evidence — 2026-11-08
+
+- Implementation verification HEAD: `a409f836cac9f9e39ff7910149301c584d558271`.
+- Implementation CI: `42495237629` — **8/8 PASS**.
+- Implementation release provenance: `42495486455` — **SUCCESS**.
+- Python 3.11 / 3.12 / 3.13: PASS.
+- Compile / Ruff / MyPy: PASS.
+- Full unit/integration regression: **515/515 PASS**.
+- Coverage: **85%** — 14,840 statements / 2,211 missed.
+- Security gates (pip-audit + Bandit + secret check): PASS.
+- SBOM: PASS.
+- Provider profiles: PASS.
+- Container build: PASS.
+- Chromium Browser E2E: PASS.
+- SQLite v17 → v18 preservation + exactly two Phase 8 tables: PASS.
+- Candidate generation identity/deduplication/restart readback: PASS.
+- Policy-blocked roadmap approval fails closed: PASS.
+- Human review decision → reload → persisted decision → `implementation_authorized=0`: PASS.
+- OVP 17/17 closure preserved: PASS.
+- Current database content remains experimental/test data; no production provenance claim is made for existing rows.
+- Environment-incompatible canonical tests: **NONE**.
+
+### Closure judgment
+
+```text
+BreachSignal CCI v1 — Phase 8 Roadmap Candidate Generation = CLOSED / PASS
+Schema = v18
+OVP 17/17 closure = PRESERVED
+Roadmap approval = PLANNING ONLY / NEVER IMPLEMENTATION AUTHORIZATION
+Next authorized action = Phase 9 — CCI Intelligence UX
+Phase 9 implementation status = NOT STARTED
+```
+
+Canonical Google Drive synchronization and post-write readback must bind the final Phase 8 documentation-closure HEAD, exact-head CI, tests, coverage, Schema v18, experimental-data note, preserved OVP closure, implementation_authorized=0 invariant, and Phase 9 as the next authorized state.
