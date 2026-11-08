@@ -114,3 +114,70 @@ class CciSourceSummary(BaseModel):
     by_freshness_state: dict[str, int]
     by_policy_decision: dict[str, int]
     schema_version: int = Field(ge=1)
+
+
+
+class CapabilityCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    canonical_name: str = Field(min_length=2, max_length=200)
+    version: str = Field(
+        default="1.0",
+        min_length=1,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._+\-]*$",
+    )
+    behavior_scope: str = Field(min_length=3, max_length=1000)
+    parent_id: str = Field(min_length=6, max_length=64)
+    ovp_class_id: str = Field(pattern=r"^OVP-(0[1-9]|1[0-7])$")
+    aliases: list[str] = Field(default_factory=list, max_length=25)
+    description: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def validate_alias_inputs(self) -> CapabilityCreate:
+        if any(not alias.strip() for alias in self.aliases):
+            raise ValueError("aliases must not contain empty values")
+        return self
+
+
+class CapabilityAliasCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    alias: str = Field(min_length=1, max_length=200)
+
+
+class CciCapability(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    natural_key: str
+    canonical_name: str
+    normalized_name: str
+    version: str
+    behavior_scope: str
+    parent_id: str | None = None
+    ovp_class_id: str
+    immutable_ovp_root: bool
+    description: str
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+    aliases: list[str]
+
+
+class CapabilityPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[CciCapability]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=200)
+    offset: int = Field(ge=0)
+
+
+class CapabilityResolution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str
+    normalized_query: str
+    matched_by: str = Field(pattern=r"^(CANONICAL|ALIAS)$")
+    capability: CciCapability

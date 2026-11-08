@@ -81,6 +81,39 @@
     });
   }
 
+  function renderCapabilities(payload) {
+    const body = byId("cci-capability-body");
+    const state = byId("cci-ontology-state");
+    if (!body || !state) return;
+    body.replaceChildren();
+    const items = payload && Array.isArray(payload.items) ? payload.items : [];
+    if (!items.length) {
+      state.textContent = "لا توجد عناصر ontology مطابقة للتصفية.";
+      state.className = "form-note";
+      return;
+    }
+    state.textContent = "Ontology readback من SQLite: " + String(items.length) + " عنصر.";
+    state.className = "form-note text-emerald";
+    items.forEach((item) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(cell(item.id));
+      tr.appendChild(cell(item.canonical_name));
+      tr.appendChild(cell(item.version));
+      tr.appendChild(cell(item.ovp_class_id));
+      tr.appendChild(cell(item.parent_id || "ROOT"));
+      tr.appendChild(cell((item.aliases || []).join(" · ")));
+      tr.appendChild(cell(item.behavior_scope));
+      body.appendChild(tr);
+    });
+  }
+
+  function capabilityPath() {
+    const filter = byId("cci-ontology-filter");
+    const selected = filter ? String(filter.value || "") : "";
+    const query = selected ? "?ovp_class_id=" + encodeURIComponent(selected) : "";
+    return "/api/cci/capabilities" + query;
+  }
+
   function renderSummary(summary) {
     setText("cci-total-sources", summary.total_sources || 0);
     setText("cci-current-sources", (summary.by_freshness_state || {}).CURRENT || 0);
@@ -96,13 +129,17 @@
       state.className = "form-note";
     }
     try {
-      const [summary, sources, me] = await Promise.all([
+      const [summary, sources, capabilities, roots, me] = await Promise.all([
         api("/api/cci/summary"),
         api("/api/cci/sources?limit=100&offset=0"),
+        api(capabilityPath()),
+        api("/api/cci/capabilities?roots_only=true&limit=100"),
         api("/api/me"),
       ]);
       renderSummary(summary);
       renderSources(sources);
+      renderCapabilities(capabilities);
+      setText("cci-root-count", String(roots.total || 0) + " OVP roots");
       const form = byId("cci-source-form");
       const hint = byId("cci-admin-hint");
       const admin = Boolean(me && me.capabilities && me.capabilities.admin);
@@ -163,6 +200,8 @@
     if (refresh) refresh.addEventListener("click", () => void load());
     const form = byId("cci-source-form");
     if (form) form.addEventListener("submit", submit);
+    const ontologyFilter = byId("cci-ontology-filter");
+    if (ontologyFilter) ontologyFilter.addEventListener("change", () => void load());
   }
 
   if (document.readyState === "loading") {

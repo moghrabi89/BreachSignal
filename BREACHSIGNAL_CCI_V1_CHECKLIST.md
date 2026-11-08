@@ -416,3 +416,51 @@ Next authorized action = Phase 2 — Capability Ontology
 ```
 
 Canonical Google Drive synchronization and post-write readback must record the final Phase 1 closure HEAD, this verdict, Schema v11, environment-limited test note, and Phase 2 as the next state.
+
+
+---
+
+## 16. Phase 2 — Capability Ontology
+
+**Execution status:** IMPLEMENTED — CLOSURE PENDING VERIFICATION / DRIVE READBACK  
+**Entry HEAD:** `f1966abad96250337c703ee9ca5b364b4ce2ed1e`  
+**Target schema:** SQLite v12  
+**Scope discipline:** ontology only; no Phase 3 evidence intake and no Phase 4 comparative mapping verdicts.
+
+### Implemented deliverables
+
+- Exactly 17 immutable OVP roots with frozen Phase 0 IDs/names.
+- Versioned child capability contract: canonical name, behavior scope, parent, OVP class, aliases.
+- Parent/child OVP inheritance guard.
+- Deterministic lexical canonical/alias normalization.
+- Alias↔alias and alias↔canonical collision rejection.
+- SQLite v12 additive transaction: `cci_capabilities` + `cci_capability_aliases` only.
+- Authenticated list/detail/resolve API.
+- Admin-only child capability and alias mutations with audit events.
+- Pure-DOM taxonomy browser with OVP filtering.
+- Deterministic mapping/collision fixtures.
+- Restart plus backup/verify/restore regression coverage.
+
+### OVP preservation rule
+
+```text
+CCI taxonomy extension != OVP semantic mutation
+alias normalization != behavior merge
+parent relation != comparative verdict
+ontology registration != evidence proof
+```
+
+### Exit gate
+
+```text
+17 frozen roots seeded/read back
+→ deterministic child→OVP inheritance
+→ alias resolution
+→ collision rejection
+→ restart + backup/restore readback
+→ API/UI readback
+→ docs/Drive readback
+→ CLOSED / PASS
+```
+
+Current closure state: PENDING compatible verification and canonical Drive readback.

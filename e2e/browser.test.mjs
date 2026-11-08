@@ -224,6 +224,20 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   // --- CCI Phase 1 Source Registry: create -> UI readback -> reload readback ---
   await page.click('[data-target="tab-cci"]');
   await page.waitForSelector("#cci-source-form:not([hidden])", { timeout: 10_000 });
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-capability-body tr").length === 17,
+    null,
+    { timeout: 10_000 }
+  );
+  assert.equal(
+    await page.locator("#cci-capability-body tr").count(),
+    17,
+    "CCI ontology must expose all 17 frozen OVP roots"
+  );
+  assert.match(
+    await page.textContent("#cci-capability-body"),
+    /Continuous Retest & Closure/
+  );
   await page.fill("#cci-source-name", "E2E Public Reference");
   await page.fill("#cci-source-reference", "https://example.com/cci-e2e");
   await page.fill("#cci-provenance", "Deterministic browser Phase 1 fixture");
@@ -242,6 +256,11 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector("#identity-box:not([hidden])", { timeout: 15_000 });
   await page.click('[data-target="tab-cci"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-capability-body tr").length === 17,
+    null,
+    { timeout: 10_000 }
+  );
   await page.waitForFunction(
     () => document.querySelectorAll("#cci-source-body tr").length === 1,
     null,

@@ -25,7 +25,7 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -525,6 +525,86 @@ _CCI_V11_STATEMENTS = (
 )
 
 
+_CCI_V12_OVP_ROOTS = (
+    ("OVP-01", "Surface OSINT & Discovery", "surface osint and discovery"),
+    ("OVP-02", "DNS Hygiene & Defenses", "dns hygiene and defenses"),
+    ("OVP-03", "Certificate Transparency", "certificate transparency"),
+    (
+        "OVP-04",
+        "Credential Exposure & Stealer Ingestion",
+        "credential exposure and stealer ingestion",
+    ),
+    ("OVP-05", "Application Surface Mapping", "application surface mapping"),
+    ("OVP-06", "Authenticated App Mapping", "authenticated app mapping"),
+    ("OVP-07", "Authorization Matrix Analysis", "authorization matrix analysis"),
+    ("OVP-08", "BOLA / IDOR Detection", "bola idor detection"),
+    ("OVP-09", "BFLA Detection", "bfla detection"),
+    ("OVP-10", "Token & Session Telemetry", "token and session telemetry"),
+    ("OVP-11", "Targeted DAST Validation", "targeted dast validation"),
+    ("OVP-12", "Business Logic Sequencing", "business logic sequencing"),
+    ("OVP-13", "Replay & Idempotency", "replay and idempotency"),
+    ("OVP-14", "Limit & Boundary Enforcement", "limit and boundary enforcement"),
+    (
+        "OVP-15",
+        "Approval & Separation of Duties",
+        "approval and separation of duties",
+    ),
+    (
+        "OVP-16",
+        "Controlled Exploitability Proof",
+        "controlled exploitability proof",
+    ),
+    ("OVP-17", "Continuous Retest & Closure", "continuous retest and closure"),
+)
+
+_CCI_V12_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS cci_capabilities (
+        id TEXT PRIMARY KEY,
+        natural_key TEXT NOT NULL UNIQUE,
+        canonical_name TEXT NOT NULL,
+        normalized_name TEXT NOT NULL,
+        version TEXT NOT NULL,
+        behavior_scope TEXT NOT NULL,
+        parent_id TEXT,
+        ovp_class_id TEXT NOT NULL,
+        immutable_ovp_root INTEGER NOT NULL DEFAULT 0 CHECK (
+            immutable_ovp_root IN (0, 1)
+        ),
+        description TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (parent_id) REFERENCES cci_capabilities(id) ON DELETE RESTRICT,
+        UNIQUE (normalized_name)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS cci_capability_aliases (
+        id TEXT PRIMARY KEY,
+        capability_id TEXT NOT NULL,
+        alias TEXT NOT NULL,
+        normalized_alias TEXT NOT NULL UNIQUE,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (capability_id) REFERENCES cci_capabilities(id) ON DELETE RESTRICT
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_capabilities_ovp_parent
+        ON cci_capabilities(ovp_class_id, parent_id, canonical_name)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_capabilities_root
+        ON cci_capabilities(immutable_ovp_root, ovp_class_id)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_capability_aliases_capability
+        ON cci_capability_aliases(capability_id, normalized_alias)
+    """,
+)
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -795,6 +875,72 @@ class Database:
                 raise
             logger.info("database schema migrated from %s to 11 (CCI source registry)", current)
             current = 11
+
+        if current < 12:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for statement in _CCI_V12_STATEMENTS:
+                    conn.execute(statement)
+                now = _utc_now()
+                for root_id, canonical_name, normalized_name in _CCI_V12_OVP_ROOTS:
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO cci_capabilities (
+                            id, natural_key, canonical_name, normalized_name,
+                            version, behavior_scope, parent_id, ovp_class_id,
+                            immutable_ovp_root, description, created_by,
+                            created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, '1.0', ?, NULL, ?, 1, ?, ?, ?, ?)
+                        """,
+                        (
+                            root_id,
+                            f"ovp-root:{root_id}",
+                            canonical_name,
+                            normalized_name,
+                            canonical_name,
+                            root_id,
+                            (
+                                "Frozen closed OVP capability class; "
+                                "CCI ontology mapping root only."
+                            ),
+                            "system:cci-phase2-seed",
+                            now,
+                            now,
+                        ),
+                    )
+                for root_id, canonical_name, normalized_name in _CCI_V12_OVP_ROOTS:
+                    row = conn.execute(
+                        """
+                        SELECT id, canonical_name, normalized_name, ovp_class_id,
+                               immutable_ovp_root, parent_id
+                        FROM cci_capabilities WHERE id = ?
+                        """,
+                        (root_id,),
+                    ).fetchone()
+                    if (
+                        row is None
+                        or str(row["canonical_name"]) != canonical_name
+                        or str(row["normalized_name"]) != normalized_name
+                        or str(row["ovp_class_id"]) != root_id
+                        or int(row["immutable_ovp_root"]) != 1
+                        or row["parent_id"] is not None
+                    ):
+                        raise RuntimeError(
+                            f"CCI OVP root identity collision for {root_id}"
+                        )
+                conn.execute("PRAGMA user_version=12")
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            logger.info(
+                "database schema migrated from %s to 12 (CCI capability ontology)",
+                current,
+            )
+            current = 12
 
         if current < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -3846,6 +3992,175 @@ class Database:
                 "by_policy_decision": grouped("policy_decision"),
                 "schema_version": SCHEMA_VERSION,
             }
+
+    # ------------------------------------------------------------------
+    # CCI capability ontology
+    # ------------------------------------------------------------------
+    def create_cci_capability(
+        self,
+        capability: dict[str, Any],
+        aliases: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO cci_capabilities (
+                    id, natural_key, canonical_name, normalized_name,
+                    version, behavior_scope, parent_id, ovp_class_id,
+                    immutable_ovp_root, description, created_by,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    capability["id"],
+                    capability["natural_key"],
+                    capability["canonical_name"],
+                    capability["normalized_name"],
+                    capability["version"],
+                    capability["behavior_scope"],
+                    capability.get("parent_id"),
+                    capability["ovp_class_id"],
+                    int(capability.get("immutable_ovp_root", 0)),
+                    capability.get("description", ""),
+                    capability["created_by"],
+                    capability["created_at"],
+                    capability["updated_at"],
+                ),
+            )
+            for alias in aliases:
+                conn.execute(
+                    """
+                    INSERT INTO cci_capability_aliases (
+                        id, capability_id, alias, normalized_alias,
+                        created_by, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        alias["id"],
+                        alias["capability_id"],
+                        alias["alias"],
+                        alias["normalized_alias"],
+                        alias["created_by"],
+                        alias["created_at"],
+                    ),
+                )
+            row = conn.execute(
+                "SELECT * FROM cci_capabilities WHERE id = ?",
+                (capability["id"],),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def create_cci_capability_alias(self, alias: dict[str, Any]) -> dict[str, Any]:
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO cci_capability_aliases (
+                    id, capability_id, alias, normalized_alias,
+                    created_by, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    alias["id"],
+                    alias["capability_id"],
+                    alias["alias"],
+                    alias["normalized_alias"],
+                    alias["created_by"],
+                    alias["created_at"],
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM cci_capability_aliases WHERE id = ?",
+                (alias["id"],),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def get_cci_capability(self, capability_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM cci_capabilities WHERE id = ?",
+                (capability_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def find_cci_capabilities_by_normalized_name(
+        self,
+        normalized_name: str,
+    ) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM cci_capabilities
+                WHERE normalized_name = ?
+                ORDER BY immutable_ovp_root DESC, ovp_class_id, id
+                """,
+                (normalized_name,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_cci_capability_alias_by_normalized(
+        self,
+        normalized_alias: str,
+    ) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM cci_capability_aliases
+                WHERE normalized_alias = ?
+                """,
+                (normalized_alias,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_cci_capability_aliases(
+        self,
+        capability_id: str,
+    ) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM cci_capability_aliases
+                WHERE capability_id = ?
+                ORDER BY normalized_alias, id
+                """,
+                (capability_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_cci_capabilities(
+        self,
+        *,
+        ovp_class_id: str | None = None,
+        parent_id: str | None = None,
+        roots_only: bool = False,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if ovp_class_id is not None:
+            clauses.append("ovp_class_id = ?")
+            params.append(ovp_class_id)
+        if parent_id is not None:
+            clauses.append("parent_id = ?")
+            params.append(parent_id)
+        if roots_only:
+            clauses.append("immutable_ovp_root = 1")
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        bounded_limit = max(1, min(int(limit), 200))
+        bounded_offset = max(0, int(offset))
+        with self._read() as conn:
+            total_row = conn.execute(
+                "SELECT COUNT(*) FROM cci_capabilities" + where,
+                tuple(params),
+            ).fetchone()
+            rows = conn.execute(
+                "SELECT * FROM cci_capabilities"
+                + where
+                + " ORDER BY ovp_class_id, immutable_ovp_root DESC, "
+                  "canonical_name, id LIMIT ? OFFSET ?",
+                (*params, bounded_limit, bounded_offset),
+            ).fetchall()
+        return [dict(row) for row in rows], int(total_row[0] if total_row else 0)
 
     # ------------------------------------------------------------------
     # SQLite integrity check

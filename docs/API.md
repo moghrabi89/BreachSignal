@@ -328,6 +328,22 @@ Phase 1 adds an authenticated metadata registry. Registration **does not fetch, 
 Source records preserve access class, source type, license/rights identifier, provenance, policy decision, health state, freshness state, last-successful-read metadata, actor, and timestamps.
 Creation input does not accept caller-asserted health/freshness or observation timestamps. The server initializes every newly registered source as `UNKNOWN/UNKNOWN` with no observation timestamps; later phases may change those states only from evidence-backed observation. The Phase 1 registry has no delete endpoint; source identity/revision history is retained until a later governed retention policy explicitly supersedes it.
 
+## CCI Phase 2 — Capability Ontology
+
+Phase 2 activates an additive capability taxonomy over the already-closed OVP 17/17 classes. The 17 OVP classes are seeded as immutable roots and cannot be renamed, reopened, deleted, or semantically diluted by CCI.
+
+| Route | Role | Purpose |
+|---|---|---|
+| `GET /api/cci/capabilities` | authenticated | Paginated taxonomy; optional OVP/parent/root filters |
+| `GET /api/cci/capabilities/resolve?label=...` | authenticated | Deterministic canonical/alias resolution |
+| `GET /api/cci/capabilities/{capability_id}` | authenticated | Capability detail with aliases |
+| `POST /api/cci/capabilities` | admin only | Add a child capability under an existing taxonomy node |
+| `POST /api/cci/capabilities/{capability_id}/aliases` | admin only | Add a naming alias without changing behavior semantics |
+
+Every non-root capability records a canonical name, version, behavior scope, parent, and exactly one inherited OVP class. Creation is blocked when the requested OVP class differs from the parent OVP class. Normalized canonical names and aliases are collision-checked globally so similar naming cannot silently merge distinct behaviors.
+
+Alias normalization is lexical only (Unicode normalization, case/punctuation/whitespace folding). It is not semantic inference. A normalized alias may never collide with another capability's canonical identity or alias.
+
 ## Adaptive Intelligence read API
 
 Phase 6 exposes authenticated, read-only views over committed SQLite state:

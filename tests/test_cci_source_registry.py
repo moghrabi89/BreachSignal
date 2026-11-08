@@ -34,7 +34,7 @@ class CciSourceRegistryTests(unittest.TestCase):
             provenance="Deterministic Phase 1 test fixture",
         )
 
-    def test_schema_v10_to_v11_migration_preserves_existing_data(self) -> None:
+    def test_schema_v10_to_current_migration_preserves_existing_data(self) -> None:
         conn = sqlite3.connect(self.db_path)
         conn.executescript(
             """
@@ -79,11 +79,13 @@ class CciSourceRegistryTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(version, 11)
+        self.assertEqual(version, 12)
         self.assertEqual(version, SCHEMA_VERSION)
         self.assertEqual(dict(row), {"id": "asset-v10", "domain": "example.com"})
         self.assertIn("cci_sources", tables)
         self.assertIn("cci_source_revisions", tables)
+        self.assertIn("cci_capabilities", tables)
+        self.assertIn("cci_capability_aliases", tables)
 
     def test_create_persist_restart_and_revision_readback(self) -> None:
         db = Database(self.db_path, self.audit_path)
@@ -236,7 +238,7 @@ class CciSourceRegistryTests(unittest.TestCase):
             summary = restarted.request("/api/cci/summary")
             self.assertEqual(summary.status, 200, summary.text)
             self.assertEqual(summary.json()["total_sources"], 1)
-            self.assertEqual(summary.json()["schema_version"], 11)
+            self.assertEqual(summary.json()["schema_version"], 12)
 
 
 if __name__ == "__main__":

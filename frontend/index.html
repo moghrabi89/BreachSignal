@@ -578,6 +578,62 @@
                 </div>
               </div>
             </div>
+
+            <div class="cyber-panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <span class="panel-tag">CCI_PHASE_2</span>
+                  <h3>متصفح Capability Ontology</h3>
+                </div>
+                <div>
+                  <span class="badge badge-cyan" id="cci-root-count">17 OVP roots</span>
+                  <label class="sr-only" for="cci-ontology-filter">تصفية حسب OVP</label>
+                  <select id="cci-ontology-filter" class="cyber-input">
+                    <option value="">كل الفئات</option>
+                    <option value="OVP-01">OVP-01</option>
+                    <option value="OVP-02">OVP-02</option>
+                    <option value="OVP-03">OVP-03</option>
+                    <option value="OVP-04">OVP-04</option>
+                    <option value="OVP-05">OVP-05</option>
+                    <option value="OVP-06">OVP-06</option>
+                    <option value="OVP-07">OVP-07</option>
+                    <option value="OVP-08">OVP-08</option>
+                    <option value="OVP-09">OVP-09</option>
+                    <option value="OVP-10">OVP-10</option>
+                    <option value="OVP-11">OVP-11</option>
+                    <option value="OVP-12">OVP-12</option>
+                    <option value="OVP-13">OVP-13</option>
+                    <option value="OVP-14">OVP-14</option>
+                    <option value="OVP-15">OVP-15</option>
+                    <option value="OVP-16">OVP-16</option>
+                    <option value="OVP-17">OVP-17</option>
+                  </select>
+                </div>
+              </div>
+              <p class="report-note">
+                OVP-01..17 جذور ثابتة ومغلقة دلالياً. العناصر التابعة والـaliases
+                للتطبيع فقط ولا تعيد فتح حكم OVP.
+              </p>
+              <p id="cci-ontology-state" class="form-note" role="status">
+                لم يتم تحميل ontology بعد.
+              </p>
+              <div class="mitre-table-wrapper">
+                <table class="cyber-table">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Canonical capability</th>
+                      <th>Version</th>
+                      <th>OVP</th>
+                      <th>Parent</th>
+                      <th>Aliases</th>
+                      <th>Behavior scope</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cci-capability-body"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </section>
 

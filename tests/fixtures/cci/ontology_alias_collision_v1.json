@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "cci-ontology-alias-collision-v1",
+  "fixture_version": 1,
+  "first": {
+    "canonical_name": "Object Access Control Validation",
+    "version": "1.0",
+    "behavior_scope": "Object authorization behavior",
+    "parent_id": "OVP-08",
+    "ovp_class_id": "OVP-08",
+    "aliases": [
+      "Access Boundary Check"
+    ]
+  },
+  "second": {
+    "canonical_name": "Function Access Control Validation",
+    "version": "1.0",
+    "behavior_scope": "Function authorization behavior",
+    "parent_id": "OVP-09",
+    "ovp_class_id": "OVP-09",
+    "aliases": [
+      "access-boundary check"
+    ]
+  },
+  "expected": {
+    "second_alias_write": "CONFLICT",
+    "cross_ovp_merge": false,
+    "first_capability_preserved": true
+  }
+}

@@ -6,6 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from backend.auth import ROLE_ADMIN, audit_actor, require_role
 from backend.cci.contracts import (
+    CapabilityAliasCreate,
+    CapabilityCreate,
+    CapabilityPage,
+    CapabilityResolution,
+    CciCapability,
     CciSourceSummary,
     ReferenceSource,
     ReferenceSourceCreate,
@@ -14,6 +19,12 @@ from backend.cci.contracts import (
     SourceFreshnessState,
     SourceHealthState,
     SourcePolicyDecision,
+)
+from backend.cci.ontology import (
+    CapabilityConflictError,
+    CapabilityNotFoundError,
+    CapabilityOntologyService,
+    CapabilityParentError,
 )
 from backend.cci.registry import SourceConflictError, SourcePolicyBlockedError, SourceRegistryService
 from backend.database import Database
@@ -80,5 +91,95 @@ def build_cci_router(db: Database) -> APIRouter:
         if source is None:
             raise HTTPException(status_code=404, detail="CCI source not found")
         return source
+
+
+    ontology = CapabilityOntologyService(db)
+
+    @router.get("/capabilities", response_model=CapabilityPage)
+    async def list_cci_capabilities(
+        ovp_class_id: str | None = Query(
+            default=None,
+            pattern=r"^OVP-(0[1-9]|1[0-7])$",
+        ),
+        parent_id: str | None = Query(default=None, max_length=64),
+        roots_only: bool = Query(default=False),
+        limit: int = Query(default=100, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> CapabilityPage:
+        return ontology.list(
+            ovp_class_id=ovp_class_id,
+            parent_id=parent_id,
+            roots_only=roots_only,
+            limit=limit,
+            offset=offset,
+        )
+
+    @router.get("/capabilities/resolve", response_model=CapabilityResolution)
+    async def resolve_cci_capability(
+        label: str = Query(min_length=1, max_length=200),
+    ) -> CapabilityResolution:
+        try:
+            resolution = ontology.resolve(label)
+        except CapabilityConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if resolution is None:
+            raise HTTPException(status_code=404, detail="CCI capability not found")
+        return resolution
+
+    @router.post(
+        "/capabilities",
+        response_model=CciCapability,
+        status_code=status.HTTP_201_CREATED,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def create_cci_capability(payload: CapabilityCreate) -> CciCapability:
+        actor = audit_actor()
+        try:
+            capability = ontology.create(payload, actor=actor)
+        except CapabilityParentError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except CapabilityConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        db.add_audit_log(
+            event_type="CCI_CAPABILITY_REGISTERED",
+            target_id=capability.id,
+            action_details=(
+                f"ovp_class_id={capability.ovp_class_id}; "
+                f"parent_id={capability.parent_id}; version={capability.version}"
+            ),
+            analyst_id=actor,
+        )
+        return capability
+
+    @router.post(
+        "/capabilities/{capability_id}/aliases",
+        response_model=CciCapability,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def add_cci_capability_alias(
+        capability_id: str,
+        payload: CapabilityAliasCreate,
+    ) -> CciCapability:
+        actor = audit_actor()
+        try:
+            capability = ontology.add_alias(capability_id, payload, actor=actor)
+        except CapabilityNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except CapabilityConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        db.add_audit_log(
+            event_type="CCI_CAPABILITY_ALIAS_REGISTERED",
+            target_id=capability.id,
+            action_details=f"alias={payload.alias}",
+            analyst_id=actor,
+        )
+        return capability
+
+    @router.get("/capabilities/{capability_id}", response_model=CciCapability)
+    async def get_cci_capability(capability_id: str) -> CciCapability:
+        capability = ontology.get(capability_id)
+        if capability is None:
+            raise HTTPException(status_code=404, detail="CCI capability not found")
+        return capability
 
     return router

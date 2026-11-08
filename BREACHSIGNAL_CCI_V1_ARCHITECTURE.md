@@ -65,8 +65,7 @@ The directory is not created in Phase 0 because runtime implementation is not au
 
 ## 4. Persistence boundary
 
-Phase 0 leaves SQLite at Schema v10. Schema v11 is reserved for additive CCI tables:
-`cci_sources`, `cci_source_revisions`, `cci_capabilities`, `cci_capability_aliases`,
+CCI persistence is staged by phase rather than pre-creating future tables. Schema v11 introduced `cci_sources` and `cci_source_revisions`; Schema v12 introduces only `cci_capabilities` and `cci_capability_aliases`. Future tables remain deferred until their owning phase:
 `cci_claims`, `cci_evidence`, `cci_mappings`, `cci_contradictions`,
 `cci_benchmark_definitions`, `cci_benchmark_runs`, `cci_benchmark_results`,
 `cci_scores`, `cci_snapshots`, `cci_material_deltas`,
@@ -140,3 +139,22 @@ Phase 1 advances the source-identity persistence boundary to SQLite Schema v11 a
 No source fetcher, evidence extractor, ontology runtime, mapper, benchmark runner, scoring service, delta scheduler, or roadmap workflow is activated in Phase 1.
 
 The v10 -> v11 CCI migration is additive and transaction-bound. Source revision 1 is immutable, source canonical references are unique, and source deletion is deliberately unavailable. Registration records metadata and policy state only; it is not verification.
+
+
+## 10. Phase 2 implementation addendum
+
+Phase 2 activates only:
+
+- `backend/cci/ontology.py`;
+- `CapabilityCreate`, `CapabilityAliasCreate`, `CciCapability`, `CapabilityPage`, `CapabilityResolution`;
+- `cci_capabilities`;
+- `cci_capability_aliases`;
+- immutable `OVP-01..OVP-17` root seeding and verification;
+- taxonomy list/detail/resolve API;
+- admin child/alias creation;
+- the CCI taxonomy browser and OVP filter;
+- deterministic mapping and alias-collision fixtures.
+
+The ontology service applies ACRIP identity-before-dedupe: normalized identity is resolved before persistence, collisions fail closed, and no label similarity is allowed to merge different behavior scopes. Parent/child writes are constrained to the parent's OVP class.
+
+No Phase 3 claim/evidence runtime, Phase 4 comparative mapping verdict, or later benchmark/scoring/delta/candidate behavior is activated.

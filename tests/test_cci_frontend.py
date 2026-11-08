@@ -18,7 +18,10 @@ class CciFrontendTests(unittest.TestCase):
         self.assertIn('id="tab-cci"', html)
         self.assertIn('id="cci-source-form"', html)
         self.assertIn('id="cci-source-body"', html)
+        self.assertIn('id="cci-capability-body"', html)
+        self.assertIn('id="cci-ontology-filter"', html)
         self.assertIn("/api/cci/sources", js)
+        self.assertIn("/api/cci/capabilities", js)
         self.assertNotIn("innerHTML", js)
         self.assertNotIn("eval(", js)
 

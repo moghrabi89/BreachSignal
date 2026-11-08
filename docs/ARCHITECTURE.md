@@ -51,11 +51,11 @@ Request
 
 ## Persistence
 
-SQLite schema version **11** is the source of truth. Important tables include
+SQLite schema version **12** is the source of truth. Important tables include
 `assets`, `threats`, `stealers`, `iab_listings`, `scan_jobs`,
 `admin_users`, `sessions`, `login_attempts`, `api_keys`,
 `rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`, `dlq_tasks`, and
-`webhook_replay`, `provider_deliveries`, `cci_sources`, and `cci_source_revisions`. Schema v11 preserves the active Adaptive Intelligence
+`webhook_replay`, `provider_deliveries`, `cci_sources`, `cci_source_revisions`, `cci_capabilities`, and `cci_capability_aliases`. Schema v11 preserves the active Adaptive Intelligence
 v1 state: `adaptive_runs`, `entities`, `relationships`, `observations`,
 `evidence_links`, `hypotheses`, `hypothesis_evidence`, `execution_policies`,
 `planner_candidates`, `planner_decisions`, and `planner_traces`. Provider delivery idempotency/readback is durable in the same SQLite SSOT.
@@ -89,6 +89,28 @@ Schema v11 is an additive transaction from v10. Existing tables and OVP 17/17 se
 SQLite uses WAL, foreign keys, busy timeout and `BEGIN IMMEDIATE`. Lock
 acquisition is retried before entering the transaction body; the write context
 yields exactly once. Startup recovery marks stale RUNNING jobs FAILED.
+
+## CCI Phase 2 — Capability Ontology
+
+Schema v12 adds `cci_capabilities` and `cci_capability_aliases` only. Startup seeds exactly 17 immutable OVP roots from the frozen CCI ontology and verifies their IDs, canonical names, normalized names, parent-null state, and immutable-root flag before committing the migration.
+
+```text
+OVP-01..OVP-17 immutable roots
+        ↓
+versioned child capability
+        ↓
+behavior scope + parent
+        ↓
+inherited OVP class
+        ↓
+lexical aliases
+        ↓
+deterministic API resolution
+        ↓
+taxonomy browser readback
+```
+
+The runtime rejects cross-OVP parent drift and canonical/alias collisions. There is no update/delete endpoint in Phase 2, so closed OVP roots cannot be mutated through the CCI API. Evidence claims, comparison verdicts, and gap decisions remain outside this phase.
 
 ## Backup and evidence integrity
 

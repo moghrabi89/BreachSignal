@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "cci-ontology-mapping-v1",
+  "fixture_version": 1,
+  "input": {
+    "canonical_name": "Object Authorization Validation",
+    "version": "1.0",
+    "behavior_scope": "Object-level authorization boundary validation",
+    "parent_id": "OVP-08",
+    "ovp_class_id": "OVP-08",
+    "aliases": [
+      "IDOR Validation",
+      "Object-level authorization validation"
+    ]
+  },
+  "expected": {
+    "parent_id": "OVP-08",
+    "ovp_class_id": "OVP-08",
+    "canonical_resolution": "Object Authorization Validation",
+    "alias_resolution": "IDOR Validation",
+    "immutable_root_unchanged": true
+  }
+}

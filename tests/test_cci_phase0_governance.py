@@ -49,7 +49,15 @@ class CciPhase0GovernanceTests(unittest.TestCase):
             self.assertEqual(payload["schema_version"], "1.0")
             self.assertEqual(payload["fixture_version"], 1)
             items.append(payload["fixture_id"])
-        self.assertEqual(len(items), 6)
+        required_phase0 = {
+            "CCI-FIX-001",
+            "CCI-FIX-002",
+            "CCI-FIX-003",
+            "CCI-FIX-004",
+            "CCI-FIX-005",
+            "CCI-FIX-006",
+        }
+        self.assertTrue(required_phase0.issubset(set(items)))
         self.assertEqual(len(items), len(set(items)))
 
     def test_truth_semantics_fixtures_fail_honest(self) -> None:

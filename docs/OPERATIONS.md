@@ -150,7 +150,7 @@ Remove-Item -Recurse -Force legacy
 ## 7. Schema migrations
 
 Migrations are additive and automatic at startup, driven by
-`PRAGMA user_version` (current schema version: 11). Before upgrading:
+`PRAGMA user_version` (current schema version: 12). Before upgrading:
 
 1. back up the database and audit log;
 2. stop the service;
@@ -166,6 +166,12 @@ Schema v11 adds `cci_sources` and `cci_source_revisions` only. The v10 -> v11 CC
 
 The registry is append-only in Phase 1: there is no delete endpoint and revision 1 is retained for source-identity readback.
 
+
+### CCI Phase 2 ontology migration
+
+Schema v12 adds `cci_capabilities` and `cci_capability_aliases`. The v11 -> v12 migration is additive and transaction-bound: DDL, deterministic seeding of the 17 immutable OVP roots, root-identity verification, and `PRAGMA user_version=12` all commit together or roll back together.
+
+Operational rollback after a successful v12 migration remains restore-from-verified-backup. Phase 2 adds no ontology delete/update endpoint; custom child capabilities and aliases are append-only for this phase.
 
 ## 8. Key rotation
 

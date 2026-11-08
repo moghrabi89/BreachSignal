@@ -4,6 +4,16 @@ All notable changes to BreachSignal are documented here.
 
 ## [Unreleased] — Competitive Capability Intelligence (CCI) v1
 
+### Phase 2 — Capability Ontology
+- Added SQLite Schema v12 with `cci_capabilities` and `cci_capability_aliases` only; no Phase 3+ evidence/mapping tables are created early.
+- Seeded and transactionally verified exactly 17 immutable OVP roots using the Phase 0 frozen canonical names.
+- Added versioned child capability contracts with behavior scope, parent relation, inherited OVP class, aliases, and strict Pydantic validation.
+- Added deterministic lexical normalization/resolution and hard collision gates: alias↔alias and alias↔canonical conflicts cannot silently merge distinct behaviors.
+- Added cross-OVP parent protection so child taxonomy cannot drift from its parent OVP class or reopen OVP 17/17 semantics.
+- Added authenticated taxonomy list/detail/resolve APIs plus admin-only child/alias creation and audit-chain mutation events.
+- Added pure-DOM taxonomy browser, OVP filtering, deterministic mapping/collision fixtures, restart and backup/restore regression coverage, and Chromium root readback assertions.
+- Phase 2 does not create evidence claims, comparative verdicts, gap decisions, benchmarks, scores, or roadmap candidates.
+
 ### Phase 1 — Reference and Source Registry
 - Added strict CCI source contracts for source type, access class, policy decision, health, freshness, provenance, and licensing/rights metadata.
 - Added deterministic canonical-reference normalization and policy enforcement: restricted sources are blocked; credentials/credential-like URL parameters, localhost/non-global IP literals, fragments, and non-HTTPS external references are rejected.
