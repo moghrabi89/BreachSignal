@@ -27,8 +27,8 @@ from backend.cci.evidence import EvidenceIntakeService
 from backend.cci.mapper import CapabilityMappingService
 from backend.cci.ontology import CapabilityOntologyService
 from backend.cci.registry import SourceRegistryService
-from backend.cci.scoring import ComparativeScoringService, PROFILE_VERSION
-from backend.database import Database, SCHEMA_VERSION
+from backend.cci.scoring import PROFILE_VERSION, ComparativeScoringService
+from backend.database import SCHEMA_VERSION, Database
 from tests.support import TestServer
 
 ROOT = Path(__file__).resolve().parents[1]
