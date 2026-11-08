@@ -119,7 +119,11 @@ class AuthLoopIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         # Plan Run A with material delta
         delta_a = {"added_observations": [f"obj-auth:{self.target}:order:ord-1"]}
-        planner_a = DeterministicPlanner(self.db, authorized_validation_allowed=True)
+        planner_a = DeterministicPlanner(
+            self.db,
+            authorized_validation_allowed=True,
+            policy_profile="AUTHORIZED_VALIDATION",
+        )
         plan_a = planner_a.plan_run(
             run_id=run_a_id,
             target=self.target,
@@ -164,6 +168,7 @@ class AuthLoopIntegrationTests(unittest.IsolatedAsyncioTestCase):
             settings=self.settings,
             collector_runner=mock_runner,
             authorized_validation_allowed=True,
+            policy_profile="AUTHORIZED_VALIDATION",
             runtime_context={
                 "owner_context": self.owner,
                 "challenger_contexts": [self.challenger],
@@ -217,7 +222,11 @@ class AuthLoopIntegrationTests(unittest.IsolatedAsyncioTestCase):
         }
 
         # Plan Run B: Invariant: Repetition penalty suppresses re-execution
-        planner_b = DeterministicPlanner(self.db, authorized_validation_allowed=True)
+        planner_b = DeterministicPlanner(
+            self.db,
+            authorized_validation_allowed=True,
+            policy_profile="AUTHORIZED_VALIDATION",
+        )
         plan_b = planner_b.plan_run(
             run_id=run_b_id,
             target=self.target,
@@ -235,6 +244,7 @@ class AuthLoopIntegrationTests(unittest.IsolatedAsyncioTestCase):
             db=self.db,
             settings=self.settings,
             authorized_validation_allowed=True,
+            policy_profile="AUTHORIZED_VALIDATION",
             limits=AdaptiveRunLimits(max_planner_iterations=2),
         )
         result_b = await service_b.continue_run(
@@ -280,7 +290,11 @@ class AuthLoopIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.db.create_hypothesis_record(hypo_c.model_dump())
 
         # Plan Run C: Targeted retest must select validation for the new invoice object!
-        planner_c = DeterministicPlanner(self.db, authorized_validation_allowed=True)
+        planner_c = DeterministicPlanner(
+            self.db,
+            authorized_validation_allowed=True,
+            policy_profile="AUTHORIZED_VALIDATION",
+        )
         plan_c = planner_c.plan_run(
             run_id=run_c_id,
             target=self.target,

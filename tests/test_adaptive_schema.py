@@ -395,7 +395,7 @@ class AdaptiveSchemaTests(unittest.TestCase):
     def test_adaptive_readback_is_empty_for_unknown_run(self) -> None:
         db = self._db()
         readback = db.adaptive_readback("missing-run")
-        self.assertEqual(readback["schema_version"], 8)
+        self.assertEqual(readback["schema_version"], 9)
         self.assertIsNone(readback["run"])
         self.assertTrue(all(value == 0 for value in readback["counts"].values()))
         self.assertEqual(readback["foreign_key_issues"], [])

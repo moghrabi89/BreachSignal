@@ -281,7 +281,7 @@ class AuthPlannerAndPolicyTests(unittest.TestCase):
         )
         allowed_del, reason_del = gate.evaluate(cand_delete, policy)
         self.assertFalse(allowed_del)
-        self.assertIn("mutation method and is blocked by policy", reason_del)
+        self.assertIn("blocked by default safety policy", reason_del)
 
     def test_deterministic_planner_decisioning_under_both_policies(self) -> None:
         # Create an object authorization hypothesis
@@ -313,7 +313,11 @@ class AuthPlannerAndPolicyTests(unittest.TestCase):
         self.assertEqual(bola_default["policy_result"], "BLOCKED")
 
         # Run 2: Authorized Planner (authorized_validation_allowed=True)
-        planner_authorized = DeterministicPlanner(self.db, authorized_validation_allowed=True)
+        planner_authorized = DeterministicPlanner(
+            self.db,
+            authorized_validation_allowed=True,
+            policy_profile="AUTHORIZED_VALIDATION",
+        )
         plan_auth = planner_authorized.plan_run(
             run_id=self.run_id,
             target=self.target,

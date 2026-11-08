@@ -201,6 +201,7 @@ class AuthenticatedAppLoopIntegrationTests(unittest.IsolatedAsyncioTestCase):
             settings=self.settings,
             collector_runner=mock_runner,
             authorized_validation_allowed=True,
+            policy_profile="AUTHENTICATED_APP_VALIDATION",
             runtime_context={
                 "owner_context": self.user_a,
                 "auth_context": self.user_a,
@@ -272,6 +273,7 @@ class AuthenticatedAppLoopIntegrationTests(unittest.IsolatedAsyncioTestCase):
             settings=self.settings,
             collector_runner=mock_runner,
             authorized_validation_allowed=True,
+            policy_profile="AUTHENTICATED_APP_VALIDATION",
             limits=AdaptiveRunLimits(
                 max_planner_iterations=2,
                 run_timeout_seconds=5.0,
