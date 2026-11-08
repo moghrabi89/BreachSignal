@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import tempfile
 import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -17,6 +18,9 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FRONTEND_DIR = PROJECT_ROOT / "frontend"
+DEFAULT_IMMUDB_ROOTS_PATH = str(
+    Path(tempfile.gettempdir()) / "breachsignal-immuclient"
+)
 
 
 def _default_app_version() -> str:
@@ -220,7 +224,7 @@ class Settings:
     immudb_username: str = "immudb"
     immudb_password: str | None = None
     immudb_database: str = "defaultdb"
-    immudb_roots_path: str = "/tmp/breachsignal-immuclient"
+    immudb_roots_path: str = DEFAULT_IMMUDB_ROOTS_PATH
     rekor_cli_bin: str = "rekor-cli"
     rekor_url: str = "https://rekor.sigstore.dev"
     rekor_signature_path: str | None = None
@@ -449,8 +453,8 @@ def load_settings(overrides: dict[str, object] | None = None) -> Settings:
         immudb_password=_env("IMMUCLIENT_PASSWORD"),
         immudb_database=_env("IMMUCLIENT_DATABASE", "defaultdb") or "defaultdb",
         immudb_roots_path=(
-            _env("IMMUCLIENT_ROOTS_FILEPATH", "/tmp/breachsignal-immuclient")
-            or "/tmp/breachsignal-immuclient"
+            _env("IMMUCLIENT_ROOTS_FILEPATH", DEFAULT_IMMUDB_ROOTS_PATH)
+            or DEFAULT_IMMUDB_ROOTS_PATH
         ),
         rekor_cli_bin=_env("REKOR_CLI_BIN", "rekor-cli") or "rekor-cli",
         rekor_url=(

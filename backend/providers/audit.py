@@ -179,10 +179,14 @@ def anchor(db: Any, settings: Settings, actor: str) -> dict[str, Any]:
             "IMMUCLIENT_PASSWORD": settings.immudb_password,
             "IMMUCLIENT_DATABASE": settings.immudb_database,
         }
+        state_dir = Path(settings.immudb_roots_path).expanduser().resolve()
+        state_dir.mkdir(parents=True, exist_ok=True)
         common_args = [
             settings.immuclient_bin,
+            "--dir",
+            str(state_dir),
             "--roots-filepath",
-            settings.immudb_roots_path,
+            str(state_dir),
         ]
         result = run_command(
             [*common_args, "safeset", encoded_key, encoded_value],
