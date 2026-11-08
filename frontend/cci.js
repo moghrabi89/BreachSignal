@@ -4,6 +4,22 @@
   const KEY = "breachsignal_api_key";
   const byId = (id) => document.getElementById(id);
   let scoreItemsCache = [];
+  let loadEpoch = 0;
+
+  const POSITIVE_STATES = new Set([
+    "CURRENT", "HEALTHY", "ALLOW", "PASS", "COMPLETE", "PARITY", "SUPERIOR",
+    "REPRODUCED", "REPRODUCED_BENCHMARK", "REPRODUCED_EVIDENCE",
+    "APPROVED_FOR_ROADMAP", "CLOSED_VERIFIED"
+  ]);
+  const WARNING_STATES = new Set([
+    "STALE", "PARTIAL", "UNVERIFIED", "UNKNOWN_UNVERIFIED", "MARKETING_CLAIM",
+    "INFERRED_BEHAVIOR", "SINGLE_RUN", "NOT_TESTED", "DEFERRED",
+    "BLOCKED_UNVERIFIED", "POLICY_BLOCKED", "BLOCKED", "NO_YIELD"
+  ]);
+  const DANGER_STATES = new Set([
+    "UNAVAILABLE", "CONTRADICTED", "OPEN", "REJECTED", "CLOSED_STALE",
+    "FAILED", "ERROR", "MISMATCH"
+  ]);
 
   function apiKey() {
     try {
@@ -42,11 +58,173 @@
     return td;
   }
 
+  function stateClass(value) {
+    const normalized = String(value || "UNKNOWN").toUpperCase();
+    if (POSITIVE_STATES.has(normalized)) return "cci-state-positive";
+    if (WARNING_STATES.has(normalized)) return "cci-state-warning";
+    if (DANGER_STATES.has(normalized)) return "cci-state-danger";
+    return "cci-state-neutral";
+  }
+
   function badge(value) {
+    const normalized = String(value || "UNKNOWN");
     const span = document.createElement("span");
-    span.className = "badge";
-    span.textContent = String(value || "UNKNOWN");
+    span.className = "badge " + stateClass(normalized);
+    span.dataset.state = normalized;
+    span.setAttribute("aria-label", "State: " + normalized);
+    span.textContent = normalized;
     return span;
+  }
+
+  function stateCell(value) {
+    const td = document.createElement("td");
+    td.appendChild(badge(value));
+    return td;
+  }
+
+  function setWorkspaceState(kind, message, loadMs = null) {
+    const state = byId("cci-workspace-state");
+    if (!state) return;
+    state.dataset.state = kind;
+    state.className = "cci-workspace-state cci-workspace-state-" + kind;
+    if (loadMs !== null) state.dataset.loadMs = String(loadMs);
+    else delete state.dataset.loadMs;
+    state.textContent = message;
+  }
+
+  async function readSafe(key, path, fallback) {
+    try {
+      return { key, ok: true, value: await api(path), error: "" };
+    } catch (error) {
+      return {
+        key,
+        ok: false,
+        value: fallback,
+        error: String(error && error.message ? error.message : error),
+      };
+    }
+  }
+
+  function attentionItem(label, value, state, detail) {
+    const li = document.createElement("li");
+    li.className = "cci-attention-item " + stateClass(state);
+    li.dataset.state = state;
+    const header = document.createElement("div");
+    header.className = "cci-attention-item-header";
+    const title = document.createElement("strong");
+    title.textContent = label;
+    header.appendChild(title);
+    header.appendChild(badge(state));
+    const count = document.createElement("span");
+    count.className = "cci-attention-count";
+    count.textContent = String(value);
+    header.appendChild(count);
+    li.appendChild(header);
+    const note = document.createElement("p");
+    note.textContent = detail;
+    li.appendChild(note);
+    return li;
+  }
+
+  function renderWorkspaceOverview(context, failures) {
+    const summary = context.summary || {};
+    const evidence = context.evidence || { items: [], total: 0 };
+    const mappingSummary = context.mappingSummary || {};
+    const mappings = context.mappings || { items: [] };
+    const benchmarkSummary = context.benchmarkSummary || {};
+    const scoreSummary = context.scoreSummary || {};
+    const deltaSummary = context.deltaSummary || {};
+    const roadmapSummary = context.roadmapSummary || {};
+
+    setText("cci-overview-sources", summary.total_sources || 0);
+    setText("cci-overview-evidence", evidence.total || 0);
+    setText("cci-overview-mappings", mappingSummary.total_mappings || 0);
+    setText("cci-overview-benchmarks", benchmarkSummary.total_runs || 0);
+    setText("cci-overview-deltas", deltaSummary.material_deltas || 0);
+    setText("cci-overview-candidates", roadmapSummary.total_candidates || 0);
+    setText("cci-flow-sources", summary.total_sources || 0);
+    setText("cci-flow-evidence", evidence.total || 0);
+    setText("cci-flow-mappings", mappingSummary.active_mappings || 0);
+    setText("cci-flow-benchmarks", benchmarkSummary.total_runs || 0);
+    setText("cci-flow-deltas", deltaSummary.material_deltas || 0);
+    setText("cci-flow-candidates", roadmapSummary.total_candidates || 0);
+
+    const attention = byId("cci-attention-list");
+    if (!attention) return;
+    attention.replaceChildren();
+
+    const mappingCounts = mappingSummary.by_verdict || {};
+    const mappingItems = Array.isArray(mappings.items) ? mappings.items : [];
+    const evidenceItems = Array.isArray(evidence.items) ? evidence.items : [];
+    const signals = [
+      {
+        label: "Unavailable sources",
+        value: (summary.by_health_state || {}).UNAVAILABLE || 0,
+        state: "UNAVAILABLE",
+        detail: "تعطل المصدر لا يثبت غياب capability ويحتاج revalidation."
+      },
+      {
+        label: "Stale evidence / sources",
+        value: ((summary.by_freshness_state || {}).STALE || 0)
+          + evidenceItems.filter((item) => item.freshness_state === "STALE").length,
+        state: "STALE",
+        detail: "الدليل القديم يخفض الثقة ولا يتحول إلى absence."
+      },
+      {
+        label: "Partial / unverified mappings",
+        value: (mappingCounts.PARTIAL || 0) + (mappingCounts.UNVERIFIED || 0),
+        state: "UNVERIFIED",
+        detail: "الحكم غير المكتمل يبقى ظاهراً ولا يُخفى داخل aggregate."
+      },
+      {
+        label: "Open contradictions",
+        value: mappingItems.filter((item) => item.material_contradiction_open).length,
+        state: "CONTRADICTED",
+        detail: "التناقض المفتوح يسبق التوسّع أو الالتزام بقرار comparative."
+      },
+      {
+        label: "Benchmark mismatches",
+        value: benchmarkSummary.expectation_mismatches || 0,
+        state: "MISMATCH",
+        detail: "اختلاف fixture لا يعني superiority عامة؛ النتيجة scoped."
+      },
+      {
+        label: "Critical score blockers",
+        value: scoreSummary.blocked_critical_scores || 0,
+        state: "BLOCKED_UNVERIFIED",
+        detail: "لا aggregate مكتمل عند بقاء بُعد حرج غير متحقق."
+      },
+      {
+        label: "Policy-blocked candidates",
+        value: roadmapSummary.policy_blocked || 0,
+        state: "POLICY_BLOCKED",
+        detail: "PolicyGate يحجب roadmap commitment ولا يمنح execution authority."
+      },
+    ];
+
+    const activeSignals = signals.filter((item) => Number(item.value || 0) > 0);
+    if (!activeSignals.length && !failures.length) {
+      attention.appendChild(attentionItem(
+        "No active attention signal",
+        0,
+        "CURRENT",
+        "الـreadback الحالي لا يحتوي stale/unverified/contradicted/policy-blocked signal."
+      ));
+    } else {
+      activeSignals.forEach((item) => {
+        attention.appendChild(attentionItem(
+          item.label, item.value, item.state, item.detail
+        ));
+      });
+      if (failures.length) {
+        attention.appendChild(attentionItem(
+          "Partial readback",
+          failures.length,
+          "UNVERIFIED",
+          "بعض مسارات القراءة فشلت؛ الواجهة تحفظ ما تم التحقق منه ولا تفترض بقية الحالة."
+        ));
+      }
+    }
   }
 
   function renderSources(payload) {
@@ -177,11 +355,11 @@
     items.forEach((item) => {
       const tr = document.createElement("tr");
       tr.appendChild(cell(item.id));
-      tr.appendChild(cell(item.classification));
+      tr.appendChild(stateCell(item.classification));
       tr.appendChild(cell(item.capability_id));
       tr.appendChild(cell(item.source_reference));
       tr.appendChild(cell(String(item.confidence) + " / " + item.confidence_band));
-      tr.appendChild(cell(item.freshness_state));
+      tr.appendChild(stateCell(item.freshness_state));
       const contradiction = document.createElement("td");
       contradiction.appendChild(badge(item.contradiction_state));
       tr.appendChild(contradiction);
@@ -236,8 +414,8 @@
       verdict.appendChild(badge(item.verdict));
       tr.appendChild(verdict);
       tr.appendChild(cell(String(item.confidence) + " / " + item.confidence_band));
-      tr.appendChild(cell(item.freshness_state));
-      tr.appendChild(cell(item.material_contradiction_open ? "OPEN" : "NONE"));
+      tr.appendChild(stateCell(item.freshness_state));
+      tr.appendChild(stateCell(item.material_contradiction_open ? "OPEN" : "NONE"));
       tr.appendChild(cell(
         String((item.supporting_evidence_ids || []).length)
         + " support / "
@@ -290,8 +468,8 @@
       tr.appendChild(cell(
         String(item.result.reference_value) + " → " + String(item.result.breachsignal_value)
       ));
-      tr.appendChild(cell(item.reproducible ? "REPRODUCED" : "FIRST_RUN"));
-      tr.appendChild(cell(item.status));
+      tr.appendChild(stateCell(item.reproducible ? "REPRODUCED" : "FIRST_RUN"));
+      tr.appendChild(stateCell(item.status));
       tr.appendChild(cell(String(item.result_sha256 || "").slice(0, 16) + "…"));
       runBody.appendChild(tr);
     });
@@ -349,9 +527,12 @@
       tr.appendChild(status);
       tr.appendChild(cell(item.score === null ? "WITHHELD" : item.score));
       tr.appendChild(cell(item.weight));
-      tr.appendChild(cell(
-        String(item.confidence) + " / " + String(item.freshness_state)
-      ));
+      const confidence = document.createElement("td");
+      const confidenceText = document.createElement("span");
+      confidenceText.textContent = String(item.confidence) + " / ";
+      confidence.appendChild(confidenceText);
+      confidence.appendChild(badge(item.freshness_state));
+      tr.appendChild(confidence);
       tr.appendChild(cell(item.critical ? "CRITICAL" : "STANDARD"));
       tr.appendChild(cell(String((item.evidence_ids || []).length)));
       tr.appendChild(cell((item.benchmark_run_ids || []).join(" · ")));
@@ -389,7 +570,11 @@
       ));
       tr.appendChild(cell(Math.round(Number(item.coverage_ratio || 0) * 100) + "%"));
       tr.appendChild(cell((item.critical_blockers || []).join(" · ")));
-      tr.appendChild(cell(item.snapshot && item.snapshot.regression_state));
+      tr.appendChild(stateCell(
+        item.snapshot && item.snapshot.regression_state
+          ? item.snapshot.regression_state
+          : "UNKNOWN"
+      ));
       body.appendChild(tr);
     });
 
@@ -443,7 +628,7 @@
         item.source_id || item.evidence_id || item.mapping_id
         || item.score_id || item.snapshot_id || "SYSTEM"
       ));
-      tr.appendChild(cell(item.material ? "MATERIAL" : "NO_YIELD"));
+      tr.appendChild(stateCell(item.material ? "MATERIAL" : "NO_YIELD"));
       tr.appendChild(cell(item.revalidation_rule_id || "—"));
       tr.appendChild(cell(item.revalidation_due_at || "—"));
       const saturation = document.createElement("td");
@@ -483,7 +668,7 @@
       tr.appendChild(cell(item.priority_score));
       tr.appendChild(cell(item.impact_score));
       tr.appendChild(cell(String(item.confidence) + " / " + item.confidence_band));
-      tr.appendChild(cell(item.reproducibility_state));
+      tr.appendChild(stateCell(item.reproducibility_state));
       tr.appendChild(cell(item.estimated_cost_score));
       tr.appendChild(cell(item.risk_score));
       const policy = document.createElement("td");
@@ -527,9 +712,51 @@
     setText("cci-schema-version", "SQLite v" + String(summary.schema_version || "—"));
   }
 
+  async function loadOntologyView() {
+    const state = byId("cci-ontology-state");
+    if (state) {
+      state.textContent = "جارٍ تحديث ontology filter...";
+      state.className = "form-note";
+    }
+    const result = await readSafe(
+      "filteredCapabilities",
+      capabilityPath(),
+      { items: [], total: 0 }
+    );
+    if (result.ok) renderCapabilities(result.value);
+    else if (state) {
+      state.textContent = "تعذر تحديث ontology: " + result.error;
+      state.className = "form-error";
+    }
+  }
+
+  async function loadMappingView() {
+    const state = byId("cci-mapping-state");
+    if (state) {
+      state.textContent = "جارٍ تحديث Capability Matrix...";
+      state.className = "form-note";
+    }
+    const [summaryResult, mappingResult] = await Promise.all([
+      readSafe("mappingSummary", "/api/cci/mappings/summary", {
+        total_mappings: 0, active_mappings: 0, by_verdict: {}
+      }),
+      readSafe("mappings", mappingPath(), { items: [], total: 0 }),
+    ]);
+    renderMappings(summaryResult.value, mappingResult.value);
+    if (!summaryResult.ok || !mappingResult.ok) {
+      if (state) {
+        state.textContent = "Capability Matrix readback جزئي؛ تعذر أحد مسارات القراءة.";
+        state.className = "form-error";
+      }
+    }
+  }
+
   async function load() {
+    const epoch = ++loadEpoch;
+    const startedAt = performance.now();
     const sourceState = byId("cci-source-state");
     const evidenceState = byId("cci-evidence-state");
+    setWorkspaceState("loading", "جارٍ تحميل CCI Intelligence من SQLite/API...");
     if (sourceState) {
       sourceState.textContent = "جارٍ تحميل سجل المصادر...";
       sourceState.className = "form-note";
@@ -538,62 +765,101 @@
       evidenceState.textContent = "جارٍ تحميل Evidence Inspector...";
       evidenceState.className = "form-note";
     }
-    try {
-      const [
-        summary,
-        sources,
-        filteredCapabilities,
-        allCapabilities,
-        roots,
-        evidence,
-        graph,
-        mappingSummary,
-        mappings,
-        benchmarkSummary,
-        benchmarkDefinitions,
-        benchmarkRuns,
-        scoreSummary,
-        scores,
-        deltaSummary,
-        deltas,
-        roadmapSummary,
-        roadmapCandidates,
-        me,
-      ] = await Promise.all([
-        api("/api/cci/summary"),
-        api("/api/cci/sources?limit=100&offset=0"),
-        api(capabilityPath()),
-        api("/api/cci/capabilities?limit=200&offset=0"),
-        api("/api/cci/capabilities?roots_only=true&limit=100"),
-        api("/api/cci/evidence?limit=100&offset=0"),
-        api("/api/cci/evidence/graph?limit=200"),
-        api("/api/cci/mappings/summary"),
-        api(mappingPath()),
-        api("/api/cci/benchmarks/summary"),
-        api("/api/cci/benchmarks?limit=100&offset=0"),
-        api("/api/cci/benchmarks/runs?limit=100&offset=0"),
-        api("/api/cci/scores/summary"),
-        api("/api/cci/scores?limit=100&offset=0"),
-        api("/api/cci/deltas/summary"),
-        api("/api/cci/deltas?limit=100&offset=0"),
-        api("/api/cci/roadmap-candidates/summary"),
-        api("/api/cci/roadmap-candidates?limit=100&offset=0"),
-        api("/api/me"),
-      ]);
-      renderSummary(summary);
-      renderSources(sources);
-      renderCapabilities(filteredCapabilities);
-      renderEvidence(evidence, graph);
-      renderMappings(mappingSummary, mappings);
-      renderBenchmarks(benchmarkSummary, benchmarkDefinitions, benchmarkRuns);
-      renderScores(scoreSummary, scores, mappings);
-      renderDeltas(deltaSummary, deltas);
-      renderRoadmap(roadmapSummary, roadmapCandidates);
-      populateEvidenceSelectors(sources, allCapabilities);
-      populateBenchmarkCapabilities(allCapabilities);
-      setText("cci-root-count", String(roots.total || 0) + " OVP roots");
 
-      const admin = Boolean(me && me.capabilities && me.capabilities.admin);
+    const reads = await Promise.all([
+      readSafe("summary", "/api/cci/summary", {
+        total_sources: 0, schema_version: "—", by_freshness_state: {}, by_health_state: {}
+      }),
+      readSafe("sources", "/api/cci/sources?limit=100&offset=0", { items: [], total: 0 }),
+      readSafe("filteredCapabilities", capabilityPath(), { items: [], total: 0 }),
+      readSafe("allCapabilities", "/api/cci/capabilities?limit=200&offset=0", { items: [], total: 0 }),
+      readSafe("roots", "/api/cci/capabilities?roots_only=true&limit=100", { items: [], total: 0 }),
+      readSafe("evidence", "/api/cci/evidence?limit=100&offset=0", { items: [], total: 0 }),
+      readSafe("graph", "/api/cci/evidence/graph?limit=200", { edges: [] }),
+      readSafe("mappingSummary", "/api/cci/mappings/summary", {
+        total_mappings: 0, active_mappings: 0, by_verdict: {}
+      }),
+      readSafe("mappings", mappingPath(), { items: [], total: 0 }),
+      readSafe("benchmarkSummary", "/api/cci/benchmarks/summary", {
+        total_definitions: 0, total_runs: 0, reproducible_runs: 0, expectation_mismatches: 0
+      }),
+      readSafe("benchmarkDefinitions", "/api/cci/benchmarks?limit=100&offset=0", {
+        items: [], total: 0
+      }),
+      readSafe("benchmarkRuns", "/api/cci/benchmarks/runs?limit=100&offset=0", {
+        items: [], total: 0
+      }),
+      readSafe("scoreSummary", "/api/cci/scores/summary", {
+        total_scores: 0, blocked_critical_scores: 0, by_state: {}, by_regression: {}
+      }),
+      readSafe("scores", "/api/cci/scores?limit=100&offset=0", { items: [], total: 0 }),
+      readSafe("deltaSummary", "/api/cci/deltas/summary", {
+        total_deltas: 0, material_deltas: 0, scheduled_revalidations: 0, saturation_markers: 0
+      }),
+      readSafe("deltas", "/api/cci/deltas?limit=100&offset=0", { items: [], total: 0 }),
+      readSafe("roadmapSummary", "/api/cci/roadmap-candidates/summary", {
+        total_candidates: 0, approved_for_roadmap: 0, policy_blocked: 0,
+        implementation_authorized_count: 0
+      }),
+      readSafe("roadmapCandidates", "/api/cci/roadmap-candidates?limit=100&offset=0", {
+        items: [], total: 0
+      }),
+      readSafe("me", "/api/me", { capabilities: { admin: false } }),
+    ]);
+
+    if (epoch !== loadEpoch) return;
+
+    const values = Object.fromEntries(reads.map((item) => [item.key, item.value]));
+    const failures = reads.filter((item) => !item.ok);
+    renderSummary(values.summary);
+    renderSources(values.sources);
+    renderCapabilities(values.filteredCapabilities);
+    renderEvidence(values.evidence, values.graph);
+    renderMappings(values.mappingSummary, values.mappings);
+    renderBenchmarks(
+      values.benchmarkSummary, values.benchmarkDefinitions, values.benchmarkRuns
+    );
+    renderScores(values.scoreSummary, values.scores, values.mappings);
+    renderDeltas(values.deltaSummary, values.deltas);
+    renderRoadmap(values.roadmapSummary, values.roadmapCandidates);
+    renderWorkspaceOverview(values, failures);
+    populateEvidenceSelectors(values.sources, values.allCapabilities);
+    populateBenchmarkCapabilities(values.allCapabilities);
+    setText("cci-root-count", String(values.roots.total || 0) + " OVP roots");
+
+    const panelStateByKey = {
+      sources: "cci-source-state",
+      filteredCapabilities: "cci-ontology-state",
+      allCapabilities: "cci-ontology-state",
+      roots: "cci-ontology-state",
+      evidence: "cci-evidence-state",
+      graph: "cci-evidence-state",
+      mappingSummary: "cci-mapping-state",
+      mappings: "cci-mapping-state",
+      benchmarkSummary: "cci-benchmark-state",
+      benchmarkDefinitions: "cci-benchmark-state",
+      benchmarkRuns: "cci-benchmark-state",
+      scoreSummary: "cci-score-state",
+      scores: "cci-score-state",
+      deltaSummary: "cci-delta-state",
+      deltas: "cci-delta-state",
+      roadmapSummary: "cci-roadmap-state",
+      roadmapCandidates: "cci-roadmap-state",
+    };
+    const failedStateIds = new Set();
+    failures.forEach((failure) => {
+      const stateId = panelStateByKey[failure.key];
+      if (!stateId || failedStateIds.has(stateId)) return;
+      const panelState = byId(stateId);
+      if (panelState) {
+        panelState.textContent = "Readback جزئي: " + failure.error;
+        panelState.className = "form-error";
+        failedStateIds.add(stateId);
+      }
+    });
+
+    const me = values.me;
+    const admin = Boolean(me && me.capabilities && me.capabilities.admin);
       const sourceForm = byId("cci-source-form");
       const sourceHint = byId("cci-admin-hint");
       const evidenceForm = byId("cci-evidence-form");
@@ -646,16 +912,29 @@
           ? "القرار بشري وتخطيطي فقط؛ PolicyGate لا يمنح engineering execution authority."
           : "Roadmap Queue للقراءة؛ التوليد والقرارات يتطلبان Admin.";
       }
-    } catch (error) {
-      const message = String(error.message || error);
-      if (sourceState) {
-        sourceState.textContent = "تعذر تحميل سجل CCI: " + message;
-        sourceState.className = "form-error";
-      }
-      if (evidenceState) {
-        evidenceState.textContent = "تعذر تحميل Evidence Inspector: " + message;
-        evidenceState.className = "form-error";
-      }
+
+    const elapsed = Math.max(0, Math.round(performance.now() - startedAt));
+    setText("cci-last-refresh", new Date().toLocaleTimeString("ar-JO"));
+    if (failures.length === reads.length) {
+      setWorkspaceState(
+        "error",
+        "تعذر تحميل CCI Intelligence؛ لا توجد قراءة موثوقة متاحة.",
+        elapsed
+      );
+    } else if (failures.length) {
+      setWorkspaceState(
+        "partial",
+        "Readback جزئي: " + String(failures.length)
+          + " مسار غير متاح؛ الحقائق الناجحة فقط معروضة.",
+        elapsed
+      );
+    } else {
+      setWorkspaceState(
+        "ready",
+        "CCI readback مكتمل · " + String(elapsed)
+          + "ms · لا توجد truth مشتقة من الواجهة.",
+        elapsed
+      );
     }
   }
 
@@ -923,7 +1202,44 @@
     }
   }
 
+  function bindWorkspaceNavigation() {
+    const nav = byId("cci-workspace-nav");
+    if (!nav) return;
+    const links = Array.from(nav.querySelectorAll("a[href^='#cci-section-']"));
+    const setCurrent = (link) => {
+      links.forEach((item) => item.removeAttribute("aria-current"));
+      link.setAttribute("aria-current", "location");
+    };
+    links.forEach((link, index) => {
+      link.addEventListener("click", () => {
+        setCurrent(link);
+        const targetId = link.getAttribute("href").slice(1);
+        const target = byId(targetId);
+        window.setTimeout(() => {
+          if (target) target.focus({ preventScroll: true });
+        }, 0);
+      });
+      link.addEventListener("keydown", (event) => {
+        let targetIndex = null;
+        if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+          targetIndex = (index + 1) % links.length;
+        } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+          targetIndex = (index - 1 + links.length) % links.length;
+        } else if (event.key === "Home") {
+          targetIndex = 0;
+        } else if (event.key === "End") {
+          targetIndex = links.length - 1;
+        }
+        if (targetIndex !== null) {
+          event.preventDefault();
+          links[targetIndex].focus();
+        }
+      });
+    });
+  }
+
   function bind() {
+    bindWorkspaceNavigation();
     const tab = byId("tab-btn-cci");
     if (tab) tab.addEventListener("click", () => void load());
     const refresh = byId("btn-refresh-cci");
@@ -933,9 +1249,13 @@
     const evidenceForm = byId("cci-evidence-form");
     if (evidenceForm) evidenceForm.addEventListener("submit", submitEvidence);
     const ontologyFilter = byId("cci-ontology-filter");
-    if (ontologyFilter) ontologyFilter.addEventListener("change", () => void load());
+    if (ontologyFilter) {
+      ontologyFilter.addEventListener("change", () => void loadOntologyView());
+    }
     const mappingFilter = byId("cci-mapping-filter");
-    if (mappingFilter) mappingFilter.addEventListener("change", () => void load());
+    if (mappingFilter) {
+      mappingFilter.addEventListener("change", () => void loadMappingView());
+    }
     const benchmarkDefinitionForm = byId("cci-benchmark-definition-form");
     if (benchmarkDefinitionForm) {
       benchmarkDefinitionForm.addEventListener("submit", submitBenchmarkDefinition);

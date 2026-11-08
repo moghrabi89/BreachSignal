@@ -69,7 +69,7 @@
           </button>
           <button class="nav-item-btn" id="tab-btn-cci" data-target="tab-cci" data-title="استخبارات القدرات التنافسية">
             <span class="nav-icon" aria-hidden="true">🧭</span>
-            <span class="nav-text">CCI — سجل المصادر</span>
+            <span class="nav-text">CCI — Intelligence</span>
           </button>
           <button class="nav-item-btn" id="tab-btn-integrations" data-target="tab-integrations" data-title="التكاملات">
             <span class="nav-icon" aria-hidden="true">🔗</span>
@@ -462,15 +462,91 @@
         </section>
 
         <section class="tab-pane" id="tab-cci">
-          <div class="cyber-panel glow-border">
+          <div class="cyber-panel glow-border cci-overview-panel" id="cci-section-overview" tabindex="-1">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <span class="panel-tag">CCI_PHASE_9</span>
+                <h2>CCI Intelligence Workspace</h2>
+              </div>
+              <div class="cci-overview-actions">
+                <span class="badge badge-cyan" id="cci-schema-version">SQLite v—</span>
+                <button class="btn-xs btn-outline" id="btn-refresh-cci" type="button"
+                  aria-describedby="cci-workspace-state">تحديث شامل</button>
+              </div>
+            </div>
+
+            <p class="report-note">
+              واجهة تشغيل موحّدة فوق الحقائق المحفوظة فقط: Source → Evidence → Mapping →
+              Benchmark → Score → Delta → Roadmap. لا تنشئ الواجهة verdict أو confidence
+              أو صلاحية تنفيذ من تلقاء نفسها.
+            </p>
+
+            <nav class="cci-workspace-nav" id="cci-workspace-nav" aria-label="تنقل مساحة CCI">
+              <a class="cci-workspace-link" id="cci-nav-overview" href="#cci-section-overview"
+                aria-current="location">Overview</a>
+              <a class="cci-workspace-link" id="cci-nav-sources" href="#cci-section-sources">Sources</a>
+              <a class="cci-workspace-link" id="cci-nav-ontology" href="#cci-section-ontology">Ontology</a>
+              <a class="cci-workspace-link" id="cci-nav-evidence" href="#cci-section-evidence">Evidence</a>
+              <a class="cci-workspace-link" id="cci-nav-matrix" href="#cci-section-matrix">Matrix</a>
+              <a class="cci-workspace-link" id="cci-nav-benchmarks" href="#cci-section-benchmarks">Benchmarks</a>
+              <a class="cci-workspace-link" id="cci-nav-scores" href="#cci-section-scores">Scores</a>
+              <a class="cci-workspace-link" id="cci-nav-deltas" href="#cci-section-deltas">Deltas</a>
+              <a class="cci-workspace-link" id="cci-nav-roadmap" href="#cci-section-roadmap">Roadmap</a>
+            </nav>
+
+            <p id="cci-workspace-state" class="cci-workspace-state" role="status"
+              aria-live="polite" data-state="idle">لم يتم تحميل CCI Intelligence بعد.</p>
+            <p class="form-note">
+              آخر readback: <span id="cci-last-refresh">—</span> ·
+              قاعدة البيانات الحالية تجريبية ولا تمنح أي production provenance.
+            </p>
+
+            <div class="report-grid cci-overview-grid">
+              <div class="report-card metric-card"><h4>Sources</h4>
+                <div class="metric-val text-cyan" id="cci-overview-sources">0</div></div>
+              <div class="report-card metric-card"><h4>Evidence</h4>
+                <div class="metric-val text-cyan" id="cci-overview-evidence">0</div></div>
+              <div class="report-card metric-card"><h4>Mappings</h4>
+                <div class="metric-val text-cyan" id="cci-overview-mappings">0</div></div>
+              <div class="report-card metric-card"><h4>Benchmark runs</h4>
+                <div class="metric-val text-cyan" id="cci-overview-benchmarks">0</div></div>
+              <div class="report-card metric-card"><h4>Material deltas</h4>
+                <div class="metric-val text-amber" id="cci-overview-deltas">0</div></div>
+              <div class="report-card metric-card"><h4>Roadmap candidates</h4>
+                <div class="metric-val text-cyan" id="cci-overview-candidates">0</div></div>
+            </div>
+
+            <div class="cci-flow-strip" aria-label="CCI evidence-to-roadmap readback flow">
+              <a href="#cci-section-sources"><span>Source</span><strong id="cci-flow-sources">0</strong></a>
+              <a href="#cci-section-evidence"><span>Evidence</span><strong id="cci-flow-evidence">0</strong></a>
+              <a href="#cci-section-matrix"><span>Mapping</span><strong id="cci-flow-mappings">0</strong></a>
+              <a href="#cci-section-benchmarks"><span>Benchmark</span><strong id="cci-flow-benchmarks">0</strong></a>
+              <a href="#cci-section-deltas"><span>Delta</span><strong id="cci-flow-deltas">0</strong></a>
+              <a href="#cci-section-roadmap"><span>Candidate</span><strong id="cci-flow-candidates">0</strong></a>
+            </div>
+
+            <div class="cci-attention-panel">
+              <div class="panel-header">
+                <h3>Operator Attention</h3>
+                <span class="badge badge-cyan">EVIDENCE &gt; ASSUMPTION</span>
+              </div>
+              <ul id="cci-attention-list" class="cci-attention-list"
+                aria-label="CCI attention signals"></ul>
+            </div>
+
+            <div class="cci-truth-boundary" role="note">
+              <strong>Truth boundary:</strong>
+              UNAVAILABLE ≠ ABSENT · STALE ≠ CURRENT · UNVERIFIED ≠ GAP ·
+              PARTIAL ≠ PARITY · CONTRADICTED ≠ CONFIRMED ·
+              APPROVED_FOR_ROADMAP ≠ implementation authorization.
+            </div>
+          </div>
+
+          <div class="cyber-panel glow-border" id="cci-section-sources" tabindex="-1">
             <div class="panel-header">
               <div class="panel-title-group">
                 <span class="panel-tag">CCI_PHASE_1</span>
                 <h2>سجل المصادر المرجعية</h2>
-              </div>
-              <div>
-                <span class="badge badge-cyan" id="cci-schema-version">SQLite v—</span>
-                <button class="btn-xs btn-outline" id="btn-refresh-cci" type="button">تحديث</button>
               </div>
             </div>
 
@@ -579,7 +655,7 @@
               </div>
             </div>
 
-            <div class="cyber-panel">
+            <div class="cyber-panel" id="cci-section-ontology" tabindex="-1">
               <div class="panel-header">
                 <div class="panel-title-group">
                   <span class="panel-tag">CCI_PHASE_2</span>
@@ -635,7 +711,7 @@
               </div>
             </div>
 
-            <div class="cyber-panel">
+            <div class="cyber-panel" id="cci-section-evidence" tabindex="-1">
               <div class="panel-header">
                 <div class="panel-title-group">
                   <span class="panel-tag">CCI_PHASE_3</span>
@@ -772,7 +848,7 @@
               </div>
             </div>
 
-            <div class="cyber-panel">
+            <div class="cyber-panel" id="cci-section-matrix" tabindex="-1">
               <div class="panel-header">
                 <div class="panel-title-group">
                   <span class="panel-tag">CCI_PHASE_4</span>
@@ -837,7 +913,7 @@
               </div>
             </div>
 
-            <div class="cyber-panel">
+            <div class="cyber-panel" id="cci-section-benchmarks" tabindex="-1">
               <div class="panel-header">
                 <div class="panel-title-group">
                   <span class="panel-tag">CCI_PHASE_5</span>
@@ -942,7 +1018,7 @@
               </table></div>
             </div>
 
-            <div class="cyber-panel">
+            <div class="cyber-panel" id="cci-section-scores" tabindex="-1">
               <div class="panel-header">
                 <div class="panel-title-group">
                   <span class="panel-tag">CCI_PHASE_6</span>
@@ -1002,7 +1078,7 @@
                 </tr></thead>
                 <tbody id="cci-score-dimension-body"></tbody>
               </table></div>
-            <div class="cyber-panel">
+            <div class="cyber-panel" id="cci-section-deltas" tabindex="-1">
               <div class="panel-header">
                 <div class="panel-title-group">
                   <span class="panel-tag">CCI_PHASE_7</span>
@@ -1044,7 +1120,7 @@
               </table></div>
             </div>
 
-            <div class="cyber-panel">
+            <div class="cyber-panel" id="cci-section-roadmap" tabindex="-1">
               <div class="panel-header">
                 <div class="panel-title-group">
                   <span class="panel-tag">CCI_PHASE_8</span>

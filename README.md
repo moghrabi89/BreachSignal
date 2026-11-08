@@ -371,6 +371,10 @@ CCI Phase 7 advances SQLite to Schema v17 with `cci_material_deltas` only. The l
 
 CCI Phase 8 advances SQLite to Schema v18 with `cci_roadmap_candidates` and `cci_candidate_decisions`. It converts only evidence-backed active GAP/PARTIAL comparisons into deterministic planning candidates, preserving score blockers, freshness, contradiction, reproducibility, material-delta identity, impact, cost and risk. Existing PlannerScoring + PolicyGate govern proposal/closure metadata. Human Admin decisions are audited and restart-persistent. The database structurally enforces `implementation_authorized = 0`; even `APPROVED_FOR_ROADMAP` is planning acceptance only and cannot launch engineering or external execution. A pure-DOM Roadmap Candidate Queue exposes the workflow.
 
+## CCI Intelligence UX (Unreleased Phase 9)
+
+CCI Phase 9 keeps SQLite at Schema v18 and adds no backend truth fields. The existing CCI surfaces are integrated into one operator workspace with overview/attention readback, internal navigation, explicit semantic treatment of STALE/PARTIAL/UNVERIFIED/CONTRADICTED and policy-blocked state, fail-honest partial/error loading, focused ontology/mapping filter reads, keyboard navigation, mobile containment, and measured readback telemetry. The UI remains pure DOM and never converts `APPROVED_FOR_ROADMAP` into implementation authority.
+
 ## Version Release History
 
 - **v1.8.0 — Continuous Retest, Verified Closure & 17/17 OVP Canonical Closure (Current):** Authoritative targeted retesting against reported remediation claims, zero false closure guarantees (`CLOSED_VERIFIED`), multi-run regression detection (`REGRESSED` -> `REOPENED`), immutable lifecycle audit trail, full typed execution context propagation, advanced policy profile reachability, and complete 17/17 internal OVP capability parity.

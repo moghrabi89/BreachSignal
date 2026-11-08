@@ -8,6 +8,7 @@ from tests.support import TestServer
 ROOT = Path(__file__).resolve().parents[1]
 INDEX = ROOT / "frontend" / "index.html"
 CCI_JS = ROOT / "frontend" / "cci.js"
+STYLES = ROOT / "frontend" / "styles.css"
 
 
 class CciFrontendTests(unittest.TestCase):
@@ -43,6 +44,12 @@ class CciFrontendTests(unittest.TestCase):
         self.assertIn('id="cci-roadmap-body"', html)
         self.assertIn('id="cci-roadmap-state"', html)
         self.assertIn('id="cci-roadmap-execution-count"', html)
+        self.assertIn('id="cci-section-overview"', html)
+        self.assertIn('id="cci-workspace-nav"', html)
+        self.assertIn('id="cci-workspace-state"', html)
+        self.assertIn('aria-live="polite"', html)
+        self.assertIn('id="cci-attention-list"', html)
+        self.assertIn('id="cci-section-roadmap"', html)
         self.assertIn("/api/cci/sources", js)
         self.assertIn("/api/cci/capabilities", js)
         self.assertIn("/api/cci/evidence", js)
@@ -57,8 +64,54 @@ class CciFrontendTests(unittest.TestCase):
         self.assertIn("/api/cci/deltas", js)
         self.assertIn("/api/cci/roadmap-candidates", js)
         self.assertIn("implementation_authorized", js)
+        self.assertIn("readSafe", js)
+        self.assertIn("renderWorkspaceOverview", js)
+        self.assertIn("loadOntologyView", js)
+        self.assertIn("loadMappingView", js)
+        self.assertIn("bindWorkspaceNavigation", js)
+        self.assertIn("data-state", html)
         self.assertIn("/api/cci/deltas/summary", js)
         self.assertIn("/api/cci/freshness/sweep", js)
+        self.assertNotIn("innerHTML", js)
+        self.assertNotIn("eval(", js)
+
+    def test_phase9_intelligence_ux_contract_is_accessible_and_responsive(self) -> None:
+        html = INDEX.read_text(encoding="utf-8")
+        js = CCI_JS.read_text(encoding="utf-8")
+        styles = STYLES.read_text(encoding="utf-8")
+
+        for section_id in (
+            "cci-section-overview",
+            "cci-section-sources",
+            "cci-section-ontology",
+            "cci-section-evidence",
+            "cci-section-matrix",
+            "cci-section-benchmarks",
+            "cci-section-scores",
+            "cci-section-deltas",
+            "cci-section-roadmap",
+        ):
+            self.assertIn(f'id="{section_id}"', html)
+            self.assertIn('tabindex="-1"', html)
+
+        for state in (
+            "STALE",
+            "PARTIAL",
+            "UNVERIFIED",
+            "CONTRADICTED",
+            "POLICY_BLOCKED",
+        ):
+            self.assertIn(state, js)
+
+        self.assertIn('aria-current="location"', html)
+        self.assertIn("ArrowRight", js)
+        self.assertIn("ArrowLeft", js)
+        self.assertIn("performance.now()", js)
+        self.assertIn("loadEpoch", js)
+        self.assertIn(".cci-workspace-nav", styles)
+        self.assertIn(".cci-state-warning", styles)
+        self.assertIn(".cci-state-danger", styles)
+        self.assertIn("@media (max-width: 700px)", styles)
         self.assertNotIn("innerHTML", js)
         self.assertNotIn("eval(", js)
 

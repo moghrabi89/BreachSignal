@@ -1966,3 +1966,244 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ===================================================================
+   CCI Phase 9 — Integrated Intelligence Workspace
+   =================================================================== */
+#tab-cci [id^="cci-section-"] {
+  scroll-margin-top: 92px;
+}
+
+.cci-overview-panel {
+  display: grid;
+  gap: 1rem;
+}
+
+.cci-overview-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.cci-workspace-nav {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding: 0.35rem 0 0.7rem;
+  scrollbar-width: thin;
+}
+
+.cci-workspace-link {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  text-decoration: none;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.75rem;
+  font-family: var(--font-code);
+  font-size: 0.78rem;
+  transition: var(--transition-fast);
+}
+
+.cci-workspace-link:hover,
+.cci-workspace-link:focus-visible,
+.cci-workspace-link[aria-current="location"] {
+  color: var(--text-main);
+  border-color: var(--border-bright);
+  box-shadow: var(--glow-cyan);
+  outline: none;
+}
+
+.cci-workspace-state {
+  border-inline-start: 3px solid var(--text-subtle);
+  background: rgba(255, 255, 255, 0.025);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.8rem;
+  color: var(--text-muted);
+}
+
+.cci-workspace-state-loading {
+  border-inline-start-color: var(--neon-cyan);
+}
+
+.cci-workspace-state-ready {
+  border-inline-start-color: var(--neon-emerald);
+  color: var(--neon-emerald);
+}
+
+.cci-workspace-state-partial {
+  border-inline-start-color: var(--neon-amber);
+  color: var(--neon-amber);
+}
+
+.cci-workspace-state-error {
+  border-inline-start-color: var(--neon-crimson);
+  color: var(--neon-crimson);
+}
+
+.cci-overview-grid {
+  grid-template-columns: repeat(6, minmax(120px, 1fr));
+}
+
+.cci-flow-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(110px, 1fr));
+  gap: 0.55rem;
+}
+
+.cci-flow-strip a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.cci-flow-strip a:hover,
+.cci-flow-strip a:focus-visible {
+  border-color: var(--border-bright);
+  color: var(--text-main);
+  outline: none;
+}
+
+.cci-flow-strip strong {
+  color: var(--neon-cyan);
+  font-family: var(--font-code);
+}
+
+.cci-attention-panel {
+  border: 1px solid var(--border-subtle);
+  background: rgba(5, 8, 17, 0.45);
+  border-radius: var(--radius-md);
+  padding: 0.85rem;
+}
+
+.cci-attention-list {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.cci-attention-item {
+  border: 1px solid var(--border-subtle);
+  border-inline-start-width: 3px;
+  border-radius: var(--radius-sm);
+  padding: 0.65rem;
+  min-width: 0;
+}
+
+.cci-attention-item-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.cci-attention-item-header strong {
+  flex: 1 1 160px;
+}
+
+.cci-attention-count {
+  font-family: var(--font-code);
+  font-weight: 800;
+}
+
+.cci-attention-item p {
+  margin-top: 0.35rem;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.cci-truth-boundary {
+  border: 1px solid var(--border-amber);
+  background: rgba(255, 170, 0, 0.055);
+  border-radius: var(--radius-sm);
+  padding: 0.7rem 0.8rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.cci-state-positive {
+  border-color: var(--border-emerald) !important;
+  color: var(--neon-emerald) !important;
+}
+
+.cci-state-warning {
+  border-color: var(--border-amber) !important;
+  color: var(--neon-amber) !important;
+}
+
+.cci-state-danger {
+  border-color: var(--border-crimson) !important;
+  color: var(--neon-crimson) !important;
+}
+
+.cci-state-neutral {
+  border-color: var(--border-subtle) !important;
+  color: var(--text-muted) !important;
+}
+
+.cci-attention-item.cci-state-positive {
+  background: rgba(0, 255, 135, 0.035);
+}
+
+.cci-attention-item.cci-state-warning {
+  background: rgba(255, 170, 0, 0.035);
+}
+
+.cci-attention-item.cci-state-danger {
+  background: rgba(255, 0, 85, 0.035);
+}
+
+@media (max-width: 1100px) {
+  .cci-overview-grid {
+    grid-template-columns: repeat(3, minmax(120px, 1fr));
+  }
+
+  .cci-flow-strip {
+    grid-template-columns: repeat(3, minmax(110px, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .cci-overview-grid,
+  .cci-flow-strip,
+  .cci-attention-list {
+    grid-template-columns: 1fr;
+  }
+
+  .cci-overview-actions {
+    width: 100%;
+  }
+
+  .cci-workspace-nav {
+    margin-inline: -0.15rem;
+    padding-inline: 0.15rem;
+  }
+
+  .cci-workspace-link {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  #tab-cci .cyber-panel {
+    min-width: 0;
+  }
+
+  #tab-cci .mitre-table-wrapper,
+  #tab-cci .table-responsive {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}

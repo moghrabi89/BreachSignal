@@ -223,6 +223,33 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
 
   // --- CCI Phase 1 Source Registry: create -> UI readback -> reload readback ---
   await page.click('[data-target="tab-cci"]');
+  await page.waitForSelector('#cci-workspace-state[data-state="ready"]', {
+    timeout: 10_000,
+  });
+  assert.match(
+    await page.textContent("#cci-section-overview"),
+    /Source.*Evidence.*Mapping.*Benchmark.*Delta.*Candidate/s
+  );
+  assert.notEqual(await page.textContent("#cci-last-refresh"), "—");
+  assert.equal(
+    await page.locator("#cci-workspace-nav a").count(),
+    9,
+    "Phase 9 workspace navigation must expose the integrated CCI views"
+  );
+  await page.locator("#cci-nav-overview").focus();
+  await page.keyboard.press("End");
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    "cci-nav-roadmap",
+    "End key must move keyboard focus to the last CCI workspace destination"
+  );
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    () => document.activeElement?.id === "cci-section-roadmap",
+    null,
+    { timeout: 5_000 }
+  );
+  await page.locator("#cci-nav-sources").click();
   await page.waitForSelector("#cci-source-form:not([hidden])", { timeout: 10_000 });
   await page.waitForFunction(
     () => document.querySelectorAll("#cci-capability-body tr").length === 17,
@@ -557,6 +584,75 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   assert.match(await page.textContent("#cci-roadmap-body"), /REJECTED/);
   assert.equal(await page.textContent("#cci-roadmap-execution-count"), "0");
 
+  // --- CCI Phase 9 Intelligence UX: semantic states + partial/error hardening ---
+  assert.ok(
+    (await page.locator('#cci-source-body .badge[data-state="STALE"]').count()) >= 1,
+    "STALE source state must be visually explicit"
+  );
+  assert.ok(
+    (await page.locator('#cci-source-body .badge[data-state="UNAVAILABLE"]').count()) >= 1,
+    "UNAVAILABLE source state must be visually explicit"
+  );
+  assert.ok(
+    (await page.locator('#cci-score-body .badge[data-state="BLOCKED_UNVERIFIED"]').count()) >= 1,
+    "critical score blockers must remain explicit"
+  );
+  assert.match(
+    await page.textContent("#cci-attention-list"),
+    /Unavailable sources|Stale evidence|Critical score blockers/
+  );
+  assert.equal(
+    await page.textContent("#cci-roadmap-execution-count"),
+    "0",
+    "integrated UX must preserve the no-implementation invariant"
+  );
+
+  await page.evaluate(() => {
+    const nativeFetch = window.fetch;
+    window.__cciNativeFetch = nativeFetch;
+    window.fetch = function(input, init) {
+      if (String(input).includes("/api/cci/benchmarks/summary")) {
+        return Promise.reject(new Error("E2E_PARTIAL_READBACK"));
+      }
+      return nativeFetch.call(window, input, init);
+    };
+  });
+  await page.click("#btn-refresh-cci");
+  await page.waitForSelector('#cci-workspace-state[data-state="partial"]', {
+    timeout: 10_000,
+  });
+  assert.match(await page.textContent("#cci-workspace-state"), /Readback جزئي/);
+  assert.match(await page.textContent("#cci-attention-list"), /Partial readback/);
+
+  await page.evaluate(() => {
+    const nativeFetch = window.__cciNativeFetch;
+    window.fetch = function(input, init) {
+      const path = String(input);
+      if (path.includes("/api/cci/") || path.endsWith("/api/me")) {
+        return Promise.reject(new Error("E2E_TOTAL_READBACK_FAILURE"));
+      }
+      return nativeFetch.call(window, input, init);
+    };
+  });
+  await page.click("#btn-refresh-cci");
+  await page.waitForSelector('#cci-workspace-state[data-state="error"]', {
+    timeout: 10_000,
+  });
+  assert.match(
+    await page.textContent("#cci-workspace-state"),
+    /لا توجد قراءة موثوقة متاحة/
+  );
+
+  await page.evaluate(() => {
+    window.fetch = window.__cciNativeFetch;
+    delete window.__cciNativeFetch;
+  });
+  await page.click("#btn-refresh-cci");
+  await page.waitForSelector('#cci-workspace-state[data-state="ready"]', {
+    timeout: 10_000,
+  });
+  assert.equal(await page.textContent("#cci-roadmap-execution-count"), "0");
+
   // --- Reports Controls ---
   await page.click('[data-target="tab-reports"]');
   await page.evaluate(() => {
@@ -740,6 +836,7 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     "tab-stealers",
     "tab-iab",
     "tab-assets",
+    "tab-cci",
     "tab-integrations",
     "tab-reports",
   ];

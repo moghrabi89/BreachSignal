@@ -4,6 +4,15 @@ All notable changes to BreachSignal are documented here.
 
 ## [Unreleased] — Competitive Capability Intelligence (CCI) v1
 
+### Phase 9 — CCI Intelligence UX
+- Integrated the Phase 1–8 CCI surfaces into one navigable operator workspace without changing SQLite Schema v18 or backend truth ownership.
+- Added Overview and Operator Attention readback for source/evidence/mapping/benchmark/score/delta/candidate state.
+- Added explicit semantic presentation for STALE, PARTIAL, UNVERIFIED, CONTRADICTED, policy-blocked and unavailable state.
+- Added fail-honest partial/error loading so one unavailable read path cannot erase successfully verified CCI state.
+- Added focused ontology/mapping filter reads, load-generation protection, measured readback telemetry, keyboard navigation and responsive mobile containment.
+- Added Phase 9 Chromium acceptance for integrated navigation, semantic states, partial/error recovery, persisted roadmap readback and mobile/tablet/desktop no-overflow behavior.
+- Added `docs/CCI_OPERATOR_GUIDE.md` with the source → evidence → mapping → benchmark → delta → candidate operator sequence and truth boundaries.
+
 ### Phase 8 — Roadmap Candidate Generation
 - Added SQLite Schema v18 with `cci_roadmap_candidates` and `cci_candidate_decisions` only.
 - Added deterministic evidence/score/benchmark/material-delta candidate identity and idempotent replay.
