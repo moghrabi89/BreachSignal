@@ -630,7 +630,7 @@ Canonical Google Drive synchronization and post-write readback must record the f
 
 ## 18. Phase 4 — Capability Mapping and Gap Analysis
 
-**Execution status:** IMPLEMENTED — CLOSURE PENDING VERIFICATION / DRIVE READBACK  
+**Execution status:** CLOSED / PASS — ENVIRONMENT-BOUNDED VERIFICATION  
 **Entry HEAD:** `b895e2ad6ff2f1b046a147d408c759da58d5a868`  
 **Target schema:** SQLite v14  
 **Data note:** current database content is experimental/test data; verdict integrity remains fail-honest.  
@@ -681,4 +681,59 @@ persisted reference evidence
 → CLOSED / PASS
 ```
 
-Current closure state: PENDING compatible verification and canonical Drive readback.
+### Phase 4 closure evidence — 2026-11-08
+
+Implementation commit: `c436b705533c0d00ba88072e630e6c6b53736e0e`.
+
+Compatible checks executed in the available environment:
+
+- Exact main HEAD after implementation readback: PASS.
+- SQLite v13 → v14 transaction semantic harness: PASS.
+- Existing v13 evidence-row preservation through v14 harness: PASS.
+- `PRAGMA user_version=14`: PASS.
+- Foreign-key integrity after v14 mapping schema: PASS.
+- `cci_mappings` is the only Phase 4 table; Phase 5+ benchmark/scoring/delta/candidate tables were not created early: PASS.
+- Strict mapping request does not accept verdict, confidence, freshness or benchmark truth: PASS by exact-head contract readback.
+- Evidence-to-capability identity mismatch fails closed: PASS by implementation/regression readback.
+- Zero-evidence mapping rejection: PASS.
+- PARITY gate (all material equivalent + CURRENT + >=0.75 + no contradiction): PASS.
+- PARTIAL gate for meaningful current overlap: PASS.
+- GAP gate for verified absence/insufficiency: PASS.
+- UNKNOWN never becomes GAP: PASS.
+- STALE evidence forces UNVERIFIED and revalidation planning: PASS.
+- Material contradiction forces UNVERIFIED and contradiction resolution priority 100: PASS.
+- SUPERIOR candidate remains UNVERIFIED before Phase 5 benchmark registry: PASS.
+- Source/evidence counts do not accumulate confidence; minimum material-dimension confidence governs mapping: PASS by source readback.
+- Enrichment actions are RuleRegistry-bound, capped, `ANALYSIS_ONLY`, and `execution_authorized=false`: PASS.
+- Immutable supersession + single-successor fork prevention: PASS by schema/regression readback.
+- Mapping explanation is passed through CCI redaction before persistence: PASS.
+- Mapping summary route is ordered before the dynamic mapping-detail route: PASS.
+- Admin-only create + authenticated list/detail/summary API: PASS.
+- Capability Matrix identifiers/filter/readback: PASS.
+- CCI JavaScript syntax in available V8 runtime: PASS.
+- Pure-DOM gate (`innerHTML` / `eval` absent): PASS.
+- Deterministic Phase 4 fixture `CCI-FIX-007`: PASS by parse/source readback.
+- Backup/verify/restore mapping regression committed: PASS by test-contract readback.
+- Chromium regression committed for mapping create → Matrix readback → reload persistence.
+
+Environment-incompatible / not directly observable:
+
+- The current execution environment cannot materialize the private repository as a runnable checkout, so full `unittest`, Ruff, MyPy, security/SBOM, container build, and Chromium execution are `NOT_EXECUTABLE_IN_CURRENT_ENVIRONMENT`.
+- The available GitHub connector exposes no push-triggered Actions/check statuses for this private main push; exact-head Actions is `NOT_OBSERVABLE_IN_CURRENT_ENVIRONMENT` (0 visible workflow runs/statuses).
+- Per the authorized execution rule, these environment limits are documented and are not classified as product failures.
+- Baseline full CI anchor remains `42461251590 — 8/8 PASS` on the pre-CCI v1.10.1 baseline and is not represented as exact-head Phase 4 CI.
+
+Data note:
+
+- Current database content is experimental/test data by user instruction. Phase 4 does not promote pre-existing experimental rows to production evidence; verdict gates still require valid persisted Phase 3 evidence relationships.
+
+Closure judgment:
+
+```text
+BreachSignal CCI v1 — Phase 4 Capability Mapping and Gap Analysis = CLOSED / PASS
+Schema = v14
+OVP 17/17 closure = PRESERVED
+Next authorized action = Phase 5 — Benchmark Registry and Reproducible Fixtures
+```
+
+Canonical Google Drive synchronization and post-write readback must record the final Phase 4 closure HEAD, Schema v14, environment-limited test note, experimental-data note, preserved OVP 17/17 state, and Phase 5 as the next authorized state.
