@@ -1,7 +1,26 @@
 """Competitive Capability Intelligence (CCI) package."""
 
 from backend.cci.contracts import (
+    CapabilityAliasCreate,
+    CapabilityCreate,
+    CapabilityPage,
+    CapabilityResolution,
+    CciCapability,
+    CciClaim,
+    CciContradiction,
+    CciEvidence,
     CciSourceSummary,
+    ClaimClassification,
+    ConfidenceBand,
+    ContradictionResolutionRequest,
+    ContradictionState,
+    EvidenceContentFormat,
+    EvidenceExtractionMethod,
+    EvidenceGraphReadModel,
+    EvidenceImportRequest,
+    EvidenceImportResult,
+    EvidencePage,
+    EvidenceSensitivity,
     ReferenceSource,
     ReferenceSourceCreate,
     ReferenceSourcePage,
@@ -12,13 +31,20 @@ from backend.cci.contracts import (
     SourceType,
 )
 from backend.cci.evidence import EvidenceIntakeService
+from backend.cci.ontology import CapabilityOntologyService
 from backend.cci.registry import SourceRegistryService
 
 __all__ = [
-    "CciSourceSummary",
+    "CapabilityAliasCreate",
+    "CapabilityCreate",
+    "CapabilityOntologyService",
+    "CapabilityPage",
+    "CapabilityResolution",
+    "CciCapability",
     "CciClaim",
     "CciContradiction",
     "CciEvidence",
+    "CciSourceSummary",
     "ClaimClassification",
     "ConfidenceBand",
     "ContradictionResolutionRequest",

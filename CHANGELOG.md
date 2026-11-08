@@ -15,6 +15,7 @@ All notable changes to BreachSignal are documented here.
 - Added durable contradiction edges, open-contradiction confidence cap, and evidence-backed resolution requiring CURRENT HIGH/VERY_HIGH evidence on the same capability.
 - Added authenticated safe evidence/claim/graph read APIs, admin-only evidence import and contradiction resolution, audit events, and pure-DOM Evidence Inspector.
 - Added deterministic classification/freshness/contradiction regression coverage, secret-redaction tests, duplicate suppression, restart/backup-restore tests, RBAC/API tests, graph traceability tests, and Chromium import/reload assertions.
+- Hardened Phase 3 package exports, per-ID contradiction input bounds, graph edge/node closure, and explicit regression that callers cannot provide confidence/freshness truth fields.
 
 ### Phase 2 — Capability Ontology
 - Added SQLite Schema v12 with `cci_capabilities` and `cci_capability_aliases` only; no Phase 3+ evidence/mapping tables are created early.

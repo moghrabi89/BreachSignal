@@ -31,6 +31,14 @@ FIXTURES = ROOT / "tests" / "fixtures" / "cci"
 
 
 class CciEvidenceModelTests(unittest.TestCase):
+    def test_public_package_exports_phase3_contracts(self) -> None:
+        from backend.cci import CciClaim, EvidenceImportRequest as ExportedEvidenceImportRequest
+        from backend.cci import EvidenceIntakeService as ExportedEvidenceIntakeService
+
+        self.assertIsNotNone(CciClaim)
+        self.assertIs(ExportedEvidenceImportRequest, EvidenceImportRequest)
+        self.assertIs(ExportedEvidenceIntakeService, EvidenceIntakeService)
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory(prefix="breachsignal-cci-evidence-")
         self.root = Path(self.tmp.name)
@@ -354,6 +362,11 @@ class CciEvidenceModelTests(unittest.TestCase):
         self.assertEqual(refreshed.contradiction_state.value, "OPEN")
         self.assertLessEqual(refreshed.confidence, 0.69)
         self.assertEqual(len(contradiction.contradictions), 1)
+        contradiction_graph = service.graph(capability_id="OVP-05")
+        graph_node_ids = {node.id for node in contradiction_graph.nodes}
+        for edge in contradiction_graph.edges:
+            self.assertIn(edge.source_id, graph_node_ids)
+            self.assertIn(edge.target_id, graph_node_ids)
 
         resolver = service.import_evidence(
             self._payload(
@@ -392,6 +405,10 @@ class CciEvidenceModelTests(unittest.TestCase):
         relationships = {edge.relationship for edge in graph.edges}
         self.assertEqual(node_types, {"SOURCE", "EVIDENCE", "CLAIM", "CAPABILITY"})
         self.assertTrue({"PROVIDES", "SUPPORTS", "ABOUT"}.issubset(relationships))
+        node_ids = {node.id for node in graph.nodes}
+        for edge in graph.edges:
+            self.assertIn(edge.source_id, node_ids)
+            self.assertIn(edge.target_id, node_ids)
         self.assertNotIn(result.evidence.safe_excerpt, {node.label for node in graph.nodes})
 
     def test_backup_restore_preserves_evidence_hashes_and_contradiction_state(self) -> None:
@@ -415,6 +432,31 @@ class CciEvidenceModelTests(unittest.TestCase):
         assert restored is not None
         self.assertEqual(restored.content_sha256, result.evidence.content_sha256)
         self.assertEqual(restored.provenance_sha256, result.evidence.provenance_sha256)
+
+    def test_caller_cannot_set_confidence_or_freshness(self) -> None:
+        base = {
+            "source_id": "source",
+            "capability_id": "OVP-05",
+            "statement": "Server-derived truth fields",
+            "classification": "MARKETING_CLAIM",
+            "content": "bounded fixture",
+        }
+        with self.assertRaises(ValueError):
+            EvidenceImportRequest(**base, confidence=0.99)
+        with self.assertRaises(ValueError):
+            EvidenceImportRequest(**base, freshness_state="CURRENT")
+
+    def test_contradiction_target_ids_are_bounded(self) -> None:
+        with self.assertRaises(ValueError):
+            EvidenceImportRequest(
+                source_id="source",
+                capability_id="OVP-05",
+                statement="Bounded contradiction ID",
+                classification=ClaimClassification.CONTRADICTED,
+                content="contradiction fixture",
+                contradicts_claim_ids=["x" * 65],
+                contradiction_rationale="Bound check",
+            )
 
     def test_api_admin_import_viewer_read_and_raw_content_absence(self) -> None:
         with TestServer(

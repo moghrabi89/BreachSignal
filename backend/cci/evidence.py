@@ -580,6 +580,23 @@ class EvidenceIntakeService:
         nodes: dict[str, EvidenceGraphNode] = {}
         edges: dict[tuple[str, str, str], EvidenceGraphEdge] = {}
 
+        def add_claim_node(claim_id: str) -> None:
+            if claim_id in nodes:
+                return
+            claim = self.db.get_cci_claim_with_counts(claim_id)
+            if claim is None:
+                return
+            nodes[claim_id] = EvidenceGraphNode(
+                id=claim_id,
+                node_type="CLAIM",
+                label=str(claim["statement"]),
+                state=(
+                    f"{claim['classification']} / "
+                    f"{claim['confidence_band']} / "
+                    f"{claim['contradiction_state']}"
+                ),
+            )
+
         for row in rows:
             source = self.db.get_cci_source(str(row["source_id"]))
             capability = self.db.get_cci_capability(str(row["capability_id"]))
@@ -637,6 +654,7 @@ class EvidenceIntakeService:
                 edges[(edge.source_id, edge.target_id, edge.relationship)] = edge
 
             if row.get("supersedes_claim_id"):
+                add_claim_node(str(row["supersedes_claim_id"]))
                 edge = EvidenceGraphEdge(
                     source_id=claim_node.id,
                     target_id=str(row["supersedes_claim_id"]),
@@ -650,6 +668,8 @@ class EvidenceIntakeService:
             ):
                 if str(contradiction["state"]) != ContradictionState.OPEN.value:
                     continue
+                add_claim_node(str(contradiction["contradicting_claim_id"]))
+                add_claim_node(str(contradiction["claim_id"]))
                 edge = EvidenceGraphEdge(
                     source_id=str(contradiction["contradicting_claim_id"]),
                     target_id=str(contradiction["claim_id"]),

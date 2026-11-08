@@ -249,6 +249,8 @@ class EvidenceImportRequest(BaseModel):
             raise ValueError("effective_at must include a timezone")
         if len(set(self.contradicts_claim_ids)) != len(self.contradicts_claim_ids):
             raise ValueError("contradicts_claim_ids must be unique")
+        if any(not claim_id or len(claim_id) > 64 for claim_id in self.contradicts_claim_ids):
+            raise ValueError("contradicts_claim_ids entries must be 1..64 characters")
         if self.classification == ClaimClassification.CONTRADICTED and not self.contradicts_claim_ids:
             raise ValueError("CONTRADICTED evidence requires at least one contradiction target")
         if self.contradicts_claim_ids and not self.contradiction_rationale:

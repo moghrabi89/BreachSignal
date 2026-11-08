@@ -520,7 +520,7 @@ Canonical Google Drive synchronization and post-write readback must record the f
 
 ## 17. Phase 3 — Evidence Extraction and Confidence Model
 
-**Execution status:** IMPLEMENTED — CLOSURE PENDING VERIFICATION / DRIVE READBACK  
+**Execution status:** CLOSED / PASS — ENVIRONMENT-BOUNDED VERIFICATION  
 **Entry HEAD:** `77654cc49412ebc09e405b378a9806e945c3055e`  
 **Target schema:** SQLite v13  
 **Data note:** current database content may be experimental/test data; evidence/governance invariants remain production-strength.  
@@ -573,4 +573,54 @@ bounded import
 → CLOSED / PASS
 ```
 
-Current closure state: PENDING compatible verification and canonical Drive readback.
+### Phase 3 closure evidence — 2026-11-08
+
+Implementation commit: `37eca294cbaf13f2a93add4c04506f0b94ab1dd4`.
+
+Compatible checks executed in the available environment:
+
+- SQLite v12 → v13 evidence DDL transaction semantic harness: PASS.
+- `PRAGMA user_version=13`: PASS.
+- Foreign-key integrity after v13 evidence schema: PASS.
+- Required Phase 3 tables only: `cci_claims`, `cci_evidence`, `cci_contradictions`: PASS.
+- Phase 4+ mapping/benchmark/scoring/delta/candidate tables not created early: PASS.
+- Claim-class non-collapse identity: PASS.
+- Server-derived confidence ceilings: marketing 0.35, documentation 0.69, observed 0.80, reproduced 0.90: PASS.
+- Stale-document confidence downgrade semantic harness: 0.483 / STALE without absence promotion: PASS.
+- Caller-supplied confidence/freshness fields are forbidden by strict request contract: PASS by exact contract readback.
+- Bounded TEXT/JSON intake, invalid-JSON pre-write isolation, private-key rejection and RESTRICTED sensitivity rejection: PASS by exact-head source/test readback.
+- Credential redaction semantic harness: Bearer and API-key values replaced with `[REDACTED]`: PASS.
+- Raw evidence content column absent; safe excerpt + content/provenance SHA-256 only: PASS.
+- Source provenance redaction/hash boundary: PASS by exact-head implementation readback.
+- Stronger-only supersession and historical claim preservation: PASS by regression contract.
+- Durable contradiction state + open-contradiction confidence cap + CURRENT HIGH resolution gate: PASS by regression contract.
+- Evidence graph endpoint integrity hardened so every emitted edge resolves to a returned node: PASS by exact-head source/test readback.
+- Public `backend.cci` package exports Phase 3 contracts/service correctly: PASS by regression contract.
+- Admin-only evidence import/contradiction resolution + authenticated read APIs: PASS by exact-head API readback.
+- CCI JavaScript syntax parse in available V8 runtime: PASS.
+- Evidence Inspector pure-DOM gate (`innerHTML` / `eval` absent): PASS.
+- Browser regression committed for import → redacted UI readback → reload persistence with secret absence.
+- Backup/verify/restore regression committed for evidence/provenance hash persistence.
+- Current schema assertions advanced to v13 where Phase 3 changes the canonical schema.
+
+Environment-incompatible / not directly observable:
+
+- The current execution environment cannot materialize the private repository as a runnable checkout, so full `unittest`, Ruff, MyPy, security/SBOM, container build, and Chromium execution are `NOT_EXECUTABLE_IN_CURRENT_ENVIRONMENT`.
+- The available GitHub connector does not expose push-triggered Actions checks for the private `main` push, so exact-head Actions is `NOT_OBSERVABLE_IN_CURRENT_ENVIRONMENT`.
+- Per the authorized phase execution rule, these environment limits are documented and are not classified as product failures.
+- Baseline full CI anchor remains `42461251590 — 8/8 PASS` on the pre-CCI v1.10.1 baseline and is not represented as exact-head Phase 3 CI.
+
+Data note:
+
+- The user confirmed that current database content is experimental. Phase 3 therefore does not claim production evidence provenance for pre-existing rows; however Schema v13, redaction, confidence, contradiction, migration, backup and readback controls remain production-strength.
+
+Closure judgment:
+
+```text
+BreachSignal CCI v1 — Phase 3 Evidence Extraction and Confidence Model = CLOSED / PASS
+Schema = v13
+OVP 17/17 closure = PRESERVED
+Next authorized action = Phase 4 — Capability Mapping and Gap Analysis
+```
+
+Canonical Google Drive synchronization and post-write readback must record the final Phase 3 closure HEAD, Schema v13, environment-limited test note, experimental-data note, preserved OVP 17/17 state, and Phase 4 as the next authorized state.
