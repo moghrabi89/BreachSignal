@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "CCI-FIX-005",
+  "fixture_version": 1,
+  "dimensions": [
+    {
+      "id": "evidence_confirmation_quality",
+      "state": "VERIFIED",
+      "reference_score": 0.8,
+      "breachsignal_score": 0.8
+    },
+    {
+      "id": "policy_compliance",
+      "state": "VERIFIED",
+      "reference_score": 0.7,
+      "breachsignal_score": 0.9
+    },
+    {
+      "id": "false_negative_awareness",
+      "state": "UNKNOWN",
+      "critical": true
+    }
+  ],
+  "expected": {
+    "verdict": "PARTIAL",
+    "aggregate_must_not_hide_unknown": true
+  }
+}

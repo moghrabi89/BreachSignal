@@ -107,7 +107,7 @@ Phase 2 adds deterministic normalization above the existing collectors:
 CollectorOutcome
   -> ObservationNormalizer
   -> run-scoped Evidence Graph
-  -> SQLite v8 adaptive tables
+  -> SQLite adaptive tables (introduced in v8; current schema v10)
   -> EvidenceGraphService readback / material delta
 ```
 

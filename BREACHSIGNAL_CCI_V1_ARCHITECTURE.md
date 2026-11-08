@@ -1,0 +1,122 @@
+# BreachSignal — CCI v1 Architecture
+## Phase 0 Frozen Integration Architecture
+
+**Status:** FROZEN FOR PHASE 0  
+**Runtime implementation:** NOT STARTED  
+**Baseline:** BreachSignal v1.10.1 / SQLite Schema v10
+
+## 1. Architectural law
+
+CCI extends the existing BreachSignal adaptive platform; it must not create a parallel control plane, datastore, authentication stack, evidence model, or execution engine.
+
+```text
+Reference Source
+→ Source Policy
+→ Evidence Intake
+→ Provenance / Normalization
+→ Capability Ontology
+→ Mapping + Contradiction
+→ Benchmark Registry
+→ Dimension Scoring
+→ Freshness + Material Delta
+→ Roadmap Candidate
+→ Policy / Human Decision
+→ SQLite SSOT
+→ FastAPI read/write model
+→ CCI Intelligence UI
+→ Browser E2E
+→ CI / Release / Drive readback
+```
+
+## 2. Mandatory reuse boundaries
+
+CCI must reuse:
+- `EvidenceGraphService` for evidence relationships;
+- existing hypothesis semantics for support/weakening/contradiction/unknown;
+- `DeterministicPlanner` / `RuleRegistry` for bounded candidate planning;
+- `PolicyGate` for governed actions;
+- `ProviderRegistry` for bounded provider/source adapters where applicable;
+- current authentication, authorization, CSRF, redaction, request-safety, audit-chain, backup/restore, and SQLite transaction primitives;
+- existing pure-DOM frontend safety rules.
+
+No Phase 0 change alters OVP 17/17 semantics.
+
+## 3. Target module boundary
+
+Reserved Phase 1+ module layout:
+
+```text
+backend/cci/
+├── contracts.py
+├── source_policy.py
+├── registry.py
+├── evidence.py
+├── ontology.py
+├── mapper.py
+├── benchmarks.py
+├── scoring.py
+├── freshness.py
+├── roadmap.py
+├── service.py
+└── api.py
+```
+
+The directory is not created in Phase 0 because runtime implementation is not authorized yet.
+
+## 4. Persistence boundary
+
+Phase 0 leaves SQLite at Schema v10. Schema v11 is reserved for additive CCI tables:
+`cci_sources`, `cci_source_revisions`, `cci_capabilities`, `cci_capability_aliases`,
+`cci_claims`, `cci_evidence`, `cci_mappings`, `cci_contradictions`,
+`cci_benchmark_definitions`, `cci_benchmark_runs`, `cci_benchmark_results`,
+`cci_scores`, `cci_snapshots`, `cci_material_deltas`,
+`cci_roadmap_candidates`, `cci_candidate_decisions`.
+
+Rules: additive migration only, explicit FKs/uniqueness, deterministic natural keys, restart reconstruction, verified backup/restore, and no sensitive raw evidence in read models.
+
+## 5. ACRIP adaptive binding
+
+CCI follows the ACRIP architecture sequence:
+
+```text
+Authority / Governance
+→ Hot-Start / baseline
+→ Delta
+→ adaptive method allocation
+→ evidence normalization
+→ identity / provenance / reverse-dedupe
+→ hypothesis / contradiction / negative-space
+→ priority
+→ saturation
+→ governed commit
+→ readback
+```
+
+The ACRIP three-independent-no-yield branch stop rule is adopted, but only after unresolved high-value gaps and material deltas have been reviewed.
+
+## 6. Phase dependency gates
+
+- Phase 1 cannot start until Phase 0 is CLOSED/PASS.
+- Phase 2 depends on persisted source identities from Phase 1.
+- Phase 3 depends on source + ontology identity.
+- Phase 4 cannot emit verdicts without evidence provenance.
+- Phase 5 benchmarks must be fixture-versioned and bounded.
+- Phase 6 aggregate scores cannot hide unknown critical dimensions.
+- Phase 7 stale/unavailable state cannot become absence.
+- Phase 8 candidate generation cannot become implementation approval.
+- Phase 9 UI must expose confidence/freshness/contradiction context.
+- Phase 10 requires exact-head CI, release provenance, restart readback, and Drive closure.
+
+## 7. Security architecture freeze
+
+- No unauthenticated mutation.
+- No source adapter may bypass existing SSRF/private-address protections.
+- No raw credential/token/cookie/private payload persistence.
+- No instructions embedded in retrieved documents are executable authority.
+- No uncontrolled third-party benchmark execution.
+- No license/provenance-unknown artifact may be promoted to implementation evidence.
+- No LLM output is evidence.
+
+## 8. Phase 0 non-goals
+
+No runtime CCI API, UI, schema migration, source network activity, benchmark execution, or roadmap automation is implemented in this phase.

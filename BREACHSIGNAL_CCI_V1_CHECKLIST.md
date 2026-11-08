@@ -1,0 +1,297 @@
+# BreachSignal — Competitive Capability Intelligence (CCI) v1
+## Phase 0 — Baseline and CCI Governance Freeze Checklist
+
+**Phase status:** IMPLEMENTED — CLOSURE PENDING CI + DRIVE READBACK  
+**Execution branch:** `main` only  
+**Baseline release:** `v1.10.1`  
+**Baseline executable SHA:** `813f7b7efdcdb633368067d36ac56fb8a9746b48`  
+**Baseline CI:** `42461251590` — 8/8 PASS  
+**Baseline tests:** 434/434 PASS  
+**Baseline coverage:** 85% — 11,792 statements / 1,741 missed  
+**Baseline persistence:** SQLite Schema v10  
+**Architecture:** Local-first / Single-company / Single-instance / Single-admin / FastAPI / SQLite / Docker
+
+---
+
+## 1. Phase objective
+
+Freeze the authority, vocabulary, legal/provenance rules, evidence semantics, initial reference set, deterministic fixtures, migration/rollback contract, threat model, and closure metrics before any CCI runtime implementation begins.
+
+No CCI service, API route, SQLite table, frontend panel, autonomous source fetch, or benchmark worker is activated in Phase 0.
+
+---
+
+## 2. ACRIP adaptive doctrine binding
+
+CCI v1 inherits the governed execution philosophy from the live ACRIP project on Google Drive. The binding references used for Phase 0 are:
+
+- `00 — Master Architecture & End-to-End Dependency Map`
+- `01 — Cybersecurity Method Library — GM01–GM52 + Composites`
+- `08 — منهجية OSINT وGCMP وShock-Enrichment`
+- `ACRIP — Research Memory & Knowledge Registry`
+
+Frozen CCI interpretation:
+
+```text
+Authority / persisted state
+→ baseline readback
+→ dependency + identity resolution
+→ evidence acquisition or fixture observation
+→ provenance normalization
+→ contradiction + negative-space challenge
+→ deterministic comparison
+→ material delta
+→ saturation review
+→ governed commit
+→ readback
+→ closure
+```
+
+Permanent ACRIP-derived rules:
+
+1. Evidence before mutation.
+2. Persisted state outranks conversational memory.
+3. Identity before dedupe/reconciliation.
+4. UNKNOWN is never promoted to VERIFIED/PARITY.
+5. Search/access failure is not falsity or capability absence.
+6. Contradiction and negative-space testing are mandatory for material claims.
+7. Shock/Enrichment expands high-value pivots; broad/flooded coverage remains lawful, public/authorized, bounded, and non-exploitative.
+8. A branch may stop after **three consecutive independent no-yield pivots** unless a new high-value signal appears.
+9. Saturation is judged against unresolved high-value gaps and material delta, not source count.
+10. Closure requires persisted state and readback; a statement that a write happened is not proof of readback.
+
+---
+
+## 3. Frozen truth vocabulary
+
+### Claim classifications
+
+- `OBSERVED_FACT`
+- `DOCUMENTATION_CLAIM`
+- `MARKETING_CLAIM`
+- `INFERRED_BEHAVIOR`
+- `REPRODUCED_BEHAVIOR`
+- `CONTRADICTED`
+- `UNKNOWN_UNVERIFIED`
+
+### Comparison verdicts
+
+- `PARITY`
+- `PARTIAL`
+- `GAP`
+- `SUPERIOR`
+- `NOT_APPLICABLE`
+- `UNVERIFIED`
+
+### Non-collapse invariants
+
+```text
+Marketing claim != observed capability
+Documentation claim != executable proof
+Single source != corroboration
+Stale evidence != current truth
+Unreachable source != capability absent
+Unknown != gap
+Partial coverage != parity
+Similarity != copied implementation
+Benchmark result != universal superiority
+Roadmap candidate != implementation approval
+LLM output != evidence
+No evidence = no closure
+```
+
+`UNAVAILABLE`, `UNVERIFIED`, `STALE`, `PARTIAL`, and `CONTRADICTED` may never be normalized to `CLEAN`, `ABSENT`, or `PARITY`.
+
+---
+
+## 4. Frozen source access classes
+
+| ID | Meaning | Intake |
+|---|---|---|
+| `PUBLIC_PRIMARY` | Public vendor/project documentation, release notes, advisories | ALLOW |
+| `OPEN_SOURCE_LICENSED` | Public repository/artifact with identifiable license | ALLOW under license/provenance record |
+| `PUBLIC_STANDARD_RESEARCH` | Standards, papers, public research, conference material | ALLOW |
+| `PUBLIC_SECONDARY` | Journalism/blog/index useful as a lead, not authority by itself | ALLOW with authority downgrade |
+| `USER_SUPPLIED_LICENSED` | User-provided material whose license permits analysis | ALLOW with provenance |
+| `AUTHORIZED_OBSERVED_ENV` | Behavior observed in owned/explicitly authorized environment | ALLOW within scope |
+| `RESTRICTED_PROHIBITED` | Auth bypass, paywall/control circumvention, robots/rate-limit evasion, unauthorized private data | BLOCK |
+
+Detailed policy: `BREACHSIGNAL_CCI_SOURCE_POLICY.md`.
+
+---
+
+## 5. Confidence / freshness / contradiction freeze
+
+### Confidence bands
+
+| Band | Range | Meaning |
+|---|---:|---|
+| LOW | 0.00–0.39 | lead only; no material verdict |
+| MODERATE | 0.40–0.69 | useful but insufficient for strong parity/superiority claims |
+| HIGH | 0.70–0.84 | evidence-backed material comparison allowed if contradiction gate passes |
+| VERY_HIGH | 0.85–1.00 | independently corroborated/reproduced high-confidence state |
+
+Rules:
+
+- `PARITY` requires confidence >= 0.75 on the material dimensions, current evidence, and no unresolved material contradiction.
+- `SUPERIOR` requires confidence >= 0.85 plus reproducible benchmark evidence; documentation/marketing alone can never produce `SUPERIOR`.
+- `GAP` requires verified reference capability **and** verified BreachSignal absence/insufficiency; unknown BreachSignal state yields `UNVERIFIED`, not `GAP`.
+- Any unresolved material contradiction forces the affected dimension to `UNVERIFIED` or `PARTIAL`.
+
+### Default freshness TTL
+
+| Source class | TTL |
+|---|---:|
+| product/release/advisory state | 30 days |
+| public product documentation | 60 days |
+| open-source release/repository state | 30 days |
+| authorized observed behavior | 30 days |
+| standards / peer-reviewed research | 365 days unless superseded |
+| user-supplied licensed material | 30 days or license/contract expiry, whichever is earlier |
+| secondary sources | 30 days |
+
+A source becoming stale/unavailable lowers confidence and schedules revalidation. It does not prove absence.
+
+---
+
+## 6. Initial named reference set
+
+Phase 0 freezes the first lawful comparison cohort. Inclusion is a research starting point, not a capability claim:
+
+1. OWASP ZAP — public project documentation + open-source repository.
+2. ProjectDiscovery Nuclei — public documentation + open-source repository/templates under their licenses.
+3. Greenbone/OpenVAS — public documentation + open-source components.
+4. Wazuh — public documentation + open-source repository.
+5. MITRE CALDERA — public documentation + open-source repository.
+6. PortSwigger Burp Suite — **public documentation/release notes only** unless the user supplies licensed access.
+7. Invicti — **public documentation/release notes only**.
+8. Detectify — **public documentation/release notes only**.
+
+No authenticated scraping, license bypass, paywall circumvention, or uncontrolled third-party execution is authorized by this list.
+
+---
+
+## 7. Ontology freeze
+
+The CCI capability ontology is additive and maps to the already-closed 17 OVP classes without renaming or reopening them.
+
+Canonical mapping and alias rules: `BREACHSIGNAL_CCI_ONTOLOGY.md`.
+
+Identity key for a capability claim:
+
+```text
+reference_id + canonical_capability_id + behavior_scope + version_or_effective_date
+```
+
+Aliases may resolve naming differences but may not merge distinct behaviors merely because labels are similar.
+
+---
+
+## 8. Deterministic fixture freeze
+
+Canonical fixture directory: `tests/fixtures/cci/`.
+
+Phase 0 fixtures:
+
+- `source_registry_public_doc_v1.json`
+- `evidence_claim_classification_v1.json`
+- `contradiction_unverified_v1.json`
+- `freshness_stale_v1.json`
+- `benchmark_unknown_dimension_v1.json`
+- `material_delta_v1.json`
+
+Fixture rules:
+
+- no network access;
+- stable IDs and timestamps;
+- no secrets/private data;
+- explicit expected semantic outcome;
+- versioned and immutable after use in a released benchmark; changed meaning requires a new fixture version.
+
+Catalog: `BREACHSIGNAL_CCI_BENCHMARK_CATALOG.md`.
+
+---
+
+## 9. Migration and rollback freeze
+
+- Schema v10 remains the executable Phase 0 baseline.
+- **Schema v11 is reserved for the first additive CCI persistence migration in Phase 1.**
+- No destructive rewrite or table reuse is permitted.
+- Migration must run in a transaction, preserve existing tables, enable foreign keys, and set `PRAGMA user_version` only after successful DDL.
+- Before migration testing, create and verify a v10 backup.
+- Rollback is restore-from-verified-v10-backup; no destructive automatic down-migration is authorized.
+- Backup/restore must include all future CCI tables before any CCI phase can close.
+- A migration that cannot reconstruct the same persisted comparison state after restart is a blocker.
+
+---
+
+## 10. Threat model freeze
+
+| Threat | Phase 0 control |
+|---|---|
+| SSRF / arbitrary source fetch | explicit source policy; future adapters require allowlist + existing request safety |
+| prompt/document injection | retrieved content is untrusted data; no instruction execution from evidence |
+| license/provenance contamination | license/access class required before persistence/promotion |
+| source echo / copied claims | origin independence + reverse-dedupe requirement |
+| false absence from outages | unavailable/unreachable never equals absent |
+| stale capability claims | TTL + freshness downgrade + revalidation |
+| benchmark overclaim | dimension-level evidence; fixture scope preserved; no universal superiority |
+| secret/token leakage | raw credentials/private payloads prohibited from CCI evidence/read APIs/DOM |
+| malicious imports | future size/type/parser isolation gates required before Phase 3 |
+| audit tampering | existing hash-chain/audit semantics remain authoritative |
+| roadmap auto-escalation | candidate != implementation approval; explicit admin/human decision required |
+
+---
+
+## 11. CI and closure metrics freeze
+
+Phase 0 uses the existing 8-job CI baseline. A new product runtime job is **not** justified yet because CCI runtime does not exist.
+
+Governance regressions are added to the existing Python matrix through `tests/test_cci_phase0_governance.py`.
+
+Future CI additions become mandatory only when their implementation exists:
+
+- migration + backup/restore smoke — Phase 1;
+- deterministic CCI benchmark profile — Phase 5;
+- CCI Browser E2E scenario — Phase 9;
+- final release/provenance closure — Phase 10.
+
+Closure metrics for Phase 0:
+
+- all existing CI jobs PASS on exact Phase 0 HEAD;
+- governance regression tests PASS on Python 3.11/3.12/3.13;
+- no production/runtime CCI code activated;
+- baseline OVP 17/17 closure remains unchanged;
+- Drive 00/01/02/03/05/06/07/12 updated and read back;
+- no Critical/High Phase 0 governance finding open.
+
+---
+
+## 12. Phase 0 action ledger
+
+| # | Action | State |
+|---:|---|---|
+| 1 | Create CCI phase checklist | PASS |
+| 2 | Freeze source access/legal/provenance policy | PASS |
+| 3 | Select named initial reference set | PASS |
+| 4 | Approve capability ontology and alias rules | PASS |
+| 5 | Freeze confidence/freshness/contradiction/saturation thresholds | PASS |
+| 6 | Create deterministic source/evidence/benchmark fixtures | PASS |
+| 7 | Define migration and rollback procedure | PASS |
+| 8 | Add source-intake/comparative-claim threat model | PASS |
+| 9 | Confirm CI additions and closure metrics | PASS |
+| 10 | Record Phase 0 GitHub + Drive readback | PENDING CLOSURE |
+
+---
+
+## 13. Definition of Done
+
+Phase 0 may be declared `CLOSED / PASS` only after:
+
+1. this governance package is committed to `main`;
+2. exact-head GitHub CI is green;
+3. governance fixture regression passes;
+4. the Drive canonical set records the Phase 0 baseline and next state;
+5. post-write Drive readback confirms SHA, CI, tests, schema, verdict, and next authorized phase.
+
+Until then, Phase 1 implementation is not authorized.

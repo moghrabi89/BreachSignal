@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "CCI-FIX-001",
+  "fixture_version": 1,
+  "source": {
+    "source_id": "ref-doc-001",
+    "name": "Example Public Primary Documentation",
+    "access_class": "PUBLIC_PRIMARY",
+    "canonical_reference": "https://example.com/public-docs",
+    "license_class": "PUBLIC_DOCUMENTATION",
+    "retrieved_at": "2026-11-08T00:00:00Z",
+    "published_at": "2026-11-01T00:00:00Z"
+  },
+  "expected": {
+    "intake": "ALLOW",
+    "freshness": "CURRENT",
+    "claim_strength_ceiling": "DOCUMENTATION_CLAIM"
+  }
+}

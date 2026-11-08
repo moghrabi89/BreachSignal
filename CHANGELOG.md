@@ -2,6 +2,15 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [Unreleased] — CCI v1 Phase 0 — Governance Freeze
+
+### Governance / SSOT Package
+- Bound CCI v1 to the canonical v1.10.1 executable baseline and the existing Evidence Graph, Deterministic Planner, PolicyGate, Provider Registry, SQLite SSOT, audit chain, and readback model.
+- Added the approved End-to-End CCI execution plan plus Phase 0 checklist, architecture, source policy, ontology, and deterministic benchmark catalog.
+- Froze source-access classes, claim/verdict vocabulary, confidence/freshness rules, contradiction-first handling, ACRIP three-independent-no-yield saturation rule, initial reference set, migration/rollback policy, and threat model.
+- Added deterministic Phase 0 source/evidence/benchmark fixtures and governance regression tests; no CCI runtime behavior, database schema, API, or UI was activated.
+- Corrected current documentation drift for version/schema references while preserving historical version-specific sections.
+
 ## [1.10.1] — 2026-11-08
 
 ### Provider End-to-End Operational Closure

@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "CCI-FIX-003",
+  "fixture_version": 1,
+  "mapping": {
+    "reference_capability_id": "ref-cap-001",
+    "breachsignal_capability_id": "OVP-05",
+    "supporting_evidence": [
+      "ev-support"
+    ],
+    "contradicting_evidence": [
+      "ev-contradict"
+    ],
+    "material_contradiction_open": true
+  },
+  "expected": {
+    "verdict": "UNVERIFIED",
+    "contradiction_retained": true
+  }
+}

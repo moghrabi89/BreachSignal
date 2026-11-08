@@ -1,6 +1,6 @@
 # BreachSignal Technical Documentation & Architecture Portal
 
-Welcome to the central technical documentation portal for **BreachSignal** (Current Version: `v1.5.0`).
+Welcome to the central technical documentation portal for **BreachSignal** (Current Version: `v1.10.1`).
 
 This directory contains the living engineering specifications, operational guides, and architectural models governing the platform.
 
@@ -9,9 +9,17 @@ This directory contains the living engineering specifications, operational guide
 ## Documentation Index
 
 ### Core Architecture & Engineering
-- **[`ARCHITECTURE.md`](ARCHITECTURE.md)** — Comprehensive platform architecture, single-instance sovereign design, SQLite Schema v8, Evidence Graph, Deterministic Planner, Mutation Guard, and DAST engine.
+- **[`ARCHITECTURE.md`](ARCHITECTURE.md)** — Comprehensive platform architecture, single-instance sovereign design, SQLite Schema v10, Evidence Graph, Deterministic Planner, Mutation Guard, and DAST engine.
 - **[`ADAPTIVE_INTELLIGENCE.md`](ADAPTIVE_INTELLIGENCE.md)** — Deep dive into the Adaptive Intelligence subsystem: normalization pipelines, hypothesis lifecycle, material delta tracking, and saturation convergence.
 - **[`ADAPTIVE_PLANNER_RULES.md`](ADAPTIVE_PLANNER_RULES.md)** — Formal specification of planner rules, policy profiles (`LOCAL_SAFE`, `AUTHORIZED_VALIDATION`, `AUTHENTICATED_APP_VALIDATION`, `DAST_INJECTION_VALIDATION`), priority scoring, and repetition penalties.
+
+### Competitive Capability Intelligence (CCI) v1
+- **[\`BREACHSIGNAL_CCI_V1_END_TO_END_EXECUTION_PLAN.md\`](../BREACHSIGNAL_CCI_V1_END_TO_END_EXECUTION_PLAN.md)** — Approved Phase 0–10 execution plan and closure gates.
+- **[\`BREACHSIGNAL_CCI_V1_CHECKLIST.md\`](../BREACHSIGNAL_CCI_V1_CHECKLIST.md)** — Phase ledger, baseline binding, ACRIP doctrine binding, tests, and closure evidence.
+- **[\`BREACHSIGNAL_CCI_V1_ARCHITECTURE.md\`](../BREACHSIGNAL_CCI_V1_ARCHITECTURE.md)** — CCI integration boundaries and dependency map.
+- **[\`BREACHSIGNAL_CCI_SOURCE_POLICY.md\`](../BREACHSIGNAL_CCI_SOURCE_POLICY.md)** — Source access, provenance, freshness, contradiction, and legal-use policy.
+- **[\`BREACHSIGNAL_CCI_ONTOLOGY.md\`](../BREACHSIGNAL_CCI_ONTOLOGY.md)** — Frozen capability/claim/verdict vocabulary and OVP-17 mapping.
+- **[\`BREACHSIGNAL_CCI_BENCHMARK_CATALOG.md\`](../BREACHSIGNAL_CCI_BENCHMARK_CATALOG.md)** — Deterministic fixture/benchmark catalog.
 
 ### API & Protocol Integrations
 - **[`API.md`](API.md)** — Exhaustive REST API reference covering authentication, scan jobs, adaptive queries, manual threat overrides, STIX 2.1 bundles, TAXII 2.1 collections, and Server-Sent Events (SSE).
@@ -22,7 +30,7 @@ This directory contains the living engineering specifications, operational guide
 - **[`REMEDIATION_MAP.md`](REMEDIATION_MAP.md)** — Forensic accreditation map documenting the resolution of legacy findings, security controls, and design decisions.
 
 ### Historical Milestones & Audit Archive
-- **[`archive/`](archive/README.md)** — Forensic archive of completed execution plans, prompt blueprints, quality audit sign-offs, and verification checklists spanning milestones `v0.1.0` through `v1.5.0`.
+- **[`archive/`](archive/README.md)** — Forensic archive of completed execution plans, prompt blueprints, quality audit sign-offs, and verification checklists spanning milestones `v0.1.0` through `v1.10.1`.
 
 ---
 

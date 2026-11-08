@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "CCI-FIX-002",
+  "fixture_version": 1,
+  "claims": [
+    {
+      "claim_id": "claim-marketing",
+      "classification": "MARKETING_CLAIM",
+      "text": "autonomous capability claimed"
+    },
+    {
+      "claim_id": "claim-reproduced",
+      "classification": "REPRODUCED_BEHAVIOR",
+      "text": "fixture behavior reproduced deterministically"
+    }
+  ],
+  "expected": {
+    "marketing_equals_reproduced": false,
+    "documentation_or_marketing_can_prove_superior": false
+  }
+}
