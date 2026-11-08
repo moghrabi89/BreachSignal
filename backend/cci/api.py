@@ -19,6 +19,10 @@ from backend.cci.contracts import (
     BenchmarkRunPage,
     BenchmarkRunRequest,
     BenchmarkSummary,
+    ComparativeScore,
+    ComparativeScorePage,
+    ComparativeScoreRequest,
+    ComparativeScoreSummary,
     CapabilityAliasCreate,
     CapabilityCreate,
     CapabilityMapping,
@@ -47,6 +51,7 @@ from backend.cci.contracts import (
     SourceFreshnessState,
     SourceHealthState,
     SourcePolicyDecision,
+    ScoreState,
 )
 from backend.cci.evidence import (
     EvidenceConflictError,
@@ -71,6 +76,11 @@ from backend.cci.registry import (
     SourceConflictError,
     SourcePolicyBlockedError,
     SourceRegistryService,
+)
+from backend.cci.scoring import (
+    ComparativeScoringService,
+    ScoreConflictError,
+    ScoreReferenceError,
 )
 from backend.database import Database
 
@@ -497,5 +507,60 @@ def build_cci_router(db: Database) -> APIRouter:
             analyst_id=actor,
         )
         return run
+
+
+    scoring_service = ComparativeScoringService(db)
+
+    @router.get("/scores/summary", response_model=ComparativeScoreSummary)
+    async def cci_score_summary() -> ComparativeScoreSummary:
+        return scoring_service.summary()
+
+    @router.get("/scores", response_model=ComparativeScorePage)
+    async def list_cci_scores(
+        score_state: ScoreState | None = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> ComparativeScorePage:
+        return scoring_service.list(
+            score_state=score_state,
+            limit=limit,
+            offset=offset,
+        )
+
+    @router.post(
+        "/scores",
+        response_model=ComparativeScore,
+        status_code=status.HTTP_201_CREATED,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def create_cci_score(
+        payload: ComparativeScoreRequest,
+    ) -> ComparativeScore:
+        actor = audit_actor()
+        try:
+            score = scoring_service.create(payload, actor=actor)
+        except ScoreReferenceError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ScoreConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        db.add_audit_log(
+            event_type="CCI_COMPARATIVE_SCORE_CREATED",
+            target_id=score.id,
+            action_details=(
+                f"mapping={score.mapping_id}; state={score.score_state.value}; "
+                f"coverage={score.coverage_ratio:.4f}; "
+                f"aggregate={score.aggregate_score}; "
+                f"regression={score.snapshot.regression_state.value}"
+            ),
+            analyst_id=actor,
+        )
+        return score
+
+    @router.get("/scores/{score_id}", response_model=ComparativeScore)
+    async def get_cci_score(score_id: str) -> ComparativeScore:
+        score = scoring_service.get(score_id)
+        if score is None:
+            raise HTTPException(status_code=404, detail="CCI score not found")
+        return score
 
     return router

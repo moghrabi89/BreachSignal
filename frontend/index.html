@@ -941,6 +941,68 @@
                 <tbody id="cci-benchmark-run-body"></tbody>
               </table></div>
             </div>
+
+            <div class="cyber-panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <span class="panel-tag">CCI_PHASE_6</span>
+                  <h3>Comparative Scorecards</h3>
+                </div>
+                <span class="badge badge-cyan">CCI_SCORE_V1</span>
+              </div>
+              <p class="report-note">
+                الأوزان Server-owned. UNKNOWN/STALE/contradiction لا تتحول إلى صفر.
+                إذا بقي بُعد حرج غير متحقق فـaggregate يُحجب بالكامل؛ النقص غير الحرج
+                يظهر كـPARTIAL مع coverage صريح.
+              </p>
+              <div class="report-grid">
+                <div class="report-card metric-card"><h4>Scores</h4>
+                  <div class="metric-val text-cyan" id="cci-score-count">0</div></div>
+                <div class="report-card metric-card"><h4>Complete</h4>
+                  <div class="metric-val text-emerald" id="cci-score-complete-count">0</div></div>
+                <div class="report-card metric-card"><h4>Critical blocked</h4>
+                  <div class="metric-val text-amber" id="cci-score-blocked-count">0</div></div>
+                <div class="report-card metric-card"><h4>Regressed</h4>
+                  <div class="metric-val text-amber" id="cci-score-regressed-count">0</div></div>
+              </div>
+              <p id="cci-score-admin-hint" class="form-note">
+                إنشاء score snapshot يتطلب صلاحية Admin.
+              </p>
+              <form class="asset-add-form" id="cci-score-form" hidden>
+                <div class="form-row">
+                  <div class="form-field">
+                    <label for="cci-score-mapping">Persisted mapping</label>
+                    <select id="cci-score-mapping" class="cyber-input" required></select>
+                  </div>
+                </div>
+                <button class="btn-cyber-primary" type="submit">
+                  حساب وحفظ comparative score
+                </button>
+              </form>
+              <p id="cci-score-state" class="form-note" role="status">
+                لم يتم تحميل Comparative Scorecards بعد.
+              </p>
+              <div class="mitre-table-wrapper"><table class="cyber-table">
+                <thead><tr>
+                  <th>Score ID</th><th>Mapping</th><th>State</th><th>Aggregate</th>
+                  <th>Coverage</th><th>Critical blockers</th><th>Regression</th>
+                </tr></thead>
+                <tbody id="cci-score-body"></tbody>
+              </table></div>
+
+              <div class="form-field">
+                <label for="cci-score-detail-select">Evidence drill-down snapshot</label>
+                <select id="cci-score-detail-select" class="cyber-input"></select>
+              </div>
+              <div class="mitre-table-wrapper"><table class="cyber-table">
+                <thead><tr>
+                  <th>Dimension</th><th>Status</th><th>Score</th><th>Weight</th>
+                  <th>Confidence/Freshness</th><th>Criticality</th><th>Evidence</th>
+                  <th>Benchmarks</th><th>Explanation</th>
+                </tr></thead>
+                <tbody id="cci-score-dimension-body"></tbody>
+              </table></div>
+            </div>
           </div>
         </section>
 

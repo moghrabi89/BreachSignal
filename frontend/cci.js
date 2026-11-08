@@ -3,6 +3,7 @@
 (() => {
   const KEY = "breachsignal_api_key";
   const byId = (id) => document.getElementById(id);
+  let scoreItemsCache = [];
 
   function apiKey() {
     try {
@@ -333,6 +334,92 @@
       .filter((value) => Number.isFinite(value));
   }
 
+  function renderScoreDimensions(scoreId) {
+    const body = byId("cci-score-dimension-body");
+    if (!body) return;
+    body.replaceChildren();
+    const score = scoreItemsCache.find((item) => item.id === scoreId)
+      || scoreItemsCache[0];
+    if (!score) return;
+    (score.dimensions || []).forEach((item) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(cell(item.dimension));
+      const status = document.createElement("td");
+      status.appendChild(badge(item.status));
+      tr.appendChild(status);
+      tr.appendChild(cell(item.score === null ? "WITHHELD" : item.score));
+      tr.appendChild(cell(item.weight));
+      tr.appendChild(cell(
+        String(item.confidence) + " / " + String(item.freshness_state)
+      ));
+      tr.appendChild(cell(item.critical ? "CRITICAL" : "STANDARD"));
+      tr.appendChild(cell(String((item.evidence_ids || []).length)));
+      tr.appendChild(cell((item.benchmark_run_ids || []).join(" · ")));
+      tr.appendChild(cell(item.explanation));
+      body.appendChild(tr);
+    });
+  }
+
+  function renderScores(summary, payload, mappings) {
+    const body = byId("cci-score-body");
+    const state = byId("cci-score-state");
+    if (!body || !state) return;
+    body.replaceChildren();
+    const counts = (summary && summary.by_state) || {};
+    const regressions = (summary && summary.by_regression) || {};
+    setText("cci-score-count", (summary && summary.total_scores) || 0);
+    setText("cci-score-complete-count", counts.COMPLETE || 0);
+    setText(
+      "cci-score-blocked-count",
+      (summary && summary.blocked_critical_scores) || 0
+    );
+    setText("cci-score-regressed-count", regressions.REGRESSED || 0);
+
+    scoreItemsCache = payload && Array.isArray(payload.items)
+      ? payload.items : [];
+    scoreItemsCache.forEach((item) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(cell(item.id));
+      tr.appendChild(cell(item.mapping_id));
+      const scoreState = document.createElement("td");
+      scoreState.appendChild(badge(item.score_state));
+      tr.appendChild(scoreState);
+      tr.appendChild(cell(
+        item.aggregate_score === null ? "WITHHELD" : item.aggregate_score
+      ));
+      tr.appendChild(cell(Math.round(Number(item.coverage_ratio || 0) * 100) + "%"));
+      tr.appendChild(cell((item.critical_blockers || []).join(" · ")));
+      tr.appendChild(cell(item.snapshot && item.snapshot.regression_state));
+      body.appendChild(tr);
+    });
+
+    const mappingItems = mappings && Array.isArray(mappings.items)
+      ? mappings.items : [];
+    replaceOptions(
+      "cci-score-mapping",
+      mappingItems,
+      (item) => item.id,
+      (item) => item.id + " · " + item.verdict
+    );
+    replaceOptions(
+      "cci-score-detail-select",
+      scoreItemsCache,
+      (item) => item.id,
+      (item) => item.id + " · " + item.score_state
+    );
+    renderScoreDimensions(
+      byId("cci-score-detail-select")
+        ? byId("cci-score-detail-select").value
+        : ""
+    );
+
+    state.textContent = scoreItemsCache.length
+      ? "Comparative scoring readback من SQLite ناجح."
+      : "لا توجد score snapshots بعد.";
+    state.className = scoreItemsCache.length
+      ? "form-note text-emerald" : "form-note";
+  }
+
   function renderSummary(summary) {
     setText("cci-total-sources", summary.total_sources || 0);
     setText("cci-current-sources", (summary.by_freshness_state || {}).CURRENT || 0);
@@ -366,6 +453,8 @@
         benchmarkSummary,
         benchmarkDefinitions,
         benchmarkRuns,
+        scoreSummary,
+        scores,
         me,
       ] = await Promise.all([
         api("/api/cci/summary"),
@@ -380,6 +469,8 @@
         api("/api/cci/benchmarks/summary"),
         api("/api/cci/benchmarks?limit=100&offset=0"),
         api("/api/cci/benchmarks/runs?limit=100&offset=0"),
+        api("/api/cci/scores/summary"),
+        api("/api/cci/scores?limit=100&offset=0"),
         api("/api/me"),
       ]);
       renderSummary(summary);
@@ -388,6 +479,7 @@
       renderEvidence(evidence, graph);
       renderMappings(mappingSummary, mappings);
       renderBenchmarks(benchmarkSummary, benchmarkDefinitions, benchmarkRuns);
+      renderScores(scoreSummary, scores, mappings);
       populateEvidenceSelectors(sources, allCapabilities);
       populateBenchmarkCapabilities(allCapabilities);
       setText("cci-root-count", String(roots.total || 0) + " OVP roots");
@@ -400,10 +492,13 @@
       const benchmarkDefinitionForm = byId("cci-benchmark-definition-form");
       const benchmarkRunForm = byId("cci-benchmark-run-form");
       const benchmarkHint = byId("cci-benchmark-admin-hint");
+      const scoreForm = byId("cci-score-form");
+      const scoreHint = byId("cci-score-admin-hint");
       if (sourceForm) sourceForm.hidden = !admin;
       if (evidenceForm) evidenceForm.hidden = !admin;
       if (benchmarkDefinitionForm) benchmarkDefinitionForm.hidden = !admin;
       if (benchmarkRunForm) benchmarkRunForm.hidden = !admin;
+      if (scoreForm) scoreForm.hidden = !admin;
       if (sourceHint) {
         sourceHint.textContent = admin
           ? "التسجيل Admin-only؛ التسجيل لا يعني أن المصدر تم التحقق منه."
@@ -418,6 +513,11 @@
         benchmarkHint.textContent = admin
           ? "التعريف والتشغيل Admin-only؛ runner محلي deterministic بلا شبكة أو shell."
           : "Benchmark Console للقراءة؛ التعريف والتشغيل يتطلبان صلاحية Admin.";
+      }
+      if (scoreHint) {
+        scoreHint.textContent = admin
+          ? "الحساب Admin-only؛ الأوزان والثقة والدرجات مشتقة من الخادم."
+          : "Scorecards للقراءة؛ إنشاء snapshot يتطلب صلاحية Admin.";
       }
     } catch (error) {
       const message = String(error.message || error);
@@ -588,6 +688,30 @@
     }
   }
 
+  async function submitScore(event) {
+    event.preventDefault();
+    const state = byId("cci-score-state");
+    try {
+      await api("/api/cci/scores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mapping_id: byId("cci-score-mapping").value,
+        }),
+      });
+      if (state) {
+        state.textContent = "تم حفظ score + immutable regression snapshot.";
+        state.className = "form-note text-emerald";
+      }
+      await load();
+    } catch (error) {
+      if (state) {
+        state.textContent = "فشل comparative scoring: " + String(error.message || error);
+        state.className = "form-error";
+      }
+    }
+  }
+
   function bind() {
     const tab = byId("tab-btn-cci");
     if (tab) tab.addEventListener("click", () => void load());
@@ -607,6 +731,15 @@
     }
     const benchmarkRunForm = byId("cci-benchmark-run-form");
     if (benchmarkRunForm) benchmarkRunForm.addEventListener("submit", submitBenchmarkRun);
+    const scoreForm = byId("cci-score-form");
+    if (scoreForm) scoreForm.addEventListener("submit", submitScore);
+    const scoreDetail = byId("cci-score-detail-select");
+    if (scoreDetail) {
+      scoreDetail.addEventListener(
+        "change",
+        () => renderScoreDimensions(scoreDetail.value)
+      );
+    }
   }
 
   if (document.readyState === "loading") {

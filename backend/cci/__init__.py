@@ -14,6 +14,10 @@ from backend.cci.contracts import (
     BenchmarkRunRequest,
     BenchmarkRunStatus,
     BenchmarkSummary,
+    ComparativeScore,
+    ComparativeScorePage,
+    ComparativeScoreRequest,
+    ComparativeScoreSummary,
     CapabilityAliasCreate,
     CapabilityCreate,
     CapabilityMapping,
@@ -53,11 +57,17 @@ from backend.cci.contracts import (
     SourceHealthState,
     SourcePolicyDecision,
     SourceType,
+    ScoreDimensionResult,
+    ScoreDimensionStatus,
+    ScoreRegressionState,
+    ScoreSnapshot,
+    ScoreState,
 )
 from backend.cci.evidence import EvidenceIntakeService
 from backend.cci.mapper import CapabilityMappingService
 from backend.cci.ontology import CapabilityOntologyService
 from backend.cci.registry import SourceRegistryService
+from backend.cci.scoring import ComparativeScoringService
 
 __all__ = [
     "BenchmarkDefinition",
@@ -73,6 +83,11 @@ __all__ = [
     "BenchmarkRunRequest",
     "BenchmarkRunStatus",
     "BenchmarkSummary",
+    "ComparativeScore",
+    "ComparativeScorePage",
+    "ComparativeScoreRequest",
+    "ComparativeScoreSummary",
+    "ComparativeScoringService",
     "CapabilityAliasCreate",
     "CapabilityCreate",
     "CapabilityOntologyService",
@@ -116,4 +131,9 @@ __all__ = [
     "SourcePolicyDecision",
     "SourceRegistryService",
     "SourceType",
+    "ScoreDimensionResult",
+    "ScoreDimensionStatus",
+    "ScoreRegressionState",
+    "ScoreSnapshot",
+    "ScoreState",
 ]

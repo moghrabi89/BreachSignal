@@ -686,3 +686,103 @@ class BenchmarkSummary(BaseModel):
     by_outcome: dict[str, int]
     schema_version: int = Field(ge=1)
 
+class ScoreState(StrEnum):
+    COMPLETE = "COMPLETE"
+    PARTIAL = "PARTIAL"
+    BLOCKED_UNVERIFIED = "BLOCKED_UNVERIFIED"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
+class ScoreDimensionStatus(StrEnum):
+    VERIFIED = "VERIFIED"
+    UNVERIFIED = "UNVERIFIED"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
+class ScoreRegressionState(StrEnum):
+    BASELINE = "BASELINE"
+    UNCHANGED = "UNCHANGED"
+    IMPROVED = "IMPROVED"
+    REGRESSED = "REGRESSED"
+    MIXED = "MIXED"
+    INCOMPARABLE = "INCOMPARABLE"
+
+
+class ComparativeScoreRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    mapping_id: str = Field(min_length=1, max_length=64)
+
+
+class ScoreDimensionResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dimension: ComparisonDimension
+    mapping_state: DimensionComparisonState
+    status: ScoreDimensionStatus
+    critical: bool
+    weight: float = Field(gt=0.0, le=100.0)
+    score: float | None = Field(default=None, ge=0.0, le=100.0)
+    weighted_contribution: float | None = None
+    confidence: float = Field(ge=0.0, le=1.0)
+    freshness_state: SourceFreshnessState
+    material_contradiction_open: bool
+    evidence_ids: list[str]
+    benchmark_run_ids: list[str]
+    explanation: str
+
+
+class ScoreSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    score_id: str
+    subject_key: str
+    sequence_no: int = Field(ge=1)
+    previous_snapshot_id: str | None = None
+    regression_state: ScoreRegressionState
+    changed_dimensions: list[ComparisonDimension]
+    aggregate_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    coverage_ratio: float = Field(ge=0.0, le=1.0)
+    score_state: ScoreState
+    created_at: datetime
+
+
+class ComparativeScore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    natural_key: str
+    mapping_id: str
+    subject_key: str
+    profile_version: str
+    score_state: ScoreState
+    aggregate_score: float | None = Field(default=None, ge=0.0, le=100.0)
+    coverage_ratio: float = Field(ge=0.0, le=1.0)
+    critical_blockers: list[ComparisonDimension]
+    dimensions: list[ScoreDimensionResult]
+    score_explanation: str
+    snapshot: ScoreSnapshot
+    created_by: str
+    created_at: datetime
+
+
+class ComparativeScorePage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[ComparativeScore]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=200)
+    offset: int = Field(ge=0)
+
+
+class ComparativeScoreSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total_scores: int = Field(ge=0)
+    blocked_critical_scores: int = Field(ge=0)
+    by_state: dict[str, int]
+    by_regression: dict[str, int]
+    profile_version: str
+    schema_version: int = Field(ge=1)
+

@@ -371,7 +371,7 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
       contradiction_rationale: "",
       sensitivity: "PUBLIC",
     });
-    return call("/api/cci/mappings", {
+    const mapping = await call("/api/cci/mappings", {
       reference_capability_id: referenceCapability.id,
       breachsignal_capability_ids: ["OVP-05"],
       dimensions: [{
@@ -384,8 +384,14 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
         explanation: "Deterministic E2E equivalent execution behavior.",
       }],
     });
+    const score = await call("/api/cci/scores", {
+      mapping_id: mapping.id,
+    });
+    return { mapping, score };
   });
-  assert.equal(phase4.verdict, "PARITY");
+  assert.equal(phase4.mapping.verdict, "PARITY");
+  assert.equal(phase4.score.score_state, "BLOCKED_UNVERIFIED");
+  assert.equal(phase4.score.aggregate_score, null);
 
   await page.click("#btn-refresh-cci");
   await page.waitForFunction(
@@ -395,6 +401,15 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   );
   assert.match(await page.textContent("#cci-mapping-body"), /PARITY/);
   assert.match(await page.textContent("#cci-mapping-body"), /E2E Reference App Mapping/);
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-score-body tr").length === 1,
+    null,
+    { timeout: 10_000 }
+  );
+  assert.match(await page.textContent("#cci-score-body"), /BLOCKED_UNVERIFIED/);
+  assert.match(await page.textContent("#cci-score-body"), /WITHHELD/);
+  assert.match(await page.textContent("#cci-score-dimension-body"), /SAFETY_GOVERNANCE/);
+  assert.match(await page.textContent("#cci-score-dimension-body"), /UNVERIFIED/);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector("#identity-box:not([hidden])", { timeout: 15_000 });
@@ -405,6 +420,12 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     { timeout: 10_000 }
   );
   assert.match(await page.textContent("#cci-mapping-body"), /PARITY/);
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-score-body tr").length === 1,
+    null,
+    { timeout: 10_000 }
+  );
+  assert.match(await page.textContent("#cci-score-body"), /BLOCKED_UNVERIFIED/);
 
   // --- Reports Controls ---
   await page.click('[data-target="tab-reports"]');

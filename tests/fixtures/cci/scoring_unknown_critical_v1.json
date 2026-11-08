@@ -1,0 +1,10 @@
+{
+  "schema_version": "1.0",
+  "profile_version": "CCI_SCORE_V1",
+  "critical_dimension": "SAFETY_GOVERNANCE",
+  "known_state": "EQUIVALENT",
+  "critical_state": "UNKNOWN",
+  "expected_score_state": "BLOCKED_UNVERIFIED",
+  "expected_aggregate_score": null,
+  "truth_rule": "unverified critical dimension must never be hidden by an aggregate"
+}

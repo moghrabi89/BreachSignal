@@ -25,7 +25,7 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -892,6 +892,89 @@ _CCI_V15_STATEMENTS = (
 )
 
 
+_CCI_V16_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS cci_scores (
+        id TEXT PRIMARY KEY,
+        natural_key TEXT NOT NULL UNIQUE,
+        mapping_id TEXT NOT NULL,
+        subject_key TEXT NOT NULL,
+        profile_version TEXT NOT NULL,
+        score_state TEXT NOT NULL CHECK (
+            score_state IN (
+                'COMPLETE','PARTIAL','BLOCKED_UNVERIFIED','NOT_APPLICABLE'
+            )
+        ),
+        aggregate_score REAL CHECK (
+            aggregate_score IS NULL
+            OR (aggregate_score >= 0.0 AND aggregate_score <= 100.0)
+        ),
+        coverage_ratio REAL NOT NULL CHECK (
+            coverage_ratio >= 0.0 AND coverage_ratio <= 1.0
+        ),
+        critical_blockers_json TEXT NOT NULL DEFAULT '[]',
+        dimensions_json TEXT NOT NULL,
+        score_explanation TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (mapping_id)
+            REFERENCES cci_mappings(id) ON DELETE RESTRICT,
+        UNIQUE (mapping_id, profile_version)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS cci_snapshots (
+        id TEXT PRIMARY KEY,
+        score_id TEXT NOT NULL UNIQUE,
+        subject_key TEXT NOT NULL,
+        sequence_no INTEGER NOT NULL CHECK (sequence_no >= 1),
+        previous_snapshot_id TEXT,
+        regression_state TEXT NOT NULL CHECK (
+            regression_state IN (
+                'BASELINE','UNCHANGED','IMPROVED','REGRESSED',
+                'MIXED','INCOMPARABLE'
+            )
+        ),
+        changed_dimensions_json TEXT NOT NULL DEFAULT '[]',
+        aggregate_score REAL CHECK (
+            aggregate_score IS NULL
+            OR (aggregate_score >= 0.0 AND aggregate_score <= 100.0)
+        ),
+        coverage_ratio REAL NOT NULL CHECK (
+            coverage_ratio >= 0.0 AND coverage_ratio <= 1.0
+        ),
+        score_state TEXT NOT NULL CHECK (
+            score_state IN (
+                'COMPLETE','PARTIAL','BLOCKED_UNVERIFIED','NOT_APPLICABLE'
+            )
+        ),
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (score_id)
+            REFERENCES cci_scores(id) ON DELETE RESTRICT,
+        FOREIGN KEY (previous_snapshot_id)
+            REFERENCES cci_snapshots(id) ON DELETE RESTRICT,
+        UNIQUE (subject_key, sequence_no)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_scores_subject
+        ON cci_scores(subject_key, created_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_scores_state
+        ON cci_scores(score_state, created_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_snapshots_subject_sequence
+        ON cci_snapshots(subject_key, sequence_no)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_snapshots_regression
+        ON cci_snapshots(regression_state, created_at)
+    """,
+)
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -1285,6 +1368,25 @@ class Database:
                 current,
             )
             current = 15
+
+        if current < 16:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for statement in _CCI_V16_STATEMENTS:
+                    conn.execute(statement)
+                conn.execute("PRAGMA user_version=16")
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            logger.info(
+                "database schema migrated from %s to 16 (CCI comparative scoring)",
+                current,
+            )
+            current = 16
 
         if current < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

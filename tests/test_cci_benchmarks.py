@@ -165,18 +165,21 @@ class CciBenchmarkTests(unittest.TestCase):
             tables={str(x[0]) for x in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'"
             ).fetchall()}
-        self.assertEqual(SCHEMA_VERSION,15)
-        self.assertEqual(version,15)
+        self.assertEqual(SCHEMA_VERSION,16)
+        self.assertEqual(version,16)
         self.assertEqual(str(row[0]),"preserve-me")
         for name in (
             "cci_benchmark_definitions","cci_benchmark_runs","cci_benchmark_results"
         ):
             self.assertIn(name,tables)
+        self.assertIn("cci_scores", tables)
+        self.assertIn("cci_snapshots", tables)
         for name in (
-            "cci_scores","cci_snapshots","cci_material_deltas",
-            "cci_roadmap_candidates","cci_candidate_decisions"
+            "cci_material_deltas",
+            "cci_roadmap_candidates",
+            "cci_candidate_decisions",
         ):
-            self.assertNotIn(name,tables)
+            self.assertNotIn(name, tables)
 
     def test_fixture_version_is_immutable(self) -> None:
         db = self._db()
@@ -323,7 +326,7 @@ class CciBenchmarkTests(unittest.TestCase):
             self.assertTrue(second.json()["reproducible"])
             summary = server.request("/api/cci/benchmarks/summary",key=key)
             self.assertEqual(summary.status,200,summary.text)
-            self.assertEqual(summary.json()["schema_version"],15)
+            self.assertEqual(summary.json()["schema_version"],16)
             self.assertEqual(summary.json()["reproducible_runs"],1)
 
 
