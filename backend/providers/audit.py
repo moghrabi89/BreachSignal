@@ -191,6 +191,7 @@ def anchor(db: Any, settings: Settings, actor: str) -> dict[str, Any]:
         result = run_command(
             [*common_args, "safeset", encoded_key, encoded_value],
             timeout=settings.provider_command_timeout_seconds,
+            cwd=state_dir,
             env=client_env,
         )
         if result["status"] != "OK":
@@ -198,6 +199,7 @@ def anchor(db: Any, settings: Settings, actor: str) -> dict[str, Any]:
         readback = run_command(
             [*common_args, "safeget", encoded_key],
             timeout=settings.provider_command_timeout_seconds,
+            cwd=state_dir,
             env=client_env,
         )
         if readback["status"] != "OK" or encoded_value not in readback["stdout"]:

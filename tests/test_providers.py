@@ -337,6 +337,10 @@ class AuditProviderTests(unittest.TestCase):
             args = call.args[0]
             self.assertNotIn("not-on-command-line", args)
             self.assertEqual(
+                call.kwargs["cwd"],
+                Path(settings.immudb_roots_path).resolve(),
+            )
+            self.assertEqual(
                 call.kwargs["env"]["IMMUCLIENT_PASSWORD"],
                 "not-on-command-line",
             )
