@@ -349,6 +349,9 @@ CREATE TABLE IF NOT EXISTS execution_policies (
     allowed_collectors_json TEXT NOT NULL DEFAULT '[]',
     max_concurrency INTEGER NOT NULL DEFAULT 1 CHECK (max_concurrency >= 1),
     external_submission_allowed INTEGER NOT NULL DEFAULT 0,
+    authorized_validation_allowed INTEGER NOT NULL DEFAULT 0,
+    mutation_allowed INTEGER NOT NULL DEFAULT 0,
+    execution_grant_id TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (run_id) REFERENCES adaptive_runs(id) ON DELETE CASCADE,
@@ -614,11 +617,6 @@ class Database:
                 "next_retry_at": "TEXT",
             },
             "api_keys": {"expires_at": "TEXT", "rotated_from": "TEXT"},
-            "execution_policies": {
-                "authorized_validation_allowed": "INTEGER NOT NULL DEFAULT 0",
-                "mutation_allowed": "INTEGER NOT NULL DEFAULT 0",
-                "execution_grant_id": "TEXT",
-            },
         }
         for table, columns in additions.items():
             existing = self._columns(conn, table)
@@ -680,10 +678,23 @@ class Database:
                 conn.execute(ddl)
                 logger.info("created table %s", table)
 
-        # Adaptive Intelligence v1 schema (v8). The DDL is intentionally
-        # additive and idempotent so fresh databases and v1.0.x upgrades share
-        # one path without changing collector behavior.
+        # Adaptive Intelligence schema (v9). Create adaptive tables first, then
+        # add v9 columns for existing v8 databases. Fresh databases receive the
+        # columns from the canonical DDL and never ALTER a missing table.
         conn.executescript(_ADAPTIVE_DDL)
+        adaptive_additions = {
+            "execution_policies": {
+                "authorized_validation_allowed": "INTEGER NOT NULL DEFAULT 0",
+                "mutation_allowed": "INTEGER NOT NULL DEFAULT 0",
+                "execution_grant_id": "TEXT",
+            },
+        }
+        for table, columns in adaptive_additions.items():
+            existing = self._columns(conn, table)
+            for column, ddl in columns.items():
+                if column not in existing:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+                    logger.info("migrated adaptive column %s.%s", table, column)
 
         if current < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
