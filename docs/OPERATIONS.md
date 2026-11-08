@@ -150,7 +150,7 @@ Remove-Item -Recurse -Force legacy
 ## 7. Schema migrations
 
 Migrations are additive and automatic at startup, driven by
-`PRAGMA user_version` (current schema version: 13). Before upgrading:
+`PRAGMA user_version` (current schema version: 14). Before upgrading:
 
 1. back up the database and audit log;
 2. stop the service;
@@ -180,6 +180,10 @@ Schema v13 adds `cci_claims`, `cci_evidence`, and `cci_contradictions` only. The
 Evidence import is append-preserving: claim history, support edges, contradictions, hashes and supersession pointers are retained. There is no Phase 3 evidence/claim delete endpoint. Operational rollback after a successful v13 migration remains restore-from-verified-backup.
 
 The current project database may contain experimental/test content; that does not relax migration, provenance, redaction, backup, or readback invariants.
+
+### CCI Phase 4 mapping migration
+
+Schema v14 adds `cci_mappings` only. The v13 → v14 migration is additive and transaction-bound. Mappings are append-preserving; changes use `supersedes_mapping_id`, and a unique successor constraint prevents history forks. Rollback remains restore-from-verified-backup. Experimental database rows do not relax evidence, migration, backup, or readback controls.
 
 ## 8. Key rotation
 

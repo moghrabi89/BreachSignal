@@ -44,3 +44,6 @@ No external target, live vendor environment, or third-party service is executed 
 - Phase 5: bounded benchmark runner + reproducibility gate.
 - Phase 6: dimension-level scoring consumes persisted benchmark evidence.
 - Phase 10: benchmark catalog/version bindings become release evidence.
+
+
+| CCI-FIX-007 | `mapping_verdicts_v1.json` | deterministic Phase 4 verdict gates | PARITY/PARTIAL/GAP/UNVERIFIED fail-honest cases |

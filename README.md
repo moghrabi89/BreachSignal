@@ -320,7 +320,7 @@ BreachSignal/
 │   │       └── boundary_validator.py         # Session & CSRF boundary validator
 │   ├── auth.py                # Sessions, Argon2id, CSRF & single-admin logic
 │   ├── config.py              # Environment settings, validation & production guards
-│   ├── database.py            # SQLite WAL Schema v13, migrations & online backup
+│   ├── database.py            # SQLite WAL Schema v14, migrations & online backup
 │   ├── main.py                # FastAPI application factory, routes & TAXII endpoints
 │   ├── models.py              # Strict Pydantic domain models
 │   ├── security.py            # SSRF protection, HMAC signing & security headers
@@ -350,6 +350,10 @@ CCI Phase 2 adds a persisted taxonomy browser and deterministic ontology service
 ## CCI Evidence Model (Unreleased Phase 3)
 
 CCI Phase 3 adds bounded structured evidence intake, immutable classified claims, SHA-256 provenance, server-derived confidence/freshness, durable contradiction/supersession relationships, a safe evidence graph API, and a pure-DOM Evidence Inspector. Raw imported content is not persisted; credential-like values are redacted from excerpts and restricted/private-key material is rejected. This phase creates no comparative parity/gap/superiority verdicts.
+
+## CCI Capability Mapping (Unreleased Phase 4)
+
+CCI Phase 4 adds deterministic evidence-backed capability mapping and gap analysis, SQLite Schema v14 (`cci_mappings` only), immutable mapping supersession, contradiction-first analysis plans, authenticated mapping APIs, and a pure-DOM Capability Matrix. UNKNOWN/STALE/contradicted evidence cannot become false GAP/PARITY, and SUPERIOR is blocked until Phase 5 reproducible benchmarks exist.
 
 ## Version Release History
 

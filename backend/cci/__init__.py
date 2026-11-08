@@ -10,6 +10,17 @@ from backend.cci.contracts import (
     CciContradiction,
     CciEvidence,
     CciSourceSummary,
+    CapabilityMapping,
+    CapabilityMappingCreate,
+    CapabilityMappingPage,
+    CapabilityMappingSummary,
+    ComparisonDimension,
+    ComparisonVerdict,
+    DimensionComparisonState,
+    MappingCapabilityRef,
+    MappingDimensionInput,
+    MappingDimensionResult,
+    MappingEnrichmentAction,
     ClaimClassification,
     ConfidenceBand,
     ContradictionResolutionRequest,
@@ -31,6 +42,7 @@ from backend.cci.contracts import (
     SourceType,
 )
 from backend.cci.evidence import EvidenceIntakeService
+from backend.cci.mapper import CapabilityMappingService
 from backend.cci.ontology import CapabilityOntologyService
 from backend.cci.registry import SourceRegistryService
 
@@ -45,6 +57,18 @@ __all__ = [
     "CciContradiction",
     "CciEvidence",
     "CciSourceSummary",
+    "CapabilityMapping",
+    "CapabilityMappingCreate",
+    "CapabilityMappingPage",
+    "CapabilityMappingService",
+    "CapabilityMappingSummary",
+    "ComparisonDimension",
+    "ComparisonVerdict",
+    "DimensionComparisonState",
+    "MappingCapabilityRef",
+    "MappingDimensionInput",
+    "MappingDimensionResult",
+    "MappingEnrichmentAction",
     "ClaimClassification",
     "ConfidenceBand",
     "ContradictionResolutionRequest",

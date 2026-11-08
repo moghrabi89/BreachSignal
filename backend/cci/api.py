@@ -15,6 +15,11 @@ from backend.cci.contracts import (
     CciContradiction,
     CciEvidence,
     CciSourceSummary,
+    CapabilityMapping,
+    CapabilityMappingCreate,
+    CapabilityMappingPage,
+    CapabilityMappingSummary,
+    ComparisonVerdict,
     ClaimClassification,
     ContradictionResolutionRequest,
     EvidenceGraphReadModel,
@@ -35,6 +40,12 @@ from backend.cci.evidence import (
     EvidencePolicyError,
     EvidenceReferenceError,
     EvidenceResolutionError,
+)
+from backend.cci.mapper import (
+    CapabilityMappingService,
+    MappingConflictError,
+    MappingPolicyError,
+    MappingReferenceError,
 )
 from backend.cci.ontology import (
     CapabilityConflictError,
@@ -305,5 +316,65 @@ def build_cci_router(db: Database) -> APIRouter:
             analyst_id=actor,
         )
         return contradiction
+
+
+    mapping_service = CapabilityMappingService(db)
+
+    @router.get("/mappings/summary", response_model=CapabilityMappingSummary)
+    async def cci_mapping_summary() -> CapabilityMappingSummary:
+        return mapping_service.summary()
+
+    @router.get("/mappings", response_model=CapabilityMappingPage)
+    async def list_cci_mappings(
+        verdict: ComparisonVerdict | None = Query(default=None),
+        reference_capability_id: str | None = Query(default=None, max_length=64),
+        active_only: bool = Query(default=True),
+        limit: int = Query(default=100, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> CapabilityMappingPage:
+        return mapping_service.list(
+            verdict=verdict,
+            reference_capability_id=reference_capability_id,
+            active_only=active_only,
+            limit=limit,
+            offset=offset,
+        )
+
+    @router.post(
+        "/mappings",
+        response_model=CapabilityMapping,
+        status_code=status.HTTP_201_CREATED,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def create_cci_mapping(payload: CapabilityMappingCreate) -> CapabilityMapping:
+        actor = audit_actor()
+        try:
+            mapping = mapping_service.create(payload, actor=actor)
+        except MappingReferenceError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except MappingConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except MappingPolicyError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        db.add_audit_log(
+            event_type="CCI_CAPABILITY_MAPPING_CREATED",
+            target_id=mapping.id,
+            action_details=(
+                f"reference={mapping.reference_capability.id}; "
+                f"verdict={mapping.verdict.value}; "
+                f"confidence={mapping.confidence:.4f}; "
+                f"freshness={mapping.freshness_state.value}; "
+                f"contradiction={int(mapping.material_contradiction_open)}"
+            ),
+            analyst_id=actor,
+        )
+        return mapping
+
+    @router.get("/mappings/{mapping_id}", response_model=CapabilityMapping)
+    async def get_cci_mapping(mapping_id: str) -> CapabilityMapping:
+        mapping = mapping_service.get(mapping_id)
+        if mapping is None:
+            raise HTTPException(status_code=404, detail="CCI mapping not found")
+        return mapping
 
     return router

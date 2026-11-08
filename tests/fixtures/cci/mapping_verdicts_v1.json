@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "CCI-FIX-007",
+  "fixture_version": 1,
+  "scenarios": [
+    {"name": "all_equivalent_strong_current", "expected_verdict": "PARITY"},
+    {"name": "mixed_equivalent_partial", "expected_verdict": "PARTIAL"},
+    {"name": "all_absent_verified_strong_current", "expected_verdict": "GAP"},
+    {"name": "unknown_dimension", "expected_verdict": "UNVERIFIED"},
+    {"name": "material_contradiction", "expected_verdict": "UNVERIFIED"},
+    {"name": "superiority_without_phase5_benchmark", "expected_verdict": "UNVERIFIED"}
+  ],
+  "rules": {
+    "stale_is_absence": false,
+    "unknown_is_gap": false,
+    "superior_without_benchmark": false,
+    "contradiction_first": true
+  }
+}

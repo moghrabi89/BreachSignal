@@ -771,6 +771,70 @@
                 </table>
               </div>
             </div>
+
+            <div class="cyber-panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <span class="panel-tag">CCI_PHASE_4</span>
+                  <h3>Capability Matrix</h3>
+                </div>
+                <div>
+                  <span class="badge badge-cyan" id="cci-mapping-total">0 mappings</span>
+                  <label class="sr-only" for="cci-mapping-filter">تصفية verdict</label>
+                  <select id="cci-mapping-filter" class="cyber-input">
+                    <option value="">كل الأحكام</option>
+                    <option value="PARITY">PARITY</option>
+                    <option value="PARTIAL">PARTIAL</option>
+                    <option value="GAP">GAP</option>
+                    <option value="SUPERIOR">SUPERIOR</option>
+                    <option value="NOT_APPLICABLE">NOT_APPLICABLE</option>
+                    <option value="UNVERIFIED">UNVERIFIED</option>
+                  </select>
+                </div>
+              </div>
+              <p class="report-note">
+                الحكم مشتق من الأدلة المحفوظة والأبعاد المادية؛ UNKNOWN/STALE/contradiction
+                لا يتحول إلى GAP أو PARITY. SUPERIOR يبقى محجوباً حتى Phase 5 benchmark.
+              </p>
+              <div class="report-grid">
+                <div class="report-card metric-card">
+                  <h4>Active mappings</h4>
+                  <div class="metric-val text-cyan" id="cci-active-mappings">0</div>
+                </div>
+                <div class="report-card metric-card">
+                  <h4>Parity</h4>
+                  <div class="metric-val text-emerald" id="cci-parity-count">0</div>
+                </div>
+                <div class="report-card metric-card">
+                  <h4>Gap</h4>
+                  <div class="metric-val text-amber" id="cci-gap-count">0</div>
+                </div>
+                <div class="report-card metric-card">
+                  <h4>Unverified</h4>
+                  <div class="metric-val text-amber" id="cci-unverified-count">0</div>
+                </div>
+              </div>
+              <p id="cci-mapping-state" class="form-note" role="status">
+                لم يتم تحميل Capability Matrix بعد.
+              </p>
+              <div class="mitre-table-wrapper">
+                <table class="cyber-table">
+                  <thead>
+                    <tr>
+                      <th>Reference capability</th>
+                      <th>BreachSignal capability(s)</th>
+                      <th>Verdict</th>
+                      <th>Confidence</th>
+                      <th>Freshness</th>
+                      <th>Contradiction</th>
+                      <th>Evidence</th>
+                      <th>Next enrichment</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cci-mapping-body"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </section>
 

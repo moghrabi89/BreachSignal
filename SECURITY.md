@@ -31,7 +31,8 @@
 9. **Supply chain:** blocking `pip-audit`, Bandit SAST, secret checks, SBOM and
    GitHub Actions pinned to reviewed SHAs.
 10. **CCI evidence intake:** structured payloads are bounded; raw imported content is never persisted; credential-like values are redacted from safe excerpts; private-key/restricted material is rejected; confidence/freshness are server-derived; open contradictions remain explicit and cannot become clean/parity by normalization.
-11. **Adaptive execution:** deterministic `LOCAL_SAFE` planning (including bounded HIBP
+11. **CCI mapping verdicts:** callers cannot supply verdict/confidence/freshness; capability/evidence identity is validated before mapping; stale/unknown/contradicted state cannot become false GAP/PARITY; Phase 4 enrichment is analysis-only and SUPERIOR is benchmark-gated.
+12. **Adaptive execution:** deterministic `LOCAL_SAFE` planning (including bounded HIBP
     safe collection with novelty and repetition penalties), root/subdomain
     scope enforcement, bounded iteration/execution/retry/time limits, duplicate
     suppression and cancellation. Planner traces store bounded metadata rather

@@ -106,7 +106,7 @@ class CciEvidenceModelTests(unittest.TestCase):
             contradiction_rationale=contradiction_rationale,
         )
 
-    def test_schema_v13_adds_only_phase3_evidence_tables(self) -> None:
+    def test_current_schema_preserves_phase3_evidence_tables(self) -> None:
         db = self._db()
         with db._read() as conn:
             version = int(conn.execute("PRAGMA user_version").fetchone()[0])
@@ -116,13 +116,13 @@ class CciEvidenceModelTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(SCHEMA_VERSION, 13)
-        self.assertEqual(version, 13)
+        self.assertEqual(SCHEMA_VERSION, 14)
+        self.assertEqual(version, 14)
         self.assertIn("cci_claims", tables)
         self.assertIn("cci_evidence", tables)
         self.assertIn("cci_contradictions", tables)
+        self.assertIn("cci_mappings", tables)
         for future in (
-            "cci_mappings",
             "cci_benchmark_definitions",
             "cci_benchmark_runs",
             "cci_benchmark_results",

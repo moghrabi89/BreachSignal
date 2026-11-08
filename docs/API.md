@@ -673,3 +673,10 @@ Admin only. Readback of notification delivery state; no provider tokens or raw s
 ### `POST /api/admin/audit/anchor`
 
 Uses `AUDIT_ANCHOR_PROVIDER`. The default `local_hashchain` response is explicitly labelled `ANCHORED_LOCAL` and its receipt states `independent_notary=false`. External immudb/Rekor/webhook providers fail closed and are dead-lettered on delivery failure.
+
+
+## CCI Phase 4 — Capability Mapping and Gap Analysis
+
+Routes: `GET /api/cci/mappings/summary`, `GET /api/cci/mappings`, `POST /api/cci/mappings` (Admin), and `GET /api/cci/mappings/{mapping_id}`.
+
+The request does not accept a verdict, confidence, freshness, benchmark result, or executable action. The server derives verdicts from persisted evidence and dimension states. PARITY requires all material active dimensions EQUIVALENT, CURRENT, >=0.75 and no contradiction. GAP requires verified absence/insufficiency; UNKNOWN/STALE never becomes GAP. SUPERIOR is vocabulary/schema-reserved but cannot be emitted before Phase 5 reproducible benchmarks. Enrichment plans are `ANALYSIS_ONLY` with `execution_authorized=false`.

@@ -25,7 +25,7 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -727,6 +727,62 @@ _CCI_V13_STATEMENTS = (
 )
 
 
+_CCI_V14_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS cci_mappings (
+        id TEXT PRIMARY KEY,
+        natural_key TEXT NOT NULL UNIQUE,
+        reference_capability_id TEXT NOT NULL,
+        reference_ovp_class_id TEXT NOT NULL,
+        breachsignal_capability_ids_json TEXT NOT NULL,
+        breachsignal_ovp_class_ids_json TEXT NOT NULL,
+        verdict TEXT NOT NULL CHECK (
+            verdict IN (
+                'PARITY', 'PARTIAL', 'GAP', 'SUPERIOR',
+                'NOT_APPLICABLE', 'UNVERIFIED'
+            )
+        ),
+        confidence REAL NOT NULL CHECK (confidence >= 0.0 AND confidence <= 1.0),
+        confidence_band TEXT NOT NULL CHECK (
+            confidence_band IN ('LOW', 'MODERATE', 'HIGH', 'VERY_HIGH')
+        ),
+        freshness_state TEXT NOT NULL CHECK (
+            freshness_state IN ('UNKNOWN', 'CURRENT', 'STALE', 'EXPIRED')
+        ),
+        material_contradiction_open INTEGER NOT NULL DEFAULT 0 CHECK (
+            material_contradiction_open IN (0, 1)
+        ),
+        supporting_evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+        contradicting_evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+        benchmark_ids_json TEXT NOT NULL DEFAULT '[]',
+        dimensions_json TEXT NOT NULL,
+        dimension_explanation TEXT NOT NULL,
+        enrichment_plan_json TEXT NOT NULL DEFAULT '[]',
+        supersedes_mapping_id TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (reference_capability_id)
+            REFERENCES cci_capabilities(id) ON DELETE RESTRICT,
+        FOREIGN KEY (supersedes_mapping_id)
+            REFERENCES cci_mappings(id) ON DELETE RESTRICT
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_mappings_reference_verdict
+        ON cci_mappings(reference_capability_id, verdict, created_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_mappings_verdict_freshness
+        ON cci_mappings(verdict, freshness_state, created_at)
+    """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_cci_mappings_supersedes_unique
+        ON cci_mappings(supersedes_mapping_id)
+        WHERE supersedes_mapping_id IS NOT NULL
+    """,
+)
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -1082,6 +1138,25 @@ class Database:
                 current,
             )
             current = 13
+
+        if current < 14:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for statement in _CCI_V14_STATEMENTS:
+                    conn.execute(statement)
+                conn.execute("PRAGMA user_version=14")
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            logger.info(
+                "database schema migrated from %s to 14 (CCI capability mapping)",
+                current,
+            )
+            current = 14
 
         if current < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -4684,6 +4759,133 @@ class Database:
                 (contradiction_id,),
             ).fetchone()
         return dict(row) if row else {}
+
+    # ------------------------------------------------------------------
+    # CCI capability mappings
+    # ------------------------------------------------------------------
+    def create_cci_mapping(self, mapping: dict[str, Any]) -> dict[str, Any]:
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO cci_mappings (
+                    id, natural_key, reference_capability_id,
+                    reference_ovp_class_id, breachsignal_capability_ids_json,
+                    breachsignal_ovp_class_ids_json, verdict, confidence,
+                    confidence_band, freshness_state,
+                    material_contradiction_open,
+                    supporting_evidence_ids_json,
+                    contradicting_evidence_ids_json, benchmark_ids_json,
+                    dimensions_json, dimension_explanation,
+                    enrichment_plan_json, supersedes_mapping_id,
+                    created_by, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    mapping["id"],
+                    mapping["natural_key"],
+                    mapping["reference_capability_id"],
+                    mapping["reference_ovp_class_id"],
+                    mapping["breachsignal_capability_ids_json"],
+                    mapping["breachsignal_ovp_class_ids_json"],
+                    mapping["verdict"],
+                    float(mapping["confidence"]),
+                    mapping["confidence_band"],
+                    mapping["freshness_state"],
+                    int(mapping["material_contradiction_open"]),
+                    mapping["supporting_evidence_ids_json"],
+                    mapping["contradicting_evidence_ids_json"],
+                    mapping.get("benchmark_ids_json", "[]"),
+                    mapping["dimensions_json"],
+                    mapping["dimension_explanation"],
+                    mapping["enrichment_plan_json"],
+                    mapping.get("supersedes_mapping_id"),
+                    mapping["created_by"],
+                    mapping["created_at"],
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM cci_mappings WHERE id = ?",
+                (mapping["id"],),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def get_cci_mapping(self, mapping_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM cci_mappings WHERE id = ?",
+                (mapping_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_cci_mappings(
+        self,
+        *,
+        verdict: str | None = None,
+        reference_capability_id: str | None = None,
+        active_only: bool = True,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if verdict is not None:
+            clauses.append("m.verdict = ?")
+            params.append(verdict)
+        if reference_capability_id is not None:
+            clauses.append("m.reference_capability_id = ?")
+            params.append(reference_capability_id)
+        if active_only:
+            clauses.append(
+                "NOT EXISTS (SELECT 1 FROM cci_mappings newer "
+                "WHERE newer.supersedes_mapping_id = m.id)"
+            )
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        bounded_limit = max(1, min(int(limit), 200))
+        bounded_offset = max(0, int(offset))
+        with self._read() as conn:
+            total_row = conn.execute(
+                "SELECT COUNT(*) FROM cci_mappings m" + where,
+                tuple(params),
+            ).fetchone()
+            rows = conn.execute(
+                "SELECT m.* FROM cci_mappings m"
+                + where
+                + " ORDER BY m.created_at DESC, m.id LIMIT ? OFFSET ?",
+                (*params, bounded_limit, bounded_offset),
+            ).fetchall()
+        return [dict(row) for row in rows], int(total_row[0] if total_row else 0)
+
+    def cci_mapping_summary(self) -> dict[str, Any]:
+        with self._read() as conn:
+            total = int(conn.execute("SELECT COUNT(*) FROM cci_mappings").fetchone()[0])
+            active = int(
+                conn.execute(
+                    """
+                    SELECT COUNT(*) FROM cci_mappings m
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM cci_mappings newer
+                        WHERE newer.supersedes_mapping_id = m.id
+                    )
+                    """
+                ).fetchone()[0]
+            )
+            rows = conn.execute(
+                """
+                SELECT verdict, COUNT(*) AS count
+                FROM cci_mappings m
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM cci_mappings newer
+                    WHERE newer.supersedes_mapping_id = m.id
+                )
+                GROUP BY verdict
+                ORDER BY verdict
+                """
+            ).fetchall()
+        return {
+            "total_mappings": total,
+            "active_mappings": active,
+            "by_verdict": {str(row[0]): int(row[1]) for row in rows},
+        }
 
     # ------------------------------------------------------------------
     # SQLite integrity check

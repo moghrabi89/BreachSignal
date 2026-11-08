@@ -624,3 +624,61 @@ Next authorized action = Phase 4 — Capability Mapping and Gap Analysis
 ```
 
 Canonical Google Drive synchronization and post-write readback must record the final Phase 3 closure HEAD, Schema v13, environment-limited test note, experimental-data note, preserved OVP 17/17 state, and Phase 4 as the next authorized state.
+
+
+---
+
+## 18. Phase 4 — Capability Mapping and Gap Analysis
+
+**Execution status:** IMPLEMENTED — CLOSURE PENDING VERIFICATION / DRIVE READBACK  
+**Entry HEAD:** `b895e2ad6ff2f1b046a147d408c759da58d5a868`  
+**Target schema:** SQLite v14  
+**Data note:** current database content is experimental/test data; verdict integrity remains fail-honest.  
+**Scope discipline:** deterministic mapping/gap analysis only; no Phase 5 benchmark execution.
+
+### Implemented deliverables
+
+- Deterministic mapping engine over the frozen capability dimensions.
+- Server-derived comparison verdict vocabulary.
+- Evidence/capability identity validation before verdict derivation.
+- Conservative confidence/freshness aggregation over material dimensions.
+- Verified-absence gate for GAP; unknown/stale never becomes absence.
+- Material contradiction retention and contradiction-first enrichment ordering.
+- SUPERIOR gate that remains UNVERIFIED until Phase 5 reproducible benchmark evidence exists.
+- Existing adaptive RuleRegistry binding for bounded CCI analysis-rule IDs.
+- Analysis-only enrichment actions with `execution_authorized=false`.
+- SQLite v14 additive transaction: `cci_mappings` only.
+- Immutable mapping snapshots with explicit single-successor supersession.
+- Authenticated list/detail/summary API and Admin-only create.
+- Pure-DOM Capability Matrix with verdict filtering.
+
+### Phase 4 truth invariants
+
+```text
+caller verdict != persisted verdict
+evidence count != confidence accumulation
+UNKNOWN != GAP
+STALE != ABSENT
+contradiction != deletion
+partial overlap != parity
+benchmark candidate != SUPERIOR
+analysis plan != execution authorization
+supersession != history rewrite
+```
+
+### Exit gate
+
+```text
+persisted reference evidence
+→ persisted BreachSignal evidence
+→ deterministic dimension validation
+→ verdict gate
+→ contradiction-first analysis plan
+→ SQLite mapping snapshot
+→ API/UI readback
+→ restart + backup/restore
+→ docs/Drive readback
+→ CLOSED / PASS
+```
+
+Current closure state: PENDING compatible verification and canonical Drive readback.

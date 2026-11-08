@@ -51,7 +51,7 @@ Request
 
 ## Persistence
 
-SQLite schema version **13** is the source of truth. Important tables include
+SQLite schema version **14** is the source of truth. Important tables include
 `assets`, `threats`, `stealers`, `iab_listings`, `scan_jobs`,
 `admin_users`, `sessions`, `login_attempts`, `api_keys`,
 `rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`, `dlq_tasks`, and
@@ -487,3 +487,8 @@ Self-hosted HTTP providers use a separate transport boundary and are callable on
 
 The legacy HIBP, urlscan and GitHub collectors remain available as optional provider enrichers and adaptive collector compatibility points; they are no longer required for the default local-first architecture.
 
+
+
+## CCI Phase 4 — Capability Mapping and Gap Analysis
+
+Schema v14 adds only `cci_mappings`. The mapper validates capability/evidence identity, derives confidence/freshness/verdicts conservatively, preserves contradictions, and stores immutable mapping snapshots with explicit supersession. CCI analysis rule IDs are registered in the existing adaptive RuleRegistry; Phase 4 emits analysis-only recommendations and creates no parallel execution path. SUPERIOR remains blocked until Phase 5.

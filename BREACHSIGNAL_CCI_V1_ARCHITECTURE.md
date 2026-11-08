@@ -65,8 +65,7 @@ The directory is not created in Phase 0 because runtime implementation is not au
 
 ## 4. Persistence boundary
 
-CCI persistence is staged by phase rather than pre-creating future tables. Schema v11 introduced `cci_sources` and `cci_source_revisions`; Schema v12 introduced `cci_capabilities` and `cci_capability_aliases`; Schema v13 introduces only `cci_claims`, `cci_evidence`, and `cci_contradictions`. Future tables remain deferred until their owning phase:
-`cci_mappings`,
+CCI persistence is staged by phase rather than pre-creating future tables. Schema v11 introduced `cci_sources` and `cci_source_revisions`; Schema v12 introduced `cci_capabilities` and `cci_capability_aliases`; Schema v13 introduced only `cci_claims`, `cci_evidence`, and `cci_contradictions`; Schema v14 introduces only `cci_mappings`. Future tables remain deferred until their owning phase:
 `cci_benchmark_definitions`, `cci_benchmark_runs`, `cci_benchmark_results`,
 `cci_scores`, `cci_snapshots`, `cci_material_deltas`,
 `cci_roadmap_candidates`, `cci_candidate_decisions`.
@@ -186,3 +185,12 @@ CLAIM --SUPERSEDES--> CLAIM
 ```
 
 Raw content is never a graph node and is not persisted. Claims of different classifications remain distinct identities even when their normalized statements match. Contradiction and supersession are explicit relationships, not destructive state replacement.
+
+
+## 12. Phase 4 implementation addendum
+
+Phase 4 activates only `backend/cci/mapper.py`, mapping/dimension/verdict contracts, `cci_mappings`, deterministic evidence-backed verdict derivation, contradiction-first analysis-only enrichment planning, immutable supersession, mapping list/detail/summary/create API, Capability Matrix UI, and deterministic mapping regressions.
+
+The mapper validates evidence IDs against persisted capability identity before deriving a verdict. Confidence is conservative across material dimensions and never increases by evidence count. Phase 4 reuses the adaptive `RuleRegistry` for bounded CCI analysis-rule IDs; all resulting actions remain advisory with `execution_authorized=false`.
+
+No benchmark execution, score aggregation, material-delta scheduler, or roadmap candidate workflow is activated. `SUPERIOR` remains blocked until Phase 5.

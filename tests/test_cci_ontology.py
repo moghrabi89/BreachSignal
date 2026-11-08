@@ -45,7 +45,7 @@ class CciCapabilityOntologyTests(unittest.TestCase):
         db = self._db()
         service = CapabilityOntologyService(db)
         roots = service.list(roots_only=True, limit=100).items
-        self.assertEqual(SCHEMA_VERSION, 13)
+        self.assertEqual(SCHEMA_VERSION, 14)
         self.assertEqual(len(roots), 17)
         self.assertEqual(
             [(item.id, item.canonical_name) for item in roots],
@@ -123,7 +123,7 @@ class CciCapabilityOntologyTests(unittest.TestCase):
                     "WHERE immutable_ovp_root=1"
                 ).fetchone()[0]
             )
-        self.assertEqual(version, 13)
+        self.assertEqual(version, 14)
         self.assertEqual(dict(source), {"id": "cci-src-v11", "name": "Phase 1 Source"})
         self.assertEqual(root_count, 17)
         with db._read() as migrated:
@@ -136,6 +136,7 @@ class CciCapabilityOntologyTests(unittest.TestCase):
         self.assertIn("cci_claims", tables)
         self.assertIn("cci_evidence", tables)
         self.assertIn("cci_contradictions", tables)
+        self.assertIn("cci_mappings", tables)
 
     def test_fixture_mapping_alias_resolution_and_restart(self) -> None:
         db = self._db()

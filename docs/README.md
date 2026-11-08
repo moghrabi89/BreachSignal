@@ -9,7 +9,7 @@ This directory contains the living engineering specifications, operational guide
 ## Documentation Index
 
 ### Core Architecture & Engineering
-- **[`ARCHITECTURE.md`](ARCHITECTURE.md)** — Comprehensive platform architecture, single-instance sovereign design, SQLite Schema v13, Evidence Graph, Deterministic Planner, Mutation Guard, and DAST engine.
+- **[`ARCHITECTURE.md`](ARCHITECTURE.md)** — Comprehensive platform architecture, single-instance sovereign design, SQLite Schema v14, Evidence Graph, Deterministic Planner, Mutation Guard, and DAST engine.
 - **[`ADAPTIVE_INTELLIGENCE.md`](ADAPTIVE_INTELLIGENCE.md)** — Deep dive into the Adaptive Intelligence subsystem: normalization pipelines, hypothesis lifecycle, material delta tracking, and saturation convergence.
 - **[`ADAPTIVE_PLANNER_RULES.md`](ADAPTIVE_PLANNER_RULES.md)** — Formal specification of planner rules, policy profiles (`LOCAL_SAFE`, `AUTHORIZED_VALIDATION`, `AUTHENTICATED_APP_VALIDATION`, `DAST_INJECTION_VALIDATION`), priority scoring, and repetition penalties.
 
@@ -45,3 +45,7 @@ This directory contains the living engineering specifications, operational guide
 | **Deterministic Reasoning** | Evidence Graph $\to$ Hypotheses $\to$ PolicyGate $\to$ Findings | [`ADAPTIVE_INTELLIGENCE.md`](ADAPTIVE_INTELLIGENCE.md) |
 | **DOM Security** | Pure DOM `document.createElement()` without `innerHTML` or `eval()` | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 
+
+
+### CCI Phase 4 Capability Mapping
+- SQLite Schema v14 immutable evidence-backed mappings, deterministic verdict gates, contradiction-first analysis plans, supersession, and Capability Matrix.

@@ -304,6 +304,108 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   assert.match(persistedEvidenceText, /MARKETING_CLAIM/);
   assert.doesNotMatch(persistedEvidenceText, /e2e-phase3-secret/);
 
+  // --- CCI Phase 4 Capability Matrix: evidence-backed mapping -> UI -> reload ---
+  const phase4 = await page.evaluate(async () => {
+    const token = window.sessionStorage.getItem("breachsignal_api_key") || "";
+    async function call(path, body) {
+      const response = await fetch(path, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Key": token,
+        },
+        body: JSON.stringify(body),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(JSON.stringify(payload));
+      return payload;
+    }
+
+    const referenceCapability = await call("/api/cci/capabilities", {
+      canonical_name: "E2E Reference App Mapping",
+      version: "1.0",
+      behavior_scope: "Deterministic E2E reference application mapping behavior.",
+      parent_id: "OVP-05",
+      ovp_class_id: "OVP-05",
+      aliases: ["E2E Ref Mapping"],
+      description: "Phase 4 browser fixture",
+    });
+    const referenceSource = await call("/api/cci/sources", {
+      name: "E2E Authorized Reference",
+      source_type: "AUTHORIZED_ENVIRONMENT",
+      access_class: "AUTHORIZED_OBSERVED_ENV",
+      canonical_reference: "urn:breachsignal:e2e:phase4-reference",
+      provenance: "Authorized E2E Phase 4 reference fixture",
+    });
+    const breachsignalSource = await call("/api/cci/sources", {
+      name: "E2E Authorized BreachSignal",
+      source_type: "AUTHORIZED_ENVIRONMENT",
+      access_class: "AUTHORIZED_OBSERVED_ENV",
+      canonical_reference: "urn:breachsignal:e2e:phase4-breachsignal",
+      provenance: "Authorized E2E Phase 4 BreachSignal fixture",
+    });
+    const observedAt = new Date().toISOString();
+    const referenceEvidence = await call("/api/cci/evidence", {
+      source_id: referenceSource.id,
+      capability_id: referenceCapability.id,
+      statement: "E2E reference behavior reproduced",
+      classification: "REPRODUCED_BEHAVIOR",
+      content: "reference behavior reproduced deterministically",
+      content_format: "TEXT",
+      extraction_method: "REPRODUCED_FIXTURE",
+      effective_at: observedAt,
+      contradicts_claim_ids: [],
+      contradiction_rationale: "",
+      sensitivity: "PUBLIC",
+    });
+    const breachsignalEvidence = await call("/api/cci/evidence", {
+      source_id: breachsignalSource.id,
+      capability_id: "OVP-05",
+      statement: "E2E BreachSignal behavior reproduced",
+      classification: "REPRODUCED_BEHAVIOR",
+      content: "BreachSignal behavior reproduced deterministically",
+      content_format: "TEXT",
+      extraction_method: "REPRODUCED_FIXTURE",
+      effective_at: observedAt,
+      contradicts_claim_ids: [],
+      contradiction_rationale: "",
+      sensitivity: "PUBLIC",
+    });
+    return call("/api/cci/mappings", {
+      reference_capability_id: referenceCapability.id,
+      breachsignal_capability_ids: ["OVP-05"],
+      dimensions: [{
+        dimension: "EXECUTION_MECHANISM",
+        state: "EQUIVALENT",
+        material: true,
+        reference_evidence_ids: [referenceEvidence.evidence.id],
+        breachsignal_evidence_ids: [breachsignalEvidence.evidence.id],
+        contradicting_evidence_ids: [],
+        explanation: "Deterministic E2E equivalent execution behavior.",
+      }],
+    });
+  });
+  assert.equal(phase4.verdict, "PARITY");
+
+  await page.click("#btn-refresh-cci");
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-mapping-body tr").length === 1,
+    null,
+    { timeout: 10_000 }
+  );
+  assert.match(await page.textContent("#cci-mapping-body"), /PARITY/);
+  assert.match(await page.textContent("#cci-mapping-body"), /E2E Reference App Mapping/);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#identity-box:not([hidden])", { timeout: 15_000 });
+  await page.click('[data-target="tab-cci"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-mapping-body tr").length === 1,
+    null,
+    { timeout: 10_000 }
+  );
+  assert.match(await page.textContent("#cci-mapping-body"), /PARITY/);
+
   // --- Reports Controls ---
   await page.click('[data-target="tab-reports"]');
   await page.evaluate(() => {

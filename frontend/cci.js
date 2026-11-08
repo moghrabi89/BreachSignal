@@ -190,6 +190,67 @@
     });
   }
 
+  function mappingPath() {
+    const filter = byId("cci-mapping-filter");
+    const selected = filter ? String(filter.value || "") : "";
+    const query = new URLSearchParams();
+    query.set("active_only", "true");
+    query.set("limit", "100");
+    query.set("offset", "0");
+    if (selected) query.set("verdict", selected);
+    return "/api/cci/mappings?" + query.toString();
+  }
+
+  function renderMappings(summary, payload) {
+    const body = byId("cci-mapping-body");
+    const state = byId("cci-mapping-state");
+    if (!body || !state) return;
+    body.replaceChildren();
+    const counts = (summary && summary.by_verdict) || {};
+    setText("cci-mapping-total", String((summary && summary.total_mappings) || 0) + " mappings");
+    setText("cci-active-mappings", (summary && summary.active_mappings) || 0);
+    setText("cci-parity-count", counts.PARITY || 0);
+    setText("cci-gap-count", counts.GAP || 0);
+    setText("cci-unverified-count", counts.UNVERIFIED || 0);
+
+    const items = payload && Array.isArray(payload.items) ? payload.items : [];
+    if (!items.length) {
+      state.textContent = "لا توجد mappings مطابقة للتصفية.";
+      state.className = "form-note";
+      return;
+    }
+    state.textContent = "Capability Matrix readback من SQLite: " + String(items.length) + " mapping.";
+    state.className = "form-note text-emerald";
+    items.forEach((item) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(cell(
+        item.reference_capability.id + " · " + item.reference_capability.canonical_name
+      ));
+      tr.appendChild(cell(
+        (item.breachsignal_capabilities || [])
+          .map((capability) => capability.id + " · " + capability.canonical_name)
+          .join(" | ")
+      ));
+      const verdict = document.createElement("td");
+      verdict.appendChild(badge(item.verdict));
+      tr.appendChild(verdict);
+      tr.appendChild(cell(String(item.confidence) + " / " + item.confidence_band));
+      tr.appendChild(cell(item.freshness_state));
+      tr.appendChild(cell(item.material_contradiction_open ? "OPEN" : "NONE"));
+      tr.appendChild(cell(
+        String((item.supporting_evidence_ids || []).length)
+        + " support / "
+        + String((item.contradicting_evidence_ids || []).length)
+        + " contradict"
+      ));
+      const next = item.enrichment_plan && item.enrichment_plan.length
+        ? item.enrichment_plan[0].action + " · " + item.enrichment_plan[0].rule_id
+        : "No enrichment required";
+      tr.appendChild(cell(next));
+      body.appendChild(tr);
+    });
+  }
+
   function renderSummary(summary) {
     setText("cci-total-sources", summary.total_sources || 0);
     setText("cci-current-sources", (summary.by_freshness_state || {}).CURRENT || 0);
@@ -218,6 +279,8 @@
         roots,
         evidence,
         graph,
+        mappingSummary,
+        mappings,
         me,
       ] = await Promise.all([
         api("/api/cci/summary"),
@@ -227,12 +290,15 @@
         api("/api/cci/capabilities?roots_only=true&limit=100"),
         api("/api/cci/evidence?limit=100&offset=0"),
         api("/api/cci/evidence/graph?limit=200"),
+        api("/api/cci/mappings/summary"),
+        api(mappingPath()),
         api("/api/me"),
       ]);
       renderSummary(summary);
       renderSources(sources);
       renderCapabilities(filteredCapabilities);
       renderEvidence(evidence, graph);
+      renderMappings(mappingSummary, mappings);
       populateEvidenceSelectors(sources, allCapabilities);
       setText("cci-root-count", String(roots.total || 0) + " OVP roots");
 
@@ -360,6 +426,8 @@
     if (evidenceForm) evidenceForm.addEventListener("submit", submitEvidence);
     const ontologyFilter = byId("cci-ontology-filter");
     if (ontologyFilter) ontologyFilter.addEventListener("change", () => void load());
+    const mappingFilter = byId("cci-mapping-filter");
+    if (mappingFilter) mappingFilter.addEventListener("change", () => void load());
   }
 
   if (document.readyState === "loading") {

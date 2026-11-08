@@ -98,3 +98,12 @@ Deterministic Phase 2 fixtures:
 - `tests/fixtures/cci/ontology_alias_collision_v1.json`
 
 The first proves parent/OVP inheritance and canonical/alias resolution. The second proves that a normalized alias collision across OVP-08 and OVP-09 is rejected rather than merged.
+
+
+## 9. Phase 4 runtime mapping contract
+
+SQLite Schema v14 persists immutable `cci_mappings` snapshots. Canonical dimensions remain trigger, inputs, state/memory, decision logic, execution mechanism, evidence output, safety/governance, stop condition, retest behavior, operator visibility, and performance/resources.
+
+Dimension states are `EQUIVALENT`, `PARTIAL`, `ABSENT_VERIFIED`, `UNKNOWN`, `NOT_APPLICABLE`, and `BREACHSIGNAL_SUPERIOR` (candidate state only).
+
+Runtime laws: caller never submits the final verdict; every persisted mapping resolves to persisted evidence; evidence capability identity must match the mapping side; supporting/contradicting IDs are disjoint; UNKNOWN/non-current/material contradiction force `UNVERIFIED`; PARITY requires equivalent+CURRENT+>=0.75; GAP requires verified absence+CURRENT+>=0.75; mixed overlap may yield PARTIAL; SUPERIOR cannot emit before Phase 5; supersession preserves history and may not fork.

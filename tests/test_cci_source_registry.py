@@ -79,7 +79,7 @@ class CciSourceRegistryTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(version, 13)
+        self.assertEqual(version, 14)
         self.assertEqual(version, SCHEMA_VERSION)
         self.assertEqual(dict(row), {"id": "asset-v10", "domain": "example.com"})
         self.assertIn("cci_sources", tables)
@@ -89,6 +89,7 @@ class CciSourceRegistryTests(unittest.TestCase):
         self.assertIn("cci_claims", tables)
         self.assertIn("cci_evidence", tables)
         self.assertIn("cci_contradictions", tables)
+        self.assertIn("cci_mappings", tables)
 
     def test_create_persist_restart_and_revision_readback(self) -> None:
         db = Database(self.db_path, self.audit_path)
@@ -241,7 +242,7 @@ class CciSourceRegistryTests(unittest.TestCase):
             summary = restarted.request("/api/cci/summary")
             self.assertEqual(summary.status, 200, summary.text)
             self.assertEqual(summary.json()["total_sources"], 1)
-            self.assertEqual(summary.json()["schema_version"], 13)
+            self.assertEqual(summary.json()["schema_version"], 14)
 
 
 if __name__ == "__main__":

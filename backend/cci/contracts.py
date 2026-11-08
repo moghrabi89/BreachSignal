@@ -383,3 +383,162 @@ class EvidenceGraphReadModel(BaseModel):
 
     nodes: list[EvidenceGraphNode]
     edges: list[EvidenceGraphEdge]
+
+
+
+class ComparisonVerdict(StrEnum):
+    PARITY = "PARITY"
+    PARTIAL = "PARTIAL"
+    GAP = "GAP"
+    SUPERIOR = "SUPERIOR"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+    UNVERIFIED = "UNVERIFIED"
+
+
+class ComparisonDimension(StrEnum):
+    TRIGGER = "TRIGGER"
+    INPUTS = "INPUTS"
+    STATE_MEMORY = "STATE_MEMORY"
+    DECISION_LOGIC = "DECISION_LOGIC"
+    EXECUTION_MECHANISM = "EXECUTION_MECHANISM"
+    EVIDENCE_OUTPUT = "EVIDENCE_OUTPUT"
+    SAFETY_GOVERNANCE = "SAFETY_GOVERNANCE"
+    STOP_CONDITION = "STOP_CONDITION"
+    RETEST_BEHAVIOR = "RETEST_BEHAVIOR"
+    OPERATOR_VISIBILITY = "OPERATOR_VISIBILITY"
+    PERFORMANCE_RESOURCES = "PERFORMANCE_RESOURCES"
+
+
+class DimensionComparisonState(StrEnum):
+    EQUIVALENT = "EQUIVALENT"
+    PARTIAL = "PARTIAL"
+    ABSENT_VERIFIED = "ABSENT_VERIFIED"
+    UNKNOWN = "UNKNOWN"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+    BREACHSIGNAL_SUPERIOR = "BREACHSIGNAL_SUPERIOR"
+
+
+class MappingDimensionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    dimension: ComparisonDimension
+    state: DimensionComparisonState
+    material: bool = True
+    reference_evidence_ids: list[str] = Field(default_factory=list, max_length=50)
+    breachsignal_evidence_ids: list[str] = Field(default_factory=list, max_length=50)
+    contradicting_evidence_ids: list[str] = Field(default_factory=list, max_length=50)
+    explanation: str = Field(min_length=3, max_length=2000)
+
+    @model_validator(mode="after")
+    def validate_evidence_ids(self) -> MappingDimensionInput:
+        groups = (
+            self.reference_evidence_ids,
+            self.breachsignal_evidence_ids,
+            self.contradicting_evidence_ids,
+        )
+        for values in groups:
+            if len(values) != len(set(values)):
+                raise ValueError("evidence ID lists must not contain duplicates")
+            if any(not value or len(value) > 64 for value in values):
+                raise ValueError("evidence IDs must be 1..64 characters")
+        support = set(self.reference_evidence_ids) | set(self.breachsignal_evidence_ids)
+        if support & set(self.contradicting_evidence_ids):
+            raise ValueError("supporting and contradicting evidence IDs must be disjoint")
+        return self
+
+
+class CapabilityMappingCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reference_capability_id: str = Field(min_length=1, max_length=64)
+    breachsignal_capability_ids: list[str] = Field(min_length=1, max_length=8)
+    dimensions: list[MappingDimensionInput] = Field(min_length=1, max_length=11)
+    supersedes_mapping_id: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_mapping_shape(self) -> CapabilityMappingCreate:
+        if len(self.breachsignal_capability_ids) != len(set(self.breachsignal_capability_ids)):
+            raise ValueError("breachsignal_capability_ids must be unique")
+        if any(not value or len(value) > 64 for value in self.breachsignal_capability_ids):
+            raise ValueError("breachsignal capability IDs must be 1..64 characters")
+        dimensions = [item.dimension for item in self.dimensions]
+        if len(dimensions) != len(set(dimensions)):
+            raise ValueError("comparison dimensions must be unique")
+        return self
+
+
+class MappingCapabilityRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    canonical_name: str
+    ovp_class_id: str
+
+
+class MappingDimensionResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dimension: ComparisonDimension
+    state: DimensionComparisonState
+    material: bool
+    reference_evidence_ids: list[str]
+    breachsignal_evidence_ids: list[str]
+    contradicting_evidence_ids: list[str]
+    confidence: float = Field(ge=0.0, le=1.0)
+    confidence_band: ConfidenceBand
+    freshness_state: SourceFreshnessState
+    material_contradiction_open: bool
+    explanation: str
+
+
+class MappingEnrichmentAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rule_id: str = Field(min_length=1, max_length=80)
+    priority: int = Field(ge=0, le=100)
+    action: str = Field(min_length=1, max_length=120)
+    reason: str = Field(min_length=3, max_length=1000)
+    evidence_ids: list[str] = Field(default_factory=list, max_length=50)
+    execution_authorized: bool = False
+    policy_class: str = "ANALYSIS_ONLY"
+
+
+class CapabilityMapping(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    natural_key: str
+    reference_capability: MappingCapabilityRef
+    breachsignal_capabilities: list[MappingCapabilityRef]
+    verdict: ComparisonVerdict
+    confidence: float = Field(ge=0.0, le=1.0)
+    confidence_band: ConfidenceBand
+    freshness_state: SourceFreshnessState
+    material_contradiction_open: bool
+    supporting_evidence_ids: list[str]
+    contradicting_evidence_ids: list[str]
+    benchmark_ids: list[str]
+    dimensions: list[MappingDimensionResult]
+    dimension_explanation: str
+    enrichment_plan: list[MappingEnrichmentAction]
+    supersedes_mapping_id: str | None = None
+    created_by: str
+    created_at: datetime
+
+
+class CapabilityMappingPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[CapabilityMapping]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=200)
+    offset: int = Field(ge=0)
+
+
+class CapabilityMappingSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total_mappings: int = Field(ge=0)
+    active_mappings: int = Field(ge=0)
+    by_verdict: dict[str, int]
+    schema_version: int = Field(ge=1)

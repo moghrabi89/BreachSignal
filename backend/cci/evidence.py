@@ -155,6 +155,13 @@ def _redacted_excerpt(content: str, *, limit: int = 1200) -> tuple[str, int]:
     return redacted[:limit], count
 
 
+def redact_cci_text(content: str, *, limit: int = 1200) -> tuple[str, int]:
+    """Return a bounded CCI-safe text representation and redaction count."""
+    return _redacted_excerpt(content, limit=limit)
+
+
+
+
 class EvidenceIntakeService:
     def __init__(self, db: Database) -> None:
         self.db = db

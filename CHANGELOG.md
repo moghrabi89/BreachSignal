@@ -4,6 +4,13 @@ All notable changes to BreachSignal are documented here.
 
 ## [Unreleased] — Competitive Capability Intelligence (CCI) v1
 
+### Phase 4 — Capability Mapping and Gap Analysis
+- Added SQLite Schema v14 with `cci_mappings` only; Phase 5+ tables remain deferred.
+- Added deterministic dimension mapping with server-derived PARITY/PARTIAL/GAP/UNVERIFIED/NOT_APPLICABLE gates.
+- UNKNOWN/STALE never becomes GAP; contradictions force UNVERIFIED and contradiction-first analysis.
+- SUPERIOR remains benchmark-gated until Phase 5.
+- Added RuleRegistry-bound ANALYSIS_ONLY enrichment, immutable supersession, mapping API/summary, Capability Matrix, migration/backup/RBAC/browser regressions.
+
 ### Phase 3 — Evidence Extraction and Confidence Model
 - Added SQLite Schema v13 with `cci_claims`, `cci_evidence`, and `cci_contradictions` only; Phase 4+ mapping/benchmark/scoring/delta/candidate tables remain deferred.
 - Added bounded TEXT/JSON evidence intake with 32 KiB limits, parser isolation, private-key rejection, credential redaction, safe excerpts, SHA-256 content identity, and provenance hashing.
