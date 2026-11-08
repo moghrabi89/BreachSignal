@@ -392,16 +392,14 @@ async def run_adaptive_collector(
         if "context" in sig.parameters or has_var_kw:
             kwargs["context"] = context
         if context:
-            if "invariants" in sig.parameters and "invariants" in context:
-                kwargs["invariants"] = context["invariants"]
-            if "hypotheses" in sig.parameters and "hypotheses" in context:
-                kwargs["hypotheses"] = context["hypotheses"]
-            if "lifecycle_records" in sig.parameters and "lifecycle_records" in context:
-                kwargs["lifecycle_records"] = context["lifecycle_records"]
-            if "parameters" in sig.parameters and "parameters" in context:
-                kwargs["parameters"] = context["parameters"]
-            if "run_id" in sig.parameters and "run_id" in context:
-                kwargs["run_id"] = context["run_id"]
+            # Context is already policy-gated. Forward only keys explicitly declared
+            # by the collector signature; this keeps adapters extensible without
+            # silently dropping endpoint maps, controlled canaries, or executors.
+            for key, value in context.items():
+                if key == "context":
+                    continue
+                if key in sig.parameters and key not in kwargs:
+                    kwargs[key] = value
 
         return await asyncio.wait_for(collector(domain, settings, **kwargs), timeout=timeout)
     except TimeoutError:

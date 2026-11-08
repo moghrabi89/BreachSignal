@@ -1069,12 +1069,35 @@ class AdaptiveRunService:
                 continue
             if lifecycle_hints and finding_id not in lifecycle_hints:
                 continue
-            record = FindingLifecycleRecord.create(
-                finding_id=finding_id,
-                target=target,
-                finding_type=finding_type,
-                initial_state=FindingLifecycleState.OPEN,
-            )
+            persisted_state_raw = str(value.get("current_state") or "OPEN")
+            try:
+                persisted_state = FindingLifecycleState(persisted_state_raw)
+            except ValueError:
+                persisted_state = FindingLifecycleState.OPEN
+
+            record: FindingLifecycleRecord
+            if value.get("transitions"):
+                candidate = dict(value)
+                candidate.setdefault("target", target)
+                candidate.setdefault("finding_type", finding_type)
+                try:
+                    record = FindingLifecycleRecord.model_validate(candidate)
+                except Exception:
+                    record = FindingLifecycleRecord.create(
+                        finding_id=finding_id,
+                        target=target,
+                        finding_type=finding_type,
+                        initial_state=persisted_state,
+                        reason="Recovered persisted lifecycle state",
+                    )
+            else:
+                record = FindingLifecycleRecord.create(
+                    finding_id=finding_id,
+                    target=target,
+                    finding_type=finding_type,
+                    initial_state=persisted_state,
+                    reason="Recovered persisted lifecycle state",
+                )
             claim_data = value.get("remediation_claim")
             if isinstance(claim_data, dict):
                 note = str(claim_data.get("note") or "")
@@ -1099,6 +1122,12 @@ class AdaptiveRunService:
         dispatch_dict["lifecycle_records"] = resolved_records
         if resolved_records:
             dispatch_dict["lifecycle_record"] = resolved_records[0]
+            endpoint_map: dict[str, str] = {}
+            for record in resolved_records:
+                if endpoint_path:
+                    endpoint_map[record.finding_id] = endpoint_path
+            if endpoint_map:
+                dispatch_dict["endpoints_map"] = endpoint_map
 
         resolved_hypotheses: list[ExploitabilityHypothesis] = []
         for observation in observations:

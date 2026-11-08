@@ -2553,6 +2553,9 @@ class ObservationNormalizer:
                     "new_lifecycle_state": new_state,
                     "reasoning": verdict.get("reasoning", ""),
                     "confidence": verdict.get("confidence", 0.95),
+                    "status_code": verdict.get("status_code", 0),
+                    "endpoint": verdict.get("endpoint", ""),
+                    "evidence_id": verdict.get("evidence_id", ""),
                 },
                 confidence=float(verdict.get("confidence", 0.95)),
                 provenance=provenance,
@@ -2571,7 +2574,7 @@ class ObservationNormalizer:
         for event in details.get("regression_events", []):
             if not isinstance(event, dict):
                 continue
-            ev_id = str(event.get("event_id", "unknown"))
+            ev_id = str(event.get("event_id") or event.get("regression_id") or "unknown")
             f_id = str(event.get("finding_id", "unknown"))
             reg_key = f"regression_alert:{clean_target}:{f_id}:{ev_id}"
             reg_obs = self._add_observation(

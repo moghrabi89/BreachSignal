@@ -114,26 +114,29 @@ class TargetedRetestExecutor:
         run_id: str = "run_default",
         headers: dict[str, str] | None = None,
     ) -> RetestEvidence:
-        """Execute a minimal, targeted probe to confirm fix or detect persistence."""
+        """Execute a minimal targeted probe. Ambiguous/transport failures can never verify closure."""
         target_url = f"{base_url.rstrip('/')}/{endpoint.lstrip('/')}"
         collector_name = self.map_validator_collector(finding_type)
-
         ft = finding_type.upper()
+
+        def unusable(status: int) -> bool:
+            return status <= 0 or status >= 500
+
         if "XSS" in ft or "CROSS_SITE" in ft:
             probe_val = "<canary_script_probe>"
             url_with_probe = f"{target_url}?q={urllib.parse.quote(probe_val)}"
             resp = self.executor(url_with_probe, method="GET", headers=headers or {})
             text = str(resp.get("text", ""))
             status = int(resp.get("status", 0))
-
-            if probe_val in text:
-                # Raw probe returned unescaped -> still vulnerable!
+            if unusable(status):
+                verdict = RetestVerdict.INCONCLUSIVE_RETRY
+                summary = f"Inconclusive retest: unusable transport/application response HTTP {status}"
+            elif probe_val in text:
                 verdict = RetestVerdict.STILL_VULNERABLE
                 summary = "Vulnerability persists: unescaped canary probe reflected in response"
-            else:
-                # Properly escaped or filtered -> verified fixed!
+            elif 200 <= status < 500:
                 verdict = RetestVerdict.VERIFIED_FIXED
-                summary = "Verified fixed: probe was properly sanitized or escaped"
+                summary = "Verified fixed: valid response did not contain the raw executable canary"
 
         elif "SQL" in ft:
             probe_val = "' OR '1'='1"
@@ -141,37 +144,49 @@ class TargetedRetestExecutor:
             resp = self.executor(url_with_probe, method="GET", headers=headers or {})
             status = int(resp.get("status", 0))
             text = str(resp.get("text", ""))
-
-            # Fixed if parameterized/rejected (e.g. 400 or handled without boolean differential)
-            if status == 400 or "SQL_MARKER_MATCH" not in text:
-                verdict = RetestVerdict.VERIFIED_FIXED
-                summary = f"Verified fixed: probe safely handled with status {status}"
-            else:
+            if unusable(status):
+                verdict = RetestVerdict.INCONCLUSIVE_RETRY
+                summary = f"Inconclusive retest: unusable transport/application response HTTP {status}"
+            elif "SQL_MARKER_MATCH" in text:
                 verdict = RetestVerdict.STILL_VULNERABLE
-                summary = f"Vulnerability persists: SQL probe accepted with status {status}"
+                summary = f"Vulnerability persists: SQL differential marker reproduced with HTTP {status}"
+            elif status in {400, 401, 403, 409, 422} or 200 <= status < 300:
+                verdict = RetestVerdict.VERIFIED_FIXED
+                summary = f"Verified fixed: valid SQL retest response showed no vulnerable differential (HTTP {status})"
+            else:
+                verdict = RetestVerdict.INCONCLUSIVE_RETRY
+                summary = f"Inconclusive SQL retest response HTTP {status}"
 
         elif "SEQUENCE" in ft or "PREREQ" in ft:
-            # Re-probe forced step skip
-            resp = self.executor(target_url, method="POST", headers=headers or {}, body=json.dumps({"action": "confirm"}))
+            resp = self.executor(
+                target_url,
+                method="POST",
+                headers=headers or {},
+                body=json.dumps({"action": "confirm"}),
+            )
             status = int(resp.get("status", 0))
-
-            if 200 <= status < 300:
+            if unusable(status):
+                verdict = RetestVerdict.INCONCLUSIVE_RETRY
+                summary = f"Inconclusive retest: unusable transport/application response HTTP {status}"
+            elif 200 <= status < 300:
                 verdict = RetestVerdict.STILL_VULNERABLE
-                summary = f"Vulnerability persists: forced skip accepted with HTTP {status}"
-            else:
+                summary = f"Vulnerability persists: forced prerequisite skip accepted with HTTP {status}"
+            elif status in {400, 401, 403, 409, 412, 422, 428}:
                 verdict = RetestVerdict.VERIFIED_FIXED
-                summary = f"Verified fixed: step skip rejected with HTTP {status}"
+                summary = f"Verified fixed: prerequisite enforcement explicitly rejected the skip with HTTP {status}"
+            else:
+                verdict = RetestVerdict.INCONCLUSIVE_RETRY
+                summary = f"Inconclusive prerequisite retest response HTTP {status}"
 
         else:
-            # Generic bounded probe
+            # A generic transport/status probe is not vulnerability-specific evidence.
             resp = self.executor(target_url, method="GET", headers=headers or {})
             status = int(resp.get("status", 0))
-            if status >= 400:
-                verdict = RetestVerdict.VERIFIED_FIXED
-                summary = f"Verified fixed: endpoint rejected probe with HTTP {status}"
-            else:
-                verdict = RetestVerdict.VERIFIED_FIXED
-                summary = f"Verified fixed: normal response without vulnerability signal (status {status})"
+            verdict = RetestVerdict.INCONCLUSIVE_RETRY
+            summary = (
+                f"Inconclusive retest for {finding_type}: no class-specific verification signal "
+                f"was available (HTTP {status})"
+            )
 
         return RetestEvidence.create(
             finding_id=finding_id,
@@ -241,31 +256,60 @@ class TargetedRetestExecutor:
         run_id: str = "run_default",
         headers: dict[str, str] | None = None,
     ) -> CollectorOutcome:
-        """Execute continuous retest and closure evaluation over finding records."""
+        """Execute retest only against finding-specific endpoints and emit typed verdict evidence."""
         domain = base_url.split("://")[-1].split("/")[0].split(":")[0] or "localhost"
         endpoints = endpoints_map or {}
 
         updated_records: list[FindingLifecycleRecord] = []
         regressions: list[RegressionEvent] = []
+        retest_verdicts: list[dict[str, Any]] = []
         findings: list[dict[str, Any]] = []
 
         for rec in lifecycle_records:
-            # Only retest if eligible: REMEDIATION_REPORTED, RETEST_PENDING, or rechecking
-            endpoint = endpoints.get(rec.finding_id, "/api/test")
-            evidence = self.execute_targeted_retest(
-                base_url=base_url,
-                finding_id=rec.finding_id,
-                finding_type=rec.finding_type,
-                endpoint=endpoint,
-                run_id=run_id,
-                headers=headers,
-            )
+            initial_state = rec.current_state.value
+            endpoint = str(endpoints.get(rec.finding_id) or "").strip()
+            if not endpoint:
+                evidence = RetestEvidence.create(
+                    finding_id=rec.finding_id,
+                    retest_run_id=run_id,
+                    collector_name=self.map_validator_collector(rec.finding_type),
+                    verdict=RetestVerdict.INCONCLUSIVE_RETRY,
+                    probe_summary="Inconclusive retest: finding-specific endpoint context is missing",
+                    status_code=0,
+                    details={
+                        "endpoint": "",
+                        "finding_type": rec.finding_type,
+                        "reason": "ENDPOINT_CONTEXT_MISSING",
+                    },
+                )
+            else:
+                evidence = self.execute_targeted_retest(
+                    base_url=base_url,
+                    finding_id=rec.finding_id,
+                    finding_type=rec.finding_type,
+                    endpoint=endpoint,
+                    run_id=run_id,
+                    headers=headers,
+                )
 
             updated_rec, reg_event = self.evaluate_closure(rec, evidence)
             updated_records.append(updated_rec)
+            retest_verdicts.append(
+                {
+                    "finding_id": rec.finding_id,
+                    "verdict": evidence.verdict.value,
+                    "initial_lifecycle_state": initial_state,
+                    "new_lifecycle_state": updated_rec.current_state.value,
+                    "reasoning": evidence.probe_summary,
+                    "confidence": 1.0 if evidence.verdict != RetestVerdict.INCONCLUSIVE_RETRY else 0.0,
+                    "status_code": evidence.status_code,
+                    "endpoint": evidence.details.get("endpoint", ""),
+                    "evidence_id": evidence.evidence_id,
+                }
+            )
+
             if reg_event:
                 regressions.append(reg_event)
-                # Emit finding for regression alert
                 finding = build_finding(
                     prefix="finding-regression",
                     key=f"{rec.finding_id[:12]}-regression",
@@ -301,9 +345,21 @@ class TargetedRetestExecutor:
                 "records_evaluated": len(lifecycle_records),
                 "closed_count": sum(1 for r in updated_records if r.is_closed),
                 "regressions_count": len(regressions),
-                "records": [r.model_dump() for r in updated_records],
+                "records": [r.model_dump(mode="json") for r in updated_records],
+                "retest_verdicts": retest_verdicts,
+                "regression_events": [
+                    {
+                        **event.model_dump(mode="json"),
+                        "event_id": event.regression_id,
+                        "previous_state": "CLOSED_VERIFIED",
+                        "evidence_summary": event.delta_trigger,
+                    }
+                    for event in regressions
+                ],
             },
         )
+
+
 
 
 async def collect_targeted_retest(
@@ -327,7 +383,7 @@ async def collect_targeted_retest(
     return retester.run_collector(
         base_url=url,
         lifecycle_records=records,
-        endpoints_map=endpoints_map,
+        endpoints_map=endpoints_map or ctx.get("endpoints_map"),
         run_id=run_id,
-        headers=headers,
+        headers=headers or ctx.get("headers"),
     )
