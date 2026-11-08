@@ -420,6 +420,44 @@
       ? "form-note text-emerald" : "form-note";
   }
 
+  function renderDeltas(summary, payload) {
+    const body = byId("cci-delta-body");
+    const state = byId("cci-delta-state");
+    if (!body || !state) return;
+    body.replaceChildren();
+    setText("cci-delta-material-count", (summary && summary.material_deltas) || 0);
+    setText(
+      "cci-delta-revalidation-count",
+      (summary && summary.scheduled_revalidations) || 0
+    );
+    setText(
+      "cci-delta-saturation-count",
+      (summary && summary.saturation_markers) || 0
+    );
+    setText("cci-delta-total-count", (summary && summary.total_deltas) || 0);
+    const items = payload && Array.isArray(payload.items) ? payload.items : [];
+    items.forEach((item) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(cell(item.delta_type));
+      tr.appendChild(cell(
+        item.source_id || item.evidence_id || item.mapping_id
+        || item.score_id || item.snapshot_id || "SYSTEM"
+      ));
+      tr.appendChild(cell(item.material ? "MATERIAL" : "NO_YIELD"));
+      tr.appendChild(cell(item.revalidation_rule_id || "—"));
+      tr.appendChild(cell(item.revalidation_due_at || "—"));
+      const saturation = document.createElement("td");
+      saturation.appendChild(badge(item.saturation_state));
+      tr.appendChild(saturation);
+      tr.appendChild(cell(item.reason));
+      body.appendChild(tr);
+    });
+    state.textContent = items.length
+      ? "Material Delta Timeline readback من SQLite ناجح."
+      : "لا توجد material deltas بعد.";
+    state.className = items.length ? "form-note text-emerald" : "form-note";
+  }
+
   function renderSummary(summary) {
     setText("cci-total-sources", summary.total_sources || 0);
     setText("cci-current-sources", (summary.by_freshness_state || {}).CURRENT || 0);
@@ -455,6 +493,8 @@
         benchmarkRuns,
         scoreSummary,
         scores,
+        deltaSummary,
+        deltas,
         me,
       ] = await Promise.all([
         api("/api/cci/summary"),
@@ -471,6 +511,8 @@
         api("/api/cci/benchmarks/runs?limit=100&offset=0"),
         api("/api/cci/scores/summary"),
         api("/api/cci/scores?limit=100&offset=0"),
+        api("/api/cci/deltas/summary"),
+        api("/api/cci/deltas?limit=100&offset=0"),
         api("/api/me"),
       ]);
       renderSummary(summary);
@@ -480,6 +522,7 @@
       renderMappings(mappingSummary, mappings);
       renderBenchmarks(benchmarkSummary, benchmarkDefinitions, benchmarkRuns);
       renderScores(scoreSummary, scores, mappings);
+      renderDeltas(deltaSummary, deltas);
       populateEvidenceSelectors(sources, allCapabilities);
       populateBenchmarkCapabilities(allCapabilities);
       setText("cci-root-count", String(roots.total || 0) + " OVP roots");
@@ -494,11 +537,14 @@
       const benchmarkHint = byId("cci-benchmark-admin-hint");
       const scoreForm = byId("cci-score-form");
       const scoreHint = byId("cci-score-admin-hint");
+      const freshnessForm = byId("cci-freshness-form");
+      const freshnessHint = byId("cci-freshness-admin-hint");
       if (sourceForm) sourceForm.hidden = !admin;
       if (evidenceForm) evidenceForm.hidden = !admin;
       if (benchmarkDefinitionForm) benchmarkDefinitionForm.hidden = !admin;
       if (benchmarkRunForm) benchmarkRunForm.hidden = !admin;
       if (scoreForm) scoreForm.hidden = !admin;
+      if (freshnessForm) freshnessForm.hidden = !admin;
       if (sourceHint) {
         sourceHint.textContent = admin
           ? "التسجيل Admin-only؛ التسجيل لا يعني أن المصدر تم التحقق منه."
@@ -518,6 +564,11 @@
         scoreHint.textContent = admin
           ? "الحساب Admin-only؛ الأوزان والثقة والدرجات مشتقة من الخادم."
           : "Scorecards للقراءة؛ إنشاء snapshot يتطلب صلاحية Admin.";
+      }
+      if (freshnessHint) {
+        freshnessHint.textContent = admin
+          ? "Freshness sweep محلي ومحكوم؛ لا يجلب مصادر ولا ينفذ revalidation خارجياً."
+          : "Delta Timeline للقراءة؛ تشغيل freshness sweep يتطلب Admin.";
       }
     } catch (error) {
       const message = String(error.message || error);
@@ -712,6 +763,27 @@
     }
   }
 
+  async function submitFreshnessSweep(event) {
+    event.preventDefault();
+    const state = byId("cci-delta-state");
+    try {
+      const result = await api("/api/cci/freshness/sweep", { method: "POST" });
+      if (state) {
+        state.textContent = (
+          "Freshness sweep: " + result.saturation_state
+          + " · material=" + result.created_material_deltas
+        );
+        state.className = "form-note text-emerald";
+      }
+      await load();
+    } catch (error) {
+      if (state) {
+        state.textContent = "فشل freshness sweep: " + String(error.message || error);
+        state.className = "form-error";
+      }
+    }
+  }
+
   function bind() {
     const tab = byId("tab-btn-cci");
     if (tab) tab.addEventListener("click", () => void load());
@@ -733,6 +805,10 @@
     if (benchmarkRunForm) benchmarkRunForm.addEventListener("submit", submitBenchmarkRun);
     const scoreForm = byId("cci-score-form");
     if (scoreForm) scoreForm.addEventListener("submit", submitScore);
+    const freshnessForm = byId("cci-freshness-form");
+    if (freshnessForm) {
+      freshnessForm.addEventListener("submit", submitFreshnessSweep);
+    }
     const scoreDetail = byId("cci-score-detail-select");
     if (scoreDetail) {
       scoreDetail.addEventListener(

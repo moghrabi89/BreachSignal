@@ -387,11 +387,19 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     const score = await call("/api/cci/scores", {
       mapping_id: mapping.id,
     });
-    return { mapping, score };
+    const sourceObservation = await call(
+      "/api/cci/freshness/sources/" + encodeURIComponent(referenceSource.id) + "/observe",
+      { health_state: "UNAVAILABLE", successful_read: false }
+    );
+    const freshnessSweep = await call("/api/cci/freshness/sweep", {});
+    return { mapping, score, sourceObservation, freshnessSweep };
   });
   assert.equal(phase4.mapping.verdict, "PARITY");
   assert.equal(phase4.score.score_state, "BLOCKED_UNVERIFIED");
   assert.equal(phase4.score.aggregate_score, null);
+  assert.equal(phase4.sourceObservation.source.health_state, "UNAVAILABLE");
+  assert.equal(phase4.sourceObservation.source.freshness_state, "STALE");
+  assert.ok(phase4.freshnessSweep.evidence_updates >= 1);
 
   await page.click("#btn-refresh-cci");
   await page.waitForFunction(
@@ -410,6 +418,19 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   assert.match(await page.textContent("#cci-score-body"), /WITHHELD/);
   assert.match(await page.textContent("#cci-score-dimension-body"), /SAFETY_GOVERNANCE/);
   assert.match(await page.textContent("#cci-score-dimension-body"), /UNVERIFIED/);
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-delta-body tr").length >= 2,
+    null,
+    { timeout: 10_000 }
+  );
+  const deltaText = await page.textContent("#cci-delta-body");
+  assert.match(deltaText, /SOURCE_HEALTH/);
+  assert.match(deltaText, /EVIDENCE_FRESHNESS/);
+  assert.match(
+    deltaText,
+    /CCI_REFRESH_SOURCE|CCI_REVALIDATE_STALE_OR_UNKNOWN/
+  );
+  assert.doesNotMatch(deltaText, /GAP/);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector("#identity-box:not([hidden])", { timeout: 15_000 });
@@ -426,6 +447,12 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     { timeout: 10_000 }
   );
   assert.match(await page.textContent("#cci-score-body"), /BLOCKED_UNVERIFIED/);
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-delta-body tr").length >= 2,
+    null,
+    { timeout: 10_000 }
+  );
+  assert.match(await page.textContent("#cci-delta-body"), /SOURCE_HEALTH/);
 
   // --- Reports Controls ---
   await page.click('[data-target="tab-reports"]');

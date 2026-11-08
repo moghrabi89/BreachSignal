@@ -179,7 +179,7 @@ class AdaptiveSchemaTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(version, 16)
+        self.assertEqual(version, 17)
         self.assertEqual(dict(row), {"id": "asset-old", "domain": "example.com"})
         self.assertIn("adaptive_runs", tables)
         self.assertIn("planner_traces", tables)

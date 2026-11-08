@@ -45,7 +45,7 @@ class CciCapabilityOntologyTests(unittest.TestCase):
         db = self._db()
         service = CapabilityOntologyService(db)
         roots = service.list(roots_only=True, limit=100).items
-        self.assertEqual(SCHEMA_VERSION, 16)
+        self.assertEqual(SCHEMA_VERSION, 17)
         self.assertEqual(len(roots), 17)
         self.assertEqual(
             [(item.id, item.canonical_name) for item in roots],
@@ -123,7 +123,7 @@ class CciCapabilityOntologyTests(unittest.TestCase):
                     "WHERE immutable_ovp_root=1"
                 ).fetchone()[0]
             )
-        self.assertEqual(version, 16)
+        self.assertEqual(version, 17)
         self.assertEqual(dict(source), {"id": "cci-src-v11", "name": "Phase 1 Source"})
         self.assertEqual(root_count, 17)
         with db._read() as migrated:

@@ -1002,6 +1002,48 @@
                 </tr></thead>
                 <tbody id="cci-score-dimension-body"></tbody>
               </table></div>
+            <div class="cyber-panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <span class="panel-tag">CCI_PHASE_7</span>
+                  <h3>Material Delta &amp; Freshness Timeline</h3>
+                </div>
+                <span class="badge badge-cyan">TTL_FAIL_HONEST</span>
+              </div>
+              <p class="report-note">
+                Expired TTL أو UNAVAILABLE يخفض freshness/confidence ويجدول revalidation
+                تحليلياً فقط؛ لا يتحول إلى ABSENT/GAP. التحديث الزمني وحده لا يولد churn.
+              </p>
+              <div class="report-grid">
+                <div class="report-card metric-card"><h4>Material deltas</h4>
+                  <div class="metric-val text-cyan" id="cci-delta-material-count">0</div></div>
+                <div class="report-card metric-card"><h4>Revalidations</h4>
+                  <div class="metric-val text-amber" id="cci-delta-revalidation-count">0</div></div>
+                <div class="report-card metric-card"><h4>Saturation</h4>
+                  <div class="metric-val text-emerald" id="cci-delta-saturation-count">0</div></div>
+                <div class="report-card metric-card"><h4>Total ledger</h4>
+                  <div class="metric-val text-cyan" id="cci-delta-total-count">0</div></div>
+              </div>
+              <p id="cci-freshness-admin-hint" class="form-note">
+                تشغيل freshness sweep يتطلب صلاحية Admin.
+              </p>
+              <form id="cci-freshness-form" class="asset-add-form" hidden>
+                <button class="btn-cyber-primary" type="submit">
+                  تشغيل TTL / material-delta sweep
+                </button>
+              </form>
+              <p id="cci-delta-state" class="form-note" role="status">
+                لم يتم تحميل Material Delta Timeline بعد.
+              </p>
+              <div class="mitre-table-wrapper"><table class="cyber-table">
+                <thead><tr>
+                  <th>Type</th><th>Subject</th><th>Materiality</th>
+                  <th>Revalidation rule</th><th>Due</th><th>Saturation</th><th>Reason</th>
+                </tr></thead>
+                <tbody id="cci-delta-body"></tbody>
+              </table></div>
+            </div>
+
             </div>
           </div>
         </section>
