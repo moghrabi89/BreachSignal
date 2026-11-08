@@ -13,6 +13,12 @@ services:
       AUDIT_LOG_PATH: /data/audit.jsonl
       HOST: 0.0.0.0
       PORT: "8000"
+      IMMUCLIENT_IMMUDB_ADDRESS: immudb
+      IMMUCLIENT_IMMUDB_PORT: "3322"
+      IMMUCLIENT_USERNAME: ${IMMUCLIENT_USERNAME:-immudb}
+      IMMUCLIENT_PASSWORD: ${IMMUCLIENT_PASSWORD:-immudb}
+      IMMUCLIENT_DATABASE: ${IMMUCLIENT_DATABASE:-defaultdb}
+      IMMUCLIENT_ROOTS_FILEPATH: /tmp/breachsignal-immuclient
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -63,3 +69,4 @@ volumes:
   breachsignal-data:
   ntfy-cache:
   immudb-data:
+

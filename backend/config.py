@@ -215,6 +215,12 @@ class Settings:
     playwright_enabled: bool = True
 
     immuclient_bin: str = "immuclient"
+    immudb_address: str = "127.0.0.1"
+    immudb_port: int = 3322
+    immudb_username: str = "immudb"
+    immudb_password: str | None = None
+    immudb_database: str = "defaultdb"
+    immudb_roots_path: str = "/tmp/breachsignal-immuclient"
     rekor_cli_bin: str = "rekor-cli"
     rekor_url: str = "https://rekor.sigstore.dev"
     rekor_signature_path: str | None = None
@@ -435,6 +441,17 @@ def load_settings(overrides: dict[str, object] | None = None) -> Settings:
         gowitness_enabled=_as_bool("GOWITNESS_ENABLED", False),
         playwright_enabled=_as_bool("PLAYWRIGHT_ENABLED", True),
         immuclient_bin=_env("IMMUCLIENT_BIN", "immuclient") or "immuclient",
+        immudb_address=(
+            _env("IMMUCLIENT_IMMUDB_ADDRESS", "127.0.0.1") or "127.0.0.1"
+        ),
+        immudb_port=_as_int("IMMUCLIENT_IMMUDB_PORT", 3322, 1),
+        immudb_username=_env("IMMUCLIENT_USERNAME", "immudb") or "immudb",
+        immudb_password=_env("IMMUCLIENT_PASSWORD"),
+        immudb_database=_env("IMMUCLIENT_DATABASE", "defaultdb") or "defaultdb",
+        immudb_roots_path=(
+            _env("IMMUCLIENT_ROOTS_FILEPATH", "/tmp/breachsignal-immuclient")
+            or "/tmp/breachsignal-immuclient"
+        ),
         rekor_cli_bin=_env("REKOR_CLI_BIN", "rekor-cli") or "rekor-cli",
         rekor_url=(
             _env("REKOR_URL", "https://rekor.sigstore.dev")
@@ -530,3 +547,4 @@ def load_settings(overrides: dict[str, object] | None = None) -> Settings:
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     settings.audit_log_path.parent.mkdir(parents=True, exist_ok=True)
     return settings
+

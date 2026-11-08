@@ -25,7 +25,7 @@ def health(settings: Settings) -> list[ProviderHealth]:
         ProviderHealth(
             "ntfy",
             ProviderKind.NOTIFICATION,
-            ProviderStatus.READY if settings.ntfy_url and settings.ntfy_topic else ProviderStatus.DISABLED,
+            ProviderStatus.CONFIGURED if settings.ntfy_url and settings.ntfy_topic else ProviderStatus.DISABLED,
             EvidenceOrigin.EXTERNAL_FREE,
             ("push", "self-hosted"),
             "ntfy HTTP provider",
@@ -34,7 +34,7 @@ def health(settings: Settings) -> list[ProviderHealth]:
         ProviderHealth(
             "gotify",
             ProviderKind.NOTIFICATION,
-            ProviderStatus.READY if settings.gotify_url and settings.gotify_token else ProviderStatus.DISABLED,
+            ProviderStatus.CONFIGURED if settings.gotify_url and settings.gotify_token else ProviderStatus.DISABLED,
             EvidenceOrigin.EXTERNAL_FREE,
             ("push", "self-hosted"),
             "Gotify HTTP provider",
@@ -56,7 +56,7 @@ def health(settings: Settings) -> list[ProviderHealth]:
         ProviderHealth(
             "webhook",
             ProviderKind.NOTIFICATION,
-            ProviderStatus.READY if settings.notification_webhook_url else ProviderStatus.DISABLED,
+            ProviderStatus.CONFIGURED if settings.notification_webhook_url else ProviderStatus.DISABLED,
             EvidenceOrigin.EXTERNAL_OPTIONAL,
             ("generic-webhook",),
             "Generic notification webhook; distinct from SOAR remediation execution.",
@@ -220,3 +220,4 @@ def send(
         "error": last_error,
         "idempotency_key": key,
     }
+

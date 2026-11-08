@@ -335,6 +335,7 @@
       body.append(row);
     }
     setText("provider-ready-count", payload.summary?.ready ?? 0);
+    setText("provider-configured-count", payload.summary?.configured ?? 0);
     setText("provider-unavailable-count", payload.summary?.unavailable ?? 0);
     setText("provider-disabled-count", payload.summary?.disabled ?? 0);
     setText(
@@ -1504,3 +1505,4 @@
     void boot();
   }
 })();
+

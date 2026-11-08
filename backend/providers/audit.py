@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import secrets
 import tempfile
@@ -37,7 +38,7 @@ def health(settings: Settings) -> list[ProviderHealth]:
             "webhook",
             ProviderKind.AUDIT,
             (
-                ProviderStatus.READY
+                ProviderStatus.CONFIGURED
                 if settings.audit_anchor_url and settings.audit_anchor_secret
                 else ProviderStatus.DISABLED
             ),
@@ -49,17 +50,24 @@ def health(settings: Settings) -> list[ProviderHealth]:
         ProviderHealth(
             "immudb",
             ProviderKind.AUDIT,
-            ProviderStatus.READY if binary_available(settings.immuclient_bin) else ProviderStatus.UNAVAILABLE,
+            (
+                ProviderStatus.CONFIGURED
+                if binary_available(settings.immuclient_bin)
+                and settings.immudb_address
+                and settings.immudb_username
+                and settings.immudb_password
+                else ProviderStatus.UNAVAILABLE
+            ),
             EvidenceOrigin.LOCAL,
             ("verified-kv-anchor",),
-            "Requires immuclient to be installed and authenticated to the selected immudb instance.",
+            "CONFIGURED means the CLI and connection inputs exist; anchor write/readback proves READY execution.",
             selected == "immudb",
         ),
         ProviderHealth(
             "rekor",
             ProviderKind.AUDIT,
             (
-                ProviderStatus.READY
+                ProviderStatus.CONFIGURED
                 if binary_available(settings.rekor_cli_bin)
                 and settings.rekor_signature_path
                 and settings.rekor_public_key_path
@@ -160,17 +168,48 @@ def anchor(db: Any, settings: Settings, actor: str) -> dict[str, Any]:
             },
             separators=(",", ":"),
         )
+        if not settings.immudb_password:
+            raise ValueError("immudb provider requires IMMUCLIENT_PASSWORD")
+        encoded_key = base64.b64encode(key.encode("utf-8")).decode("ascii")
+        encoded_value = base64.b64encode(value.encode("utf-8")).decode("ascii")
+        client_env = {
+            "IMMUCLIENT_IMMUDB_ADDRESS": settings.immudb_address,
+            "IMMUCLIENT_IMMUDB_PORT": str(settings.immudb_port),
+            "IMMUCLIENT_USERNAME": settings.immudb_username,
+            "IMMUCLIENT_PASSWORD": settings.immudb_password,
+            "IMMUCLIENT_DATABASE": settings.immudb_database,
+        }
+        common_args = [
+            settings.immuclient_bin,
+            "--roots-filepath",
+            settings.immudb_roots_path,
+        ]
         result = run_command(
-            [settings.immuclient_bin, "safeset", key, value],
+            [*common_args, "safeset", encoded_key, encoded_value],
             timeout=settings.provider_command_timeout_seconds,
+            env=client_env,
         )
         if result["status"] != "OK":
             raise RuntimeError(f"immuclient safeset failed: {result['stderr'][:300]}")
+        readback = run_command(
+            [*common_args, "safeget", encoded_key],
+            timeout=settings.provider_command_timeout_seconds,
+            env=client_env,
+        )
+        if readback["status"] != "OK" or encoded_value not in readback["stdout"]:
+            raise RuntimeError(
+                "immuclient safeget readback failed: "
+                f"{readback['stderr'][:300] or 'written value was not returned'}"
+            )
         anchor_row = _record(
             db,
             head,
             provider=provider,
-            receipt={"verified_command": "safeset", "output": result["stdout"][:1000]},
+            receipt={
+                "verified_command": "safeset+safeget",
+                "readback_verified": True,
+                "output": result["stdout"][:1000],
+            },
         )
         return {"status": "ANCHORED", "provider": provider, "anchor": anchor_row}
 
@@ -224,3 +263,4 @@ def anchor(db: Any, settings: Settings, actor: str) -> dict[str, Any]:
         return {"status": "ANCHORED", "provider": provider, "anchor": anchor_row}
 
     raise ValueError(f"Unsupported AUDIT_ANCHOR_PROVIDER: {provider}")
+

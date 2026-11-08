@@ -84,16 +84,16 @@ class ProviderRegistry:
             ProviderHealth(
                 "pwned-passwords",
                 ProviderKind.BREACH,
-                ProviderStatus.READY if s.pwned_passwords_enabled else ProviderStatus.DISABLED,
+                ProviderStatus.CONFIGURED if s.pwned_passwords_enabled else ProviderStatus.DISABLED,
                 EvidenceOrigin.EXTERNAL_FREE,
                 ("sha1-k-anonymity-password-check",),
-                "Free k-anonymity password-hash check; never accepts raw passwords.",
+                "Configured free k-anonymity hash check; READY is established by an executed query.",
                 False,
             ),
             ProviderHealth(
                 "hibp",
                 ProviderKind.BREACH,
-                ProviderStatus.READY if s.hibp_api_key else ProviderStatus.DISABLED,
+                ProviderStatus.CONFIGURED if s.hibp_api_key else ProviderStatus.DISABLED,
                 EvidenceOrigin.EXTERNAL_OPTIONAL,
                 ("domain-breaches", "domain-search"),
                 "Optional global HIBP enrichment.",
@@ -102,7 +102,7 @@ class ProviderRegistry:
             ProviderHealth(
                 "misp",
                 ProviderKind.BREACH,
-                ProviderStatus.READY if s.misp_url and s.misp_api_key else ProviderStatus.DISABLED,
+                ProviderStatus.CONFIGURED if s.misp_url and s.misp_api_key else ProviderStatus.DISABLED,
                 EvidenceOrigin.EXTERNAL_FREE,
                 ("domain-indicator-search",),
                 "Self-hosted/community MISP adapter.",
@@ -111,7 +111,7 @@ class ProviderRegistry:
             ProviderHealth(
                 "opencti",
                 ProviderKind.BREACH,
-                ProviderStatus.READY if s.opencti_url and s.opencti_token else ProviderStatus.DISABLED,
+                ProviderStatus.CONFIGURED if s.opencti_url and s.opencti_token else ProviderStatus.DISABLED,
                 EvidenceOrigin.EXTERNAL_FREE,
                 ("indicator-search",),
                 "Self-hosted OpenCTI GraphQL adapter.",
@@ -120,7 +120,7 @@ class ProviderRegistry:
             ProviderHealth(
                 "urlscan",
                 ProviderKind.WEB_INTELLIGENCE,
-                ProviderStatus.READY if s.urlscan_api_key else ProviderStatus.DISABLED,
+                ProviderStatus.CONFIGURED if s.urlscan_api_key else ProviderStatus.DISABLED,
                 EvidenceOrigin.EXTERNAL_OPTIONAL,
                 ("global-historical-observation", "active-submission"),
                 "Optional external enrichment; never treated as equivalent to local tooling.",
@@ -129,7 +129,7 @@ class ProviderRegistry:
             ProviderHealth(
                 "github",
                 ProviderKind.REPOSITORY,
-                ProviderStatus.READY if s.github_token else ProviderStatus.DISABLED,
+                ProviderStatus.CONFIGURED if s.github_token else ProviderStatus.DISABLED,
                 EvidenceOrigin.EXTERNAL_FREE,
                 ("public-code-search",),
                 "GitHub token is optional and free; local repository providers remain available.",
@@ -214,8 +214,12 @@ class ProviderRegistry:
             "items": items,
             "summary": {
                 "ready": sum(item["status"] == ProviderStatus.READY.value for item in items),
+                "configured": sum(
+                    item["status"] == ProviderStatus.CONFIGURED.value for item in items
+                ),
                 "degraded": sum(item["status"] == ProviderStatus.DEGRADED.value for item in items),
                 "unavailable": sum(item["status"] == ProviderStatus.UNAVAILABLE.value for item in items),
                 "disabled": sum(item["status"] == ProviderStatus.DISABLED.value for item in items),
             },
         }
+

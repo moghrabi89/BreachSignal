@@ -343,7 +343,7 @@ The repository has no PWA manifest or service worker, so PWA validation is
 not applicable to this release.
 
 
-## Local/OSS provider operations — v1.10.0
+## Local/OSS provider operations — v1.10.1
 
 Provider defaults:
 
@@ -374,4 +374,5 @@ docker compose --profile full-oss up -d
 
 For the Compose ntfy service, set `NTFY_URL=http://ntfy`, `NTFY_TOPIC=breachsignal`, add `ntfy` to `PROVIDER_ALLOWED_HOSTS`, and explicitly enable insecure provider HTTP because traffic stays on the controlled Compose network.
 
-The immudb adapter uses `immuclient safeset`; the CLI must be installed/configured in the BreachSignal runtime or operator execution environment. Rekor anchoring requires `rekor-cli`, a signature file, and public key; BreachSignal does not fabricate signatures.
+The BreachSignal image includes a pinned `immuclient`. For the `full-oss` profile, set `AUDIT_ANCHOR_PROVIDER=immudb` and a non-default `IMMUCLIENT_PASSWORD` in production. The adapter passes the password through the child environment, writes with `safeset`, and requires a matching `safeget` readback before persisting a successful receipt. Rekor anchoring requires `rekor-cli`, a signature file, and public key; BreachSignal does not fabricate signatures.
+

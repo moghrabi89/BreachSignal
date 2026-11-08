@@ -183,3 +183,94 @@ jobs:
 
       - name: Build hardened image
         run: docker build -t breachsignal:ci .
+
+  provider-profile-smoke:
+    name: Provider profiles (live Pwned + ntfy + immudb)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Configure isolated profile smoke environment
+        run: |
+          cp .env.example .env
+          sed -i 's|^BREACHSIGNAL_API_KEY=.*|BREACHSIGNAL_API_KEY=ci-provider-smoke-key-0123456789abcdef|' .env
+          sed -i 's|^PROVIDER_ALLOWED_HOSTS=.*|PROVIDER_ALLOWED_HOSTS=ntfy|' .env
+          sed -i 's|^PROVIDER_ALLOW_INSECURE_HTTP=.*|PROVIDER_ALLOW_INSECURE_HTTP=true|' .env
+          sed -i 's|^NOTIFICATION_PROVIDER=.*|NOTIFICATION_PROVIDER=ntfy|' .env
+          sed -i 's|^NTFY_URL=.*|NTFY_URL=http://ntfy|' .env
+          sed -i 's|^NTFY_TOPIC=.*|NTFY_TOPIC=breachsignal-ci|' .env
+          sed -i 's|^AUDIT_ANCHOR_PROVIDER=.*|AUDIT_ANCHOR_PROVIDER=immudb|' .env
+          sed -i 's|^IMMUCLIENT_IMMUDB_ADDRESS=.*|IMMUCLIENT_IMMUDB_ADDRESS=immudb|' .env
+          sed -i 's|^IMMUCLIENT_PASSWORD=.*|IMMUCLIENT_PASSWORD=immudb|' .env
+
+      - name: Start full OSS profile
+        run: docker compose --profile full-oss up -d --build
+
+      - name: Wait for API and immudb
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/api/health >/dev/null \
+              && docker compose exec -T api python -c "import socket; socket.create_connection(('immudb', 3322), 2).close()"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+
+      - name: Execute provider write and readback smoke
+        run: |
+          docker compose exec -T api python - <<'PY'
+          from backend.config import load_settings
+          from backend.database import Database
+          from backend.providers.audit import anchor
+          from backend.providers.breach import check_pwned_password_sha1
+          from backend.providers.notifications import send
+
+          settings = load_settings()
+          assert settings.version == "1.10.1", settings.version
+          db = Database(settings.db_path, settings.audit_log_path)
+          db.init()
+
+          pwned = check_pwned_password_sha1(
+              "5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8",
+              settings,
+          )
+          assert pwned.status.value == "READY", pwned.to_dict()
+          assert pwned.coverage.value == "VERIFIED_EXPOSURE", pwned.to_dict()
+
+          delivery = send(
+              db,
+              settings,
+              title="BreachSignal CI provider smoke",
+              message="ntfy delivery/readback",
+              metadata={"profile": "local-intelligence"},
+          )
+          assert delivery["status"] == "DELIVERED", delivery
+          deliveries, total = db.list_provider_deliveries()
+          assert total >= 1 and deliveries[0]["status"] == "DELIVERED", deliveries
+
+          db.add_audit_log(
+              event_type="PROVIDER_PROFILE_SMOKE",
+              target_id="immudb",
+              action_details="full-oss write/readback",
+              analyst_id="ci",
+          )
+          anchored = anchor(db, settings, "ci")
+          assert anchored["status"] == "ANCHORED", anchored
+          assert anchored["anchor"]["receipt"]["readback_verified"] is True, anchored
+          anchors, anchor_total = db.list_audit_anchors()
+          assert anchor_total >= 1 and anchors[0]["receipt"]["readback_verified"] is True
+          PY
+
+      - name: Profile logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop profile services
+        if: always()
+        run: docker compose --profile full-oss down -v
+

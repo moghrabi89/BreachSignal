@@ -1,4 +1,4 @@
-# Architecture — BreachSignal 1.10.0
+# Architecture — BreachSignal 1.10.1
 
 ## Deployment contract
 
@@ -393,7 +393,7 @@ Authenticated Application Intelligence UX (Pure DOM, zero secrets, interactive p
 - Pure DOM frontend inspection in `frontend/adaptive.js` (`#adaptive-auth-app-intelligence-section`) with full Chromium acceptance tests.
 
 
-## Provider architecture — v1.10.0
+## Provider architecture — v1.10.1
 
 The provider boundary separates capability intent from vendor/runtime implementation:
 
@@ -418,3 +418,4 @@ The router does not equate source absence with target safety. Only an authoritat
 Self-hosted HTTP providers use a separate transport boundary and are callable only when their hostname is explicitly present in `PROVIDER_ALLOWED_HOSTS`. Local command providers never invoke a shell and enforce timeout/output bounds.
 
 The legacy HIBP, urlscan and GitHub collectors remain available as optional provider enrichers and adaptive collector compatibility points; they are no longer required for the default local-first architecture.
+

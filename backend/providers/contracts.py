@@ -17,6 +17,7 @@ class ProviderKind(StrEnum):
 
 class ProviderStatus(StrEnum):
     READY = "READY"
+    CONFIGURED = "CONFIGURED"
     DEGRADED = "DEGRADED"
     DISABLED = "DISABLED"
     UNAVAILABLE = "UNAVAILABLE"
@@ -118,3 +119,4 @@ def aggregate_coverage(results: list[ProviderResult]) -> CoverageState:
     if usable:
         return CoverageState.PARTIAL_COVERAGE
     return CoverageState.UNVERIFIED
+

@@ -1,15 +1,15 @@
-# BreachSignal v1.10.0
+# BreachSignal v1.10.1
 
 > **Sovereign Cyber Threat Intelligence, Business Logic Intelligence, Controlled Exploitability & Continuous Retest Platform**
 
 [![Python 3.11 | 3.12 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
-[![Release v1.10.0](https://img.shields.io/badge/release-v1.10.0-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.10.0)
-[![CI Pipeline](https://img.shields.io/badge/CI%20Pipeline-7%2F7%20PASS-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal/actions)
+[![Release v1.10.1](https://img.shields.io/badge/release-v1.10.1-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.10.1)
+[![CI Pipeline](https://img.shields.io/badge/CI%20Pipeline-required%20gates-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
 
-## Local/OSS Provider Architecture (v1.10.0)
+## Local/OSS Provider Architecture (v1.10.1)
 
 BreachSignal is **local-first / OSS-first**. Paid/global services are optional enrichers rather than mandatory runtime dependencies.
 
@@ -31,7 +31,7 @@ Coverage is intentionally conservative: `UNAVAILABLE`, `UNVERIFIED`, and `PARTIA
 - **Audit anchoring:** local tamper-evident hash-chain snapshots by default; optional immudb, Rekor, or the legacy signed webhook notary.
 - **Notifications:** ntfy, Gotify, Apprise, or generic webhook with retry and SQLite-backed idempotency.
 
-Provider health and capability discovery are available through authenticated `GET /api/providers` and the Integrations UI. Missing binaries/services are reported as `UNAVAILABLE`, not silently ignored.
+Provider health and capability discovery are available through authenticated `GET /api/providers` and the Integrations UI. `CONFIGURED` means static connection inputs exist; only a successful operation may report `READY`. Missing binaries/services are reported as `UNAVAILABLE`, not silently ignored.
 
 Docker Compose keeps the basic installation small:
 
@@ -41,18 +41,18 @@ docker compose --profile local-intelligence up -d
 docker compose --profile full-oss up -d
 ```
 
-The default command runs BreachSignal only. `local-intelligence` adds ntfy, while `full-oss` also adds immudb. Heavy web/repository binaries remain explicit operator opt-ins.
+The default command runs BreachSignal only. `local-intelligence` adds ntfy, while `full-oss` also adds immudb. The BreachSignal image includes the pinned `immuclient`; select `AUDIT_ANCHOR_PROVIDER=immudb` to require verified `safeset` + `safeget` persistence. Heavy web/repository binaries remain explicit operator opt-ins.
 
 
 ## Executive Overview
 
-**BreachSignal** is a local-first, auditable Cyber Threat Intelligence (CTI), Business Logic Intelligence, Controlled Exploitability Proof, and Continuous Retest & Verified Closure platform built with FastAPI, SQLite WAL Schema v9, Pydantic, and pure vanilla DOM frontend architecture.
+**BreachSignal** is a local-first, auditable Cyber Threat Intelligence (CTI), Business Logic Intelligence, Controlled Exploitability Proof, and Continuous Retest & Verified Closure platform built with FastAPI, SQLite WAL Schema v10, Pydantic, and pure vanilla DOM frontend architecture.
 
 Designed for security operations centers, sovereign enterprises, and critical infrastructure, BreachSignal correlates live external attack surface intelligence (OSINT, DNS hygiene, CT logs, HIBP) with authenticated application mapping, business logic invariant validation, bounded non-destructive controlled exploitability proof with mandatory automatic rollback, and authoritative continuous retest with regression detection.
 
 ```text
  ┌─────────────────────────────────────────────────────────────────────────────┐
- │                         BREACHSIGNAL v1.10.0 PLATFORM                       │
+ │                         BREACHSIGNAL v1.10.1 PLATFORM                       │
  ├──────────────────────────────────────┬──────────────────────────────────────┤
  │  SOVEREIGN CTI & ATTACK SURFACE      │  CONTINUOUS RETEST & VERIFIED CLOSURE│
  │  • Surface OSINT (DNS/TLS/HTTP)      │  • Authoritative Targeted Retesting  │
@@ -65,7 +65,7 @@ Designed for security operations centers, sovereign enterprises, and critical in
  │    Evidence Graph ──► Hypotheses ──► Planner ──► PolicyGate ──► Retest      │
  ├─────────────────────────────────────────────────────────────────────────────┤
  │                   SOVEREIGN & LOCAL-FIRST OPERATIONAL SSOT                  │
- │    Single-Instance • Single-Admin • SQLite WAL v9 • Zero External Cloud     │
+ │    Single-Instance • Single-Admin • SQLite WAL v10 • Zero External Cloud    │
  └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -82,7 +82,7 @@ Designed for security operations centers, sovereign enterprises, and critical in
    All automated crawlers, mappers, and posture collectors are strictly constrained to non-mutating safe methods (`GET`, `HEAD`, `OPTIONS`). Unsafe HTTP methods (`POST`, `PUT`, `DELETE`, `PATCH`) are never triggered automatically without explicit human authorization.
 3. **Forensic Evidence Separation:**  
    $$\text{Observation} \neq \text{Hypothesis} \neq \text{Vulnerability Finding}$$  
-   Every analytical artifact is persisted in SQLite Schema v9 with explicit provenance, cryptographic run IDs, and reproducible traces. Security claims are backed by structured evidence rather than LLM hallucinations.
+   Every analytical artifact is persisted in SQLite Schema v10 with explicit provenance, cryptographic run IDs, and reproducible traces. Security claims are backed by structured evidence rather than LLM hallucinations.
 4. **Bounded Injection Validation & Stop-on-First-Proof:**  
    Probing is strictly throttled to a maximum budget of 4 candidate requests per targeted input parameter with strict 10-second per-request timeouts. Probing halts immediately upon positive cryptographic or signature verification.
 5. **Deterministic Negative Controls:**  
@@ -320,7 +320,7 @@ BreachSignal/
 │   │       └── boundary_validator.py         # Session & CSRF boundary validator
 │   ├── auth.py                # Sessions, Argon2id, CSRF & single-admin logic
 │   ├── config.py              # Environment settings, validation & production guards
-│   ├── database.py            # SQLite WAL Schema v9, migrations & online backup
+│   ├── database.py            # SQLite WAL Schema v10, migrations & online backup
 │   ├── main.py                # FastAPI application factory, routes & TAXII endpoints
 │   ├── models.py              # Strict Pydantic domain models
 │   ├── security.py            # SSRF protection, HMAC signing & security headers
@@ -356,3 +356,4 @@ BreachSignal/
 ## License
 
 BreachSignal is open-source software licensed under the [MIT License](LICENSE).
+

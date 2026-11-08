@@ -2,6 +2,15 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.10.1] — 2026-11-08
+
+### Provider End-to-End Operational Closure
+- Distinguished `CONFIGURED` from `READY` so credentials or URLs alone never claim live reachability; Pwned Passwords, HIBP, MISP, OpenCTI, urlscan, GitHub, ntfy, Gotify and webhook discovery now report static configuration honestly.
+- Added a live CI query against the Pwned Passwords k-anonymity API using a SHA-1 hash only; the default endpoint is exercised without a mocked transport.
+- Added the pinned `immuclient` binary to the BreachSignal container and documented every immudb connection input in `.env.example`.
+- Upgraded immudb anchoring to base64-safe `safeset` followed by `safeget` readback. Passwords are supplied only through the child-process environment and never through argv or receipts.
+- Added a Compose profile smoke gate proving live Pwned Passwords, ntfy delivery plus SQLite readback, and immudb anchor write plus verified readback.
+
 ## [1.10.0] — 2026-11-08
 
 ### Local/OSS Provider Architecture
@@ -537,3 +546,4 @@ All notable changes to BreachSignal are documented here.
 - Remediation endpoints record state only; no EDR/IAM/SOAR enforcement.
 - TAXII is a read-only subset, not full conformance.
 - No automated browser E2E test.
+

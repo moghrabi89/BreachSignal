@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import tempfile
 import unittest
@@ -232,6 +233,14 @@ class PwnedPasswordProviderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_pwned_password_sha1("CorrectHorseBatteryStaple", Settings())
 
+    def test_registry_reports_configured_not_ready_before_live_query(self) -> None:
+        payload = ProviderRegistry(Settings(), FakeEvidenceDb()).snapshot()
+        item = next(
+            row for row in payload["items"] if row["provider"] == "pwned-passwords"
+        )
+        self.assertEqual(item["status"], "CONFIGURED")
+        self.assertGreaterEqual(payload["summary"]["configured"], 1)
+
 
 class ProviderTransportTests(unittest.TestCase):
     def test_private_provider_transport_requires_explicit_host_allowlist(self) -> None:
@@ -292,6 +301,45 @@ class AuditProviderTests(unittest.TestCase):
         receipt = result["anchor"]["receipt"]
         self.assertFalse(receipt["independent_notary"])
         self.assertEqual(receipt["coverage"], "PARTIAL_COVERAGE")
+
+    def test_immudb_anchor_uses_secret_env_and_verified_readback(self) -> None:
+        db = FakeAuditDb()
+        expected_value = base64.b64encode(
+            b'{"audit_head":"abc123","entry_count":4,"last_entry_id":4}'
+        ).decode("ascii")
+
+        def command_result(args, **_kwargs):
+            if "safeset" in args:
+                return {"status": "OK", "stdout": "tx: 1", "stderr": ""}
+            return {
+                "status": "OK",
+                "stdout": f"value: {expected_value}",
+                "stderr": "",
+            }
+
+        settings = Settings(
+            audit_anchor_provider="immudb",
+            immudb_address="immudb",
+            immudb_password="not-on-command-line",
+        )
+        with (
+            mock.patch("backend.providers.audit.binary_available", return_value=True),
+            mock.patch(
+                "backend.providers.audit.run_command", side_effect=command_result
+            ) as command,
+        ):
+            result = anchor_audit_provider(db, settings, "admin")
+
+        self.assertEqual(result["status"], "ANCHORED")
+        self.assertTrue(result["anchor"]["receipt"]["readback_verified"])
+        self.assertEqual(command.call_count, 2)
+        for call in command.call_args_list:
+            args = call.args[0]
+            self.assertNotIn("not-on-command-line", args)
+            self.assertEqual(
+                call.kwargs["env"]["IMMUCLIENT_PASSWORD"],
+                "not-on-command-line",
+            )
 
 
 class ProviderRegistryApiTests(unittest.TestCase):
@@ -357,3 +405,4 @@ class ProviderDeliveryPersistenceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
