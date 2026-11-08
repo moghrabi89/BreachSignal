@@ -341,6 +341,10 @@ class AuditProviderTests(unittest.TestCase):
                 Path(settings.immudb_roots_path).resolve(),
             )
             self.assertEqual(
+                call.kwargs["env"]["HOME"],
+                str(Path(settings.immudb_roots_path).resolve()),
+            )
+            self.assertEqual(
                 call.kwargs["env"]["IMMUCLIENT_PASSWORD"],
                 "not-on-command-line",
             )

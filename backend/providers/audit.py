@@ -181,10 +181,13 @@ def anchor(db: Any, settings: Settings, actor: str) -> dict[str, Any]:
         }
         state_dir = Path(settings.immudb_roots_path).expanduser().resolve()
         state_dir.mkdir(parents=True, exist_ok=True)
+        client_env["HOME"] = str(state_dir)
         common_args = [
             settings.immuclient_bin,
             "--dir",
             str(state_dir),
+            "--tokenfile",
+            str(state_dir / "token"),
             "--roots-filepath",
             str(state_dir),
         ]
