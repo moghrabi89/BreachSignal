@@ -719,3 +719,16 @@ The source observation request accepts only `health_state` plus `successful_read
 
 The freshness sweep applies the frozen TTL policy, downgrades stale/unavailable evidence conservatively, recomputes affected claim state, compares immutable mappings/snapshots, suppresses duplicate/timestamp-only churn, and records analysis-only revalidation rule IDs. `UNAVAILABLE` is access-failure evidence and never becomes capability absence or a synthetic GAP.
 
+
+
+## CCI Phase 8 — Roadmap Candidates
+
+Routes:
+
+- `GET /api/cci/roadmap-candidates/summary` — authenticated counts including the invariant `implementation_authorized_count`.
+- `GET /api/cci/roadmap-candidates` — authenticated bounded queue with status/policy filters.
+- `GET /api/cci/roadmap-candidates/{candidate_id}` — persisted candidate plus immutable decision history.
+- `POST /api/cci/roadmap-candidates/generate` — Admin only; deterministic analysis-only generation from current persisted CCI state.
+- `POST /api/cci/roadmap-candidates/{candidate_id}/decision` — Admin only; `APPROVE_ROADMAP|REJECT|DEFER|CLOSE_STALE`.
+
+Callers cannot submit impact, confidence, reproducibility, cost, risk, priority, policy state, evidence IDs, materiality, planner score, or implementation authority. `APPROVE_ROADMAP` records human planning acceptance only; every response keeps `implementation_authorized=false`.

@@ -179,7 +179,7 @@ class CciBenchmarkTests(unittest.TestCase):
             "cci_roadmap_candidates",
             "cci_candidate_decisions",
         ):
-            self.assertNotIn(name, tables)
+            self.assertIn(name, tables)
 
     def test_fixture_version_is_immutable(self) -> None:
         db = self._db()

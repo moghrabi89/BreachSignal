@@ -439,3 +439,20 @@ Operational rules:
 - `cci_roadmap_candidates` and `cci_candidate_decisions` remain absent until Phase 8;
 - current database content remains experimental/test data; no production provenance is inferred from existing rows.
 
+
+
+### CCI Phase 8 roadmap candidate migration and operations
+
+Schema v18 transactionally adds `cci_roadmap_candidates` and `cci_candidate_decisions` over v17. Rollback remains restore-from-verified-backup. Candidate decisions are append-only history; no delete endpoint exists.
+
+Operational rules:
+
+- generation consumes persisted mappings/scores/evidence/benchmarks/material deltas only;
+- candidate identity is deterministic and duplicate semantic replay is idempotent;
+- only active GAP/PARTIAL mappings with material gap dimensions are candidates;
+- stale/non-current evidence, open contradiction, low confidence, unverified critical score dimensions or unreproduced state block approval rather than being normalized away;
+- human decisions are audited and persist across restart;
+- `APPROVED_FOR_ROADMAP` is planning status only;
+- SQLite constraints require `implementation_authorized = 0`;
+- Phase 8 performs no engineering implementation, external retrieval, target execution or autonomous worker dispatch;
+- current database content remains experimental/test data and is not promoted to production provenance by candidate generation.

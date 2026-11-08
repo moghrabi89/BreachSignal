@@ -989,3 +989,39 @@ Phase 8 implementation status = NOT STARTED
 
 Canonical Google Drive synchronization and post-write readback must bind the final Phase 7 closure HEAD, exact-head CI, tests, coverage, Schema v17, experimental-data note, preserved OVP closure, and Phase 8 as the next authorized state.
 
+
+
+---
+
+## 22. Phase 8 — Roadmap Candidate Generation
+
+**Execution status:** IMPLEMENTED — FINAL CLOSURE EVIDENCE PENDING  
+**Entry HEAD:** `6bf9ced58f7cfe8f72746bebfcedb58b782b34d1`  
+**Target schema:** SQLite v18  
+**Data note:** current database content is experimental/test data; no production provenance claim is made for existing rows.
+
+### Implemented deliverables
+
+- SQLite v18 adds only `cci_roadmap_candidates` and `cci_candidate_decisions`.
+- Deterministic candidate identity binds active GAP/PARTIAL mapping, score, evidence, benchmark and material-delta state.
+- Candidate policy derives from persisted CURRENT evidence, confidence, contradiction state, reproducibility and Phase 6 critical blockers.
+- Existing `PlannerScoring` and `PolicyGate` govern analysis-only `CCI_CREATE_ROADMAP_CANDIDATE` / `CCI_CLOSE_STALE_CANDIDATE`.
+- Human decisions are immutable: `APPROVE_ROADMAP`, `REJECT`, `DEFER`, `CLOSE_STALE`.
+- Database constraints force `implementation_authorized = 0` for candidates and decisions.
+- Admin-only generation/decision APIs, authenticated readback, audit trail and pure-DOM Roadmap Candidate Queue.
+- Candidate replay is idempotent; superseded subject state closes through an explicit stale decision rather than destructive rewrite.
+- Deterministic fixture `CCI-FIX-011` and migration/RBAC/restart/policy/no-execution tests are included.
+
+### Phase 8 truth invariants
+
+```text
+roadmap candidate != implementation approval
+APPROVED_FOR_ROADMAP != engineering execution authorization
+PolicyGate PASS != autonomous implementation
+policy-blocked candidate != approvable roadmap commitment
+newer material state != stale approval
+duplicate semantic identity != duplicate candidate
+experimental DB rows != production provenance
+```
+
+Final closure requires exact-head CI, Chromium candidate review/readback, container/provider gates, release provenance, repository documentation synchronization and Google Drive post-write readback.

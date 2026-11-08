@@ -79,3 +79,12 @@ A benchmark qualifies only when it matches the mapping capability pair and mater
 
 Phase 6 consumes qualifying Phase 5 benchmark IDs only for `BREACHSIGNAL_SUPERIOR` dimensions. Benchmark output does not override stale evidence, open contradiction, critical unknown state, or the server-owned score profile.
 
+
+
+## 9. Phase 8 roadmap governance fixture
+
+| ID | Fixture | Purpose | Expected semantic outcome |
+|---|---|---|---|
+| CCI-FIX-011 | `roadmap_candidate_v1.json` | prove evidence-backed, policy-gated candidate generation | deterministic candidate identity; human review only; `implementation_authorized=false` |
+
+The fixture is synthetic governance evidence. It does not claim a real competitor gap and cannot authorize implementation.

@@ -387,15 +387,71 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     const score = await call("/api/cci/scores", {
       mapping_id: mapping.id,
     });
+
+    const gapCapability = await call("/api/cci/capabilities", {
+      canonical_name: "E2E Reference Roadmap Gap",
+      version: "1.0",
+      behavior_scope: "Deterministic Phase 8 roadmap gap behavior.",
+      parent_id: "OVP-05",
+      ovp_class_id: "OVP-05",
+      aliases: ["E2E Roadmap Gap"],
+      description: "Phase 8 browser fixture",
+    });
+    const gapSource = await call("/api/cci/sources", {
+      name: "E2E Authorized Roadmap Gap",
+      source_type: "AUTHORIZED_ENVIRONMENT",
+      access_class: "AUTHORIZED_OBSERVED_ENV",
+      canonical_reference: "urn:breachsignal:e2e:phase8-gap",
+      provenance: "Authorized E2E Phase 8 roadmap fixture",
+    });
+    const gapEvidence = await call("/api/cci/evidence", {
+      source_id: gapSource.id,
+      capability_id: gapCapability.id,
+      statement: "E2E roadmap gap behavior reproduced",
+      classification: "REPRODUCED_BEHAVIOR",
+      content: "reference capability exceeds the bounded BreachSignal fixture",
+      content_format: "TEXT",
+      extraction_method: "REPRODUCED_FIXTURE",
+      effective_at: observedAt,
+      contradicts_claim_ids: [],
+      contradiction_rationale: "",
+      sensitivity: "PUBLIC",
+    });
+    const gapMapping = await call("/api/cci/mappings", {
+      reference_capability_id: gapCapability.id,
+      breachsignal_capability_ids: ["OVP-05"],
+      dimensions: [{
+        dimension: "SAFETY_GOVERNANCE",
+        state: "ABSENT_VERIFIED",
+        material: true,
+        reference_evidence_ids: [gapEvidence.evidence.id],
+        breachsignal_evidence_ids: [breachsignalEvidence.evidence.id],
+        contradicting_evidence_ids: [],
+        explanation: "Authorized reproduced fixture verifies a material roadmap gap.",
+      }],
+    });
+    const gapScore = await call("/api/cci/scores", {
+      mapping_id: gapMapping.id,
+    });
+
     const sourceObservation = await call(
       "/api/cci/freshness/sources/" + encodeURIComponent(referenceSource.id) + "/observe",
       { health_state: "UNAVAILABLE", successful_read: false }
     );
     const freshnessSweep = await call("/api/cci/freshness/sweep", {});
-    return { mapping, score, sourceObservation, freshnessSweep };
+    return {
+      mapping,
+      score,
+      gapMapping,
+      gapScore,
+      sourceObservation,
+      freshnessSweep,
+    };
   });
   assert.equal(phase4.mapping.verdict, "PARITY");
+  assert.equal(phase4.gapMapping.verdict, "GAP");
   assert.equal(phase4.score.score_state, "BLOCKED_UNVERIFIED");
+  assert.equal(phase4.gapScore.score_state, "BLOCKED_UNVERIFIED");
   assert.equal(phase4.score.aggregate_score, null);
   assert.equal(phase4.sourceObservation.source.health_state, "UNAVAILABLE");
   assert.equal(phase4.sourceObservation.source.freshness_state, "STALE");
@@ -403,14 +459,14 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
 
   await page.click("#btn-refresh-cci");
   await page.waitForFunction(
-    () => document.querySelectorAll("#cci-mapping-body tr").length === 1,
+    () => document.querySelectorAll("#cci-mapping-body tr").length >= 2,
     null,
     { timeout: 10_000 }
   );
   assert.match(await page.textContent("#cci-mapping-body"), /PARITY/);
   assert.match(await page.textContent("#cci-mapping-body"), /E2E Reference App Mapping/);
   await page.waitForFunction(
-    () => document.querySelectorAll("#cci-score-body tr").length === 1,
+    () => document.querySelectorAll("#cci-score-body tr").length >= 2,
     null,
     { timeout: 10_000 }
   );
@@ -432,17 +488,72 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   );
   assert.doesNotMatch(deltaText, /GAP/);
 
+  // --- CCI Phase 8 Roadmap Candidate Queue: policy-gated human decision ---
+  await page.waitForSelector("#cci-roadmap-generate-form:not([hidden])", {
+    timeout: 10_000,
+  });
+  page.once("dialog", async (dialog) => {
+    await dialog.accept();
+  });
+  await page.click('#cci-roadmap-generate-form button[type="submit"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-roadmap-body tr").length >= 1,
+    null,
+    { timeout: 10_000 }
+  );
+  const roadmapText = await page.textContent("#cci-roadmap-body");
+  assert.match(roadmapText, /GAP/);
+  assert.match(roadmapText, /POLICY_BLOCKED/);
+  assert.match(roadmapText, /REPRODUCED_EVIDENCE/);
+  assert.match(roadmapText, /NO/);
+  assert.equal(await page.textContent("#cci-roadmap-execution-count"), "0");
+
+  await page.selectOption("#cci-roadmap-decision", "APPROVE_ROADMAP");
+  await page.fill(
+    "#cci-roadmap-rationale",
+    "Policy-blocked approval must fail closed and never authorize implementation."
+  );
+  page.once("dialog", async (dialog) => {
+    await dialog.accept();
+  });
+  await page.click('#cci-roadmap-decision-form button[type="submit"]');
+  await page.waitForFunction(
+    () => document.querySelector("#cci-roadmap-state")?.classList.contains("form-error"),
+    null,
+    { timeout: 10_000 }
+  );
+  assert.match(
+    await page.textContent("#cci-roadmap-state"),
+    /Policy-blocked candidate cannot be approved/
+  );
+
+  await page.selectOption("#cci-roadmap-decision", "REJECT");
+  await page.fill(
+    "#cci-roadmap-rationale",
+    "Human review rejects this planning candidate; no engineering execution is authorized."
+  );
+  page.once("dialog", async (dialog) => {
+    await dialog.accept();
+  });
+  await page.click('#cci-roadmap-decision-form button[type="submit"]');
+  await page.waitForFunction(
+    () => document.querySelector("#cci-roadmap-body")?.textContent.includes("REJECTED"),
+    null,
+    { timeout: 10_000 }
+  );
+  assert.equal(await page.textContent("#cci-roadmap-execution-count"), "0");
+
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector("#identity-box:not([hidden])", { timeout: 15_000 });
   await page.click('[data-target="tab-cci"]');
   await page.waitForFunction(
-    () => document.querySelectorAll("#cci-mapping-body tr").length === 1,
+    () => document.querySelectorAll("#cci-mapping-body tr").length >= 2,
     null,
     { timeout: 10_000 }
   );
   assert.match(await page.textContent("#cci-mapping-body"), /PARITY/);
   await page.waitForFunction(
-    () => document.querySelectorAll("#cci-score-body tr").length === 1,
+    () => document.querySelectorAll("#cci-score-body tr").length >= 2,
     null,
     { timeout: 10_000 }
   );
@@ -453,6 +564,13 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     { timeout: 10_000 }
   );
   assert.match(await page.textContent("#cci-delta-body"), /SOURCE_HEALTH/);
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-roadmap-body tr").length >= 1,
+    null,
+    { timeout: 10_000 }
+  );
+  assert.match(await page.textContent("#cci-roadmap-body"), /REJECTED/);
+  assert.equal(await page.textContent("#cci-roadmap-execution-count"), "0");
 
   // --- Reports Controls ---
   await page.click('[data-target="tab-reports"]');

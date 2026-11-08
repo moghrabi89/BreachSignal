@@ -1044,6 +1044,72 @@
               </table></div>
             </div>
 
+            <div class="cyber-panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <span class="panel-tag">CCI_PHASE_8</span>
+                  <h3>Roadmap Candidate Queue</h3>
+                </div>
+                <span class="badge badge-cyan">HUMAN_APPROVAL_ONLY</span>
+              </div>
+              <p class="report-note">
+                المرشح هو قرار تخطيط مبني على الأدلة وليس إذن تنفيذ هندسي.
+                حتى APPROVED_FOR_ROADMAP يبقي implementation_authorized = false.
+              </p>
+              <div class="report-grid">
+                <div class="report-card metric-card"><h4>Candidates</h4>
+                  <div class="metric-val text-cyan" id="cci-roadmap-count">0</div></div>
+                <div class="report-card metric-card"><h4>Roadmap approved</h4>
+                  <div class="metric-val text-emerald" id="cci-roadmap-approved-count">0</div></div>
+                <div class="report-card metric-card"><h4>Policy blocked</h4>
+                  <div class="metric-val text-amber" id="cci-roadmap-blocked-count">0</div></div>
+                <div class="report-card metric-card"><h4>Execution authorized</h4>
+                  <div class="metric-val text-emerald" id="cci-roadmap-execution-count">0</div></div>
+              </div>
+              <p id="cci-roadmap-admin-hint" class="form-note">
+                التوليد والقرار يتطلبان Admin؛ لا توجد عملية تنفيذ هندسي في هذه المرحلة.
+              </p>
+              <form id="cci-roadmap-generate-form" class="asset-add-form" hidden>
+                <button class="btn-cyber-primary" type="submit">
+                  توليد مرشحي roadmap من الحالة الحالية
+                </button>
+              </form>
+              <form id="cci-roadmap-decision-form" class="asset-add-form" hidden>
+                <div class="form-row">
+                  <div class="form-field">
+                    <label for="cci-roadmap-decision-candidate">Candidate</label>
+                    <select id="cci-roadmap-decision-candidate" class="cyber-input" required></select>
+                  </div>
+                  <div class="form-field">
+                    <label for="cci-roadmap-decision">Decision</label>
+                    <select id="cci-roadmap-decision" class="cyber-input" required>
+                      <option value="APPROVE_ROADMAP">APPROVE_ROADMAP</option>
+                      <option value="REJECT">REJECT</option>
+                      <option value="DEFER">DEFER</option>
+                      <option value="CLOSE_STALE">CLOSE_STALE</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label for="cci-roadmap-rationale">Rationale</label>
+                  <input id="cci-roadmap-rationale" class="cyber-input" required minlength="3"
+                    maxlength="2000" value="Human roadmap review decision; no implementation authorization.">
+                </div>
+                <button class="btn-cyber-primary" type="submit">حفظ القرار البشري</button>
+              </form>
+              <p id="cci-roadmap-state" class="form-note" role="status">
+                لم يتم تحميل Roadmap Candidate Queue بعد.
+              </p>
+              <div class="mitre-table-wrapper"><table class="cyber-table">
+                <thead><tr>
+                  <th>Subject</th><th>Verdict</th><th>Priority</th><th>Impact</th>
+                  <th>Confidence</th><th>Reproducibility</th><th>Cost</th><th>Risk</th>
+                  <th>Policy</th><th>Status</th><th>Implementation</th><th>Decisions</th>
+                </tr></thead>
+                <tbody id="cci-roadmap-body"></tbody>
+              </table></div>
+            </div>
+
             </div>
           </div>
         </section>

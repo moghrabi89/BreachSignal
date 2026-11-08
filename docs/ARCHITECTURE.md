@@ -557,3 +557,25 @@ Evidence TTL/confidence is recomputed using the frozen Phase 0 policy and the ex
 
 Saturation requires zero newly material changes across source freshness, evidence confidence and comparative snapshot pivots plus no current stale/unavailable revalidation debt. The saturation marker is non-material and deduplicated by a stable state fingerprint.
 
+
+
+## CCI Phase 8 — Roadmap Candidate Generation
+
+Schema v18 adds exactly `cci_roadmap_candidates` and `cci_candidate_decisions` over the Phase 7 state.
+
+```text
+active GAP/PARTIAL mapping
+→ evidence + freshness + contradiction readback
+→ Phase 6 score blockers
+→ benchmark reproducibility
+→ Phase 7 material-delta identity
+→ deterministic impact/cost/risk
+→ existing PlannerScoring
+→ existing PolicyGate (ANALYSIS_ONLY)
+→ deterministic candidate identity
+→ human roadmap decision
+→ immutable decision + audit
+→ API / Roadmap Queue readback
+```
+
+Candidate and decision tables constrain `implementation_authorized = 0`. A roadmap approval is therefore not an execution grant. Policy-blocked candidates cannot be approved, and approval fails closed when a newer material state makes the candidate stale.

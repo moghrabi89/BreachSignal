@@ -4,6 +4,15 @@ All notable changes to BreachSignal are documented here.
 
 ## [Unreleased] — Competitive Capability Intelligence (CCI) v1
 
+### Phase 8 — Roadmap Candidate Generation
+- Added SQLite Schema v18 with `cci_roadmap_candidates` and `cci_candidate_decisions` only.
+- Added deterministic evidence/score/benchmark/material-delta candidate identity and idempotent replay.
+- Added existing PlannerScoring + PolicyGate integration for analysis-only create/close roadmap actions.
+- Added impact, confidence, reproducibility, cost, risk and priority readback without caller-controlled truth fields.
+- Added human Admin decisions with immutable audit history and stale-state fail-closed approval.
+- Structurally enforced `implementation_authorized = 0` for every candidate and decision; roadmap approval is not engineering authorization.
+- Added authenticated candidate APIs, pure-DOM Roadmap Candidate Queue, `CCI-FIX-011`, migration/RBAC/restart and Chromium workflow regressions.
+
 ### Phase 7 — Market Delta and Freshness Tracking
 - Added SQLite Schema v17 with `cci_material_deltas` only; Phase 8 roadmap tables remain deferred.
 - Added frozen TTL policy reuse, server-timestamped source health observations and immutable source revision readback.

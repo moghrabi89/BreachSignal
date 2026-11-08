@@ -248,3 +248,14 @@ saturation != unresolved stale debt
 
 Phase 7 performs no network source retrieval and does not activate Phase 8 roadmap candidates.
 
+
+
+## 16. Phase 8 implementation addendum
+
+Phase 8 activates `backend/cci/roadmap.py`, strict candidate/decision contracts, SQLite v18 `cci_roadmap_candidates` + `cci_candidate_decisions`, authenticated candidate readback, Admin-only generation/decision mutations, audit events and the pure-DOM Roadmap Candidate Queue.
+
+The candidate engine consumes only persisted CCI truth: active GAP/PARTIAL mappings, Phase 6 scores, evidence freshness/confidence/contradiction state, benchmark reproducibility and Phase 7 material-delta identity. Candidate natural keys are deterministic and replay-safe. Older active planning state for the same capability subject is closed explicitly when a new evidence/material identity supersedes it.
+
+The existing adaptive planner remains authoritative for prioritization and policy. Phase 8 registers analysis-only `CCI_CREATE_ROADMAP_CANDIDATE` and `CCI_CLOSE_STALE_CANDIDATE`; `PolicyGate` permits proposal/closure metadata only and grants no engineering execution authority.
+
+The persistence boundary makes that separation structural: both candidate and decision records enforce `implementation_authorized = 0`. `APPROVED_FOR_ROADMAP` therefore means human acceptance into a planning queue, never approval to alter code, execute a worker, probe an external system, or create an engineering commitment.

@@ -458,6 +458,67 @@
     state.className = items.length ? "form-note text-emerald" : "form-note";
   }
 
+  function renderRoadmap(summary, payload) {
+    const body = byId("cci-roadmap-body");
+    const state = byId("cci-roadmap-state");
+    if (!body || !state) return;
+    body.replaceChildren();
+
+    const total = (summary && summary.total_candidates) || 0;
+    const approved = (summary && summary.approved_for_roadmap) || 0;
+    const blocked = (summary && summary.policy_blocked) || 0;
+    const execution = (summary && summary.implementation_authorized_count) || 0;
+    setText("cci-roadmap-count", total);
+    setText("cci-roadmap-approved-count", approved);
+    setText("cci-roadmap-blocked-count", blocked);
+    setText("cci-roadmap-execution-count", execution);
+
+    const items = payload && Array.isArray(payload.items) ? payload.items : [];
+    items.forEach((item) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(cell(item.subject_key));
+      const verdict = document.createElement("td");
+      verdict.appendChild(badge(item.verdict));
+      tr.appendChild(verdict);
+      tr.appendChild(cell(item.priority_score));
+      tr.appendChild(cell(item.impact_score));
+      tr.appendChild(cell(String(item.confidence) + " / " + item.confidence_band));
+      tr.appendChild(cell(item.reproducibility_state));
+      tr.appendChild(cell(item.estimated_cost_score));
+      tr.appendChild(cell(item.risk_score));
+      const policy = document.createElement("td");
+      policy.appendChild(badge(item.policy_state));
+      tr.appendChild(policy);
+      const status = document.createElement("td");
+      status.appendChild(badge(item.status));
+      tr.appendChild(status);
+      tr.appendChild(cell(item.implementation_authorized ? "ERROR" : "NO"));
+      tr.appendChild(cell(String((item.decisions || []).length)));
+      body.appendChild(tr);
+    });
+
+    const actionable = items.filter((item) =>
+      ["PENDING_REVIEW", "POLICY_BLOCKED", "DEFERRED"].includes(item.status)
+    );
+    replaceOptions(
+      "cci-roadmap-decision-candidate",
+      actionable,
+      (item) => item.id,
+      (item) => item.id + " · " + item.status + " · " + item.policy_state
+    );
+
+    if (execution !== 0) {
+      state.textContent = "Invariant violation: implementation authorization must remain zero.";
+      state.className = "form-error";
+    } else if (items.length) {
+      state.textContent = "Roadmap Queue readback ناجح؛ جميع المرشحين planning-only.";
+      state.className = "form-note text-emerald";
+    } else {
+      state.textContent = "لا توجد roadmap candidates بعد.";
+      state.className = "form-note";
+    }
+  }
+
   function renderSummary(summary) {
     setText("cci-total-sources", summary.total_sources || 0);
     setText("cci-current-sources", (summary.by_freshness_state || {}).CURRENT || 0);
@@ -495,6 +556,8 @@
         scores,
         deltaSummary,
         deltas,
+        roadmapSummary,
+        roadmapCandidates,
         me,
       ] = await Promise.all([
         api("/api/cci/summary"),
@@ -513,6 +576,8 @@
         api("/api/cci/scores?limit=100&offset=0"),
         api("/api/cci/deltas/summary"),
         api("/api/cci/deltas?limit=100&offset=0"),
+        api("/api/cci/roadmap-candidates/summary"),
+        api("/api/cci/roadmap-candidates?limit=100&offset=0"),
         api("/api/me"),
       ]);
       renderSummary(summary);
@@ -523,6 +588,7 @@
       renderBenchmarks(benchmarkSummary, benchmarkDefinitions, benchmarkRuns);
       renderScores(scoreSummary, scores, mappings);
       renderDeltas(deltaSummary, deltas);
+      renderRoadmap(roadmapSummary, roadmapCandidates);
       populateEvidenceSelectors(sources, allCapabilities);
       populateBenchmarkCapabilities(allCapabilities);
       setText("cci-root-count", String(roots.total || 0) + " OVP roots");
@@ -539,12 +605,17 @@
       const scoreHint = byId("cci-score-admin-hint");
       const freshnessForm = byId("cci-freshness-form");
       const freshnessHint = byId("cci-freshness-admin-hint");
+      const roadmapGenerateForm = byId("cci-roadmap-generate-form");
+      const roadmapDecisionForm = byId("cci-roadmap-decision-form");
+      const roadmapHint = byId("cci-roadmap-admin-hint");
       if (sourceForm) sourceForm.hidden = !admin;
       if (evidenceForm) evidenceForm.hidden = !admin;
       if (benchmarkDefinitionForm) benchmarkDefinitionForm.hidden = !admin;
       if (benchmarkRunForm) benchmarkRunForm.hidden = !admin;
       if (scoreForm) scoreForm.hidden = !admin;
       if (freshnessForm) freshnessForm.hidden = !admin;
+      if (roadmapGenerateForm) roadmapGenerateForm.hidden = !admin;
+      if (roadmapDecisionForm) roadmapDecisionForm.hidden = !admin;
       if (sourceHint) {
         sourceHint.textContent = admin
           ? "التسجيل Admin-only؛ التسجيل لا يعني أن المصدر تم التحقق منه."
@@ -569,6 +640,11 @@
         freshnessHint.textContent = admin
           ? "Freshness sweep محلي ومحكوم؛ لا يجلب مصادر ولا ينفذ revalidation خارجياً."
           : "Delta Timeline للقراءة؛ تشغيل freshness sweep يتطلب Admin.";
+      }
+      if (roadmapHint) {
+        roadmapHint.textContent = admin
+          ? "القرار بشري وتخطيطي فقط؛ PolicyGate لا يمنح engineering execution authority."
+          : "Roadmap Queue للقراءة؛ التوليد والقرارات يتطلبان Admin.";
       }
     } catch (error) {
       const message = String(error.message || error);
@@ -784,6 +860,69 @@
     }
   }
 
+  async function submitRoadmapGenerate(event) {
+    event.preventDefault();
+    const state = byId("cci-roadmap-state");
+    if (!window.confirm(
+      "توليد roadmap candidates من الأدلة الحالية؟ لن يمنح ذلك أي صلاحية تنفيذ هندسي."
+    )) return;
+    try {
+      const result = await api("/api/cci/roadmap-candidates/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (state) {
+        state.textContent = (
+          "Roadmap generation: generated=" + result.generated
+          + " · deduplicated=" + result.deduplicated
+          + " · implementation_authorized=0"
+        );
+        state.className = "form-note text-emerald";
+      }
+      await load();
+    } catch (error) {
+      if (state) {
+        state.textContent = "فشل توليد roadmap candidates: " + String(error.message || error);
+        state.className = "form-error";
+      }
+    }
+  }
+
+  async function submitRoadmapDecision(event) {
+    event.preventDefault();
+    const state = byId("cci-roadmap-state");
+    const candidateId = byId("cci-roadmap-decision-candidate").value;
+    const decision = byId("cci-roadmap-decision").value;
+    if (!candidateId) return;
+    if (!window.confirm(
+      "حفظ القرار " + decision + "؟ هذا قرار roadmap فقط ولا يصرح بالتنفيذ الهندسي."
+    )) return;
+    try {
+      await api(
+        "/api/cci/roadmap-candidates/" + encodeURIComponent(candidateId) + "/decision",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            decision,
+            rationale: byId("cci-roadmap-rationale").value,
+          }),
+        }
+      );
+      if (state) {
+        state.textContent = "تم حفظ القرار البشري؛ implementation_authorized بقي false.";
+        state.className = "form-note text-emerald";
+      }
+      await load();
+    } catch (error) {
+      if (state) {
+        state.textContent = "رفض/فشل القرار: " + String(error.message || error);
+        state.className = "form-error";
+      }
+    }
+  }
+
   function bind() {
     const tab = byId("tab-btn-cci");
     if (tab) tab.addEventListener("click", () => void load());
@@ -808,6 +947,14 @@
     const freshnessForm = byId("cci-freshness-form");
     if (freshnessForm) {
       freshnessForm.addEventListener("submit", submitFreshnessSweep);
+    }
+    const roadmapGenerateForm = byId("cci-roadmap-generate-form");
+    if (roadmapGenerateForm) {
+      roadmapGenerateForm.addEventListener("submit", submitRoadmapGenerate);
+    }
+    const roadmapDecisionForm = byId("cci-roadmap-decision-form");
+    if (roadmapDecisionForm) {
+      roadmapDecisionForm.addEventListener("submit", submitRoadmapDecision);
     }
     const scoreDetail = byId("cci-score-detail-select");
     if (scoreDetail) {
