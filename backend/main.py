@@ -73,6 +73,7 @@ from backend.auth import (
     validate_csrf_token,
     verify_password,
 )
+from backend.cci.api import build_cci_router
 from backend.collectors.base import stable_id
 from backend.collectors.stealer_ingest import parse_stealer_text
 from backend.config import ConfigError, Settings, load_settings
@@ -670,6 +671,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         prefix="/api",
         dependencies=[Depends(auth), Depends(rate_limit)],
     )
+
+    api.include_router(build_cci_router(db))
 
     @api.get("/providers")
     async def provider_status():

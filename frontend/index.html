@@ -67,6 +67,10 @@
             <span class="nav-icon" aria-hidden="true">🏢</span>
             <span class="nav-text">إدارة الأصول</span>
           </button>
+          <button class="nav-item-btn" id="tab-btn-cci" data-target="tab-cci" data-title="استخبارات القدرات التنافسية">
+            <span class="nav-icon" aria-hidden="true">🧭</span>
+            <span class="nav-text">CCI — سجل المصادر</span>
+          </button>
           <button class="nav-item-btn" id="tab-btn-integrations" data-target="tab-integrations" data-title="التكاملات">
             <span class="nav-icon" aria-hidden="true">🔗</span>
             <span class="nav-text">التكاملات وWebhooks</span>
@@ -457,6 +461,126 @@
           </div>
         </section>
 
+        <section class="tab-pane" id="tab-cci">
+          <div class="cyber-panel glow-border">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <span class="panel-tag">CCI_PHASE_1</span>
+                <h2>سجل المصادر المرجعية</h2>
+              </div>
+              <div>
+                <span class="badge badge-cyan" id="cci-schema-version">SQLite v—</span>
+                <button class="btn-xs btn-outline" id="btn-refresh-cci" type="button">تحديث</button>
+              </div>
+            </div>
+
+            <p class="report-note">
+              التسجيل يحفظ metadata والهوية والسياسة فقط؛ ولا يعني أن المصدر قُرئ أو تحقق أو أصبح دليلاً.
+            </p>
+
+            <div class="report-grid">
+              <div class="report-card metric-card">
+                <h4>إجمالي المصادر</h4>
+                <div class="metric-val text-cyan" id="cci-total-sources">0</div>
+              </div>
+              <div class="report-card metric-card">
+                <h4>Current</h4>
+                <div class="metric-val text-emerald" id="cci-current-sources">0</div>
+              </div>
+              <div class="report-card metric-card">
+                <h4>Stale</h4>
+                <div class="metric-val text-amber" id="cci-stale-sources">0</div>
+              </div>
+              <div class="report-card metric-card">
+                <h4>Unavailable</h4>
+                <div class="metric-val text-red" id="cci-unavailable-sources">0</div>
+              </div>
+            </div>
+
+            <div class="assets-management-layout">
+              <div class="cyber-panel">
+                <h3>تسجيل مصدر</h3>
+                <p class="form-note" id="cci-admin-hint">إضافة المصادر تتطلب صلاحية Admin.</p>
+                <form class="asset-add-form" id="cci-source-form" hidden>
+                  <div class="form-row">
+                    <div class="form-field">
+                      <label for="cci-source-name">الاسم الكانوني</label>
+                      <input id="cci-source-name" class="cyber-input" required maxlength="200" autocomplete="off">
+                    </div>
+                    <div class="form-field">
+                      <label for="cci-source-reference">Canonical reference</label>
+                      <input id="cci-source-reference" class="cyber-input" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://example.com/docs">
+                    </div>
+                  </div>
+                  <div class="form-row">
+                    <div class="form-field">
+                      <label for="cci-source-type">نوع المصدر</label>
+                      <select id="cci-source-type" class="cyber-input">
+                        <option value="DOCUMENTATION">DOCUMENTATION</option>
+                        <option value="REPOSITORY">REPOSITORY</option>
+                        <option value="STANDARD">STANDARD</option>
+                        <option value="RESEARCH">RESEARCH</option>
+                        <option value="USER_SUPPLIED">USER_SUPPLIED</option>
+                        <option value="AUTHORIZED_ENVIRONMENT">AUTHORIZED_ENVIRONMENT</option>
+                        <option value="OTHER">OTHER</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="cci-access-class">Access class</label>
+                      <select id="cci-access-class" class="cyber-input">
+                        <option value="PUBLIC_PRIMARY">PUBLIC_PRIMARY</option>
+                        <option value="OPEN_SOURCE_LICENSED">OPEN_SOURCE_LICENSED</option>
+                        <option value="PUBLIC_STANDARD_RESEARCH">PUBLIC_STANDARD_RESEARCH</option>
+                        <option value="PUBLIC_SECONDARY">PUBLIC_SECONDARY</option>
+                        <option value="USER_SUPPLIED_LICENSED">USER_SUPPLIED_LICENSED</option>
+                        <option value="AUTHORIZED_OBSERVED_ENV">AUTHORIZED_OBSERVED_ENV</option>
+                        <option value="RESTRICTED_PROHIBITED">RESTRICTED_PROHIBITED</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="form-row">
+                    <div class="form-field">
+                      <label for="cci-license-identifier">License / rights identifier</label>
+                      <input id="cci-license-identifier" class="cyber-input" maxlength="200" autocomplete="off">
+                    </div>
+                    <div class="form-field">
+                      <label for="cci-provenance">Provenance</label>
+                      <input id="cci-provenance" class="cyber-input" required minlength="3" maxlength="2000" autocomplete="off">
+                    </div>
+                  </div>
+                  <div class="form-field">
+                    <label for="cci-source-notes">ملاحظات غير حساسة</label>
+                    <input id="cci-source-notes" class="cyber-input" maxlength="2000" autocomplete="off">
+                  </div>
+                  <button class="btn-cyber-primary" type="submit">تسجيل المصدر</button>
+                </form>
+                <p id="cci-source-state" class="form-note" role="status">لم يتم تحميل سجل المصادر بعد.</p>
+              </div>
+
+              <div class="cyber-panel">
+                <h3>Readback من SQLite</h3>
+                <div class="mitre-table-wrapper">
+                  <table class="cyber-table">
+                    <thead>
+                      <tr>
+                        <th>المصدر</th>
+                        <th>النوع</th>
+                        <th>Access</th>
+                        <th>Reference</th>
+                        <th>Health</th>
+                        <th>Freshness</th>
+                        <th>Policy</th>
+                        <th>Last successful read</th>
+                      </tr>
+                    </thead>
+                    <tbody id="cci-source-body"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section class="tab-pane" id="tab-integrations">
           <div class="integrations-grid">
             <div class="cyber-panel glow-border" id="provider-architecture-panel">
@@ -630,6 +754,7 @@
 
   <script src="/static/app.js"></script>
   <script src="/static/adaptive.js"></script>
+  <script src="/static/cci.js"></script>
 </body>
 </html>
 

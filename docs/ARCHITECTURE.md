@@ -51,11 +51,11 @@ Request
 
 ## Persistence
 
-SQLite schema version **10** is the source of truth. Important tables include
+SQLite schema version **11** is the source of truth. Important tables include
 `assets`, `threats`, `stealers`, `iab_listings`, `scan_jobs`,
 `admin_users`, `sessions`, `login_attempts`, `api_keys`,
 `rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`, `dlq_tasks`, and
-`webhook_replay`, and `provider_deliveries`. Schema v10 also contains the active Adaptive Intelligence
+`webhook_replay`, `provider_deliveries`, `cci_sources`, and `cci_source_revisions`. Schema v11 preserves the active Adaptive Intelligence
 v1 state: `adaptive_runs`, `entities`, `relationships`, `observations`,
 `evidence_links`, `hypotheses`, `hypothesis_evidence`, `execution_policies`,
 `planner_candidates`, `planner_decisions`, and `planner_traces`. Provider delivery idempotency/readback is durable in the same SQLite SSOT.
@@ -65,6 +65,26 @@ hypotheses, planning, bounded execution, authenticated read models, restart
 reconstruction, and the explainable Adaptive Intelligence workspace. They do not
 replace the existing collector/risk tables or change the single-instance SQLite
 deployment contract.
+
+## CCI Phase 1 — Reference and Source Registry
+
+CCI Phase 1 adds only the persistence required for source identity:
+
+```text
+Admin registration
+  -> strict ReferenceSourceCreate contract
+  -> source-policy normalization
+  -> deterministic canonical-reference identity
+  -> cci_sources
+  -> immutable cci_source_revisions revision 1
+  -> authenticated API readback
+  -> Source Registry browser view
+```
+
+The registry is metadata-only: registration is not source verification, network retrieval, evidence extraction, or capability mapping. New sources default to `UNKNOWN` health/freshness unless the caller has evidence for another state. `RESTRICTED_PROHIBITED` is policy-blocked. HTTPS references are normalized and cannot contain credentials, credential-like query parameters, fragments, localhost, or non-global IP literals.
+
+Schema v11 is an additive transaction from v10. Existing tables and OVP 17/17 semantics are preserved. There is no CCI delete endpoint in Phase 1; source identity and revision history are retained. Evidence, ontology, benchmark, score, delta, and roadmap tables remain deferred to their own phases.
+
 
 SQLite uses WAL, foreign keys, busy timeout and `BEGIN IMMEDIATE`. Lock
 acquisition is retried before entering the transaction body; the write context

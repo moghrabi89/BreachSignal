@@ -320,7 +320,7 @@ BreachSignal/
 │   │       └── boundary_validator.py         # Session & CSRF boundary validator
 │   ├── auth.py                # Sessions, Argon2id, CSRF & single-admin logic
 │   ├── config.py              # Environment settings, validation & production guards
-│   ├── database.py            # SQLite WAL Schema v10, migrations & online backup
+│   ├── database.py            # SQLite WAL Schema v11, migrations & online backup
 │   ├── main.py                # FastAPI application factory, routes & TAXII endpoints
 │   ├── models.py              # Strict Pydantic domain models
 │   ├── security.py            # SSRF protection, HMAC signing & security headers
@@ -338,6 +338,10 @@ BreachSignal/
 ```
 
 ---
+
+## CCI Source Registry (Unreleased Phase 1)
+
+CCI Phase 1 adds an admin-governed, metadata-only Reference and Source Registry with deterministic source identity, license/provenance classification, honest `UNKNOWN/CURRENT/STALE` freshness semantics, source health state, immutable initial revision, SQLite restart readback, authenticated API routes, and a pure-DOM Source Registry workspace. Registration does not fetch or verify the external source.
 
 ## Version Release History
 

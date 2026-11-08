@@ -25,7 +25,7 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -456,6 +456,75 @@ CREATE INDEX IF NOT EXISTS idx_adaptive_grants_target_status
 """
 
 
+_CCI_V11_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS cci_sources (
+        id TEXT PRIMARY KEY,
+        natural_key TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        source_type TEXT NOT NULL CHECK (
+            source_type IN (
+                'DOCUMENTATION', 'REPOSITORY', 'STANDARD', 'RESEARCH',
+                'USER_SUPPLIED', 'AUTHORIZED_ENVIRONMENT', 'OTHER'
+            )
+        ),
+        access_class TEXT NOT NULL CHECK (
+            access_class IN (
+                'PUBLIC_PRIMARY', 'OPEN_SOURCE_LICENSED', 'PUBLIC_STANDARD_RESEARCH',
+                'PUBLIC_SECONDARY', 'USER_SUPPLIED_LICENSED',
+                'AUTHORIZED_OBSERVED_ENV', 'RESTRICTED_PROHIBITED'
+            )
+        ),
+        canonical_reference TEXT NOT NULL UNIQUE,
+        license_identifier TEXT NOT NULL DEFAULT '',
+        provenance TEXT NOT NULL,
+        health_state TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK (
+            health_state IN ('UNKNOWN', 'HEALTHY', 'DEGRADED', 'UNAVAILABLE', 'BLOCKED')
+        ),
+        freshness_state TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK (
+            freshness_state IN ('UNKNOWN', 'CURRENT', 'STALE', 'EXPIRED')
+        ),
+        policy_decision TEXT NOT NULL CHECK (
+            policy_decision IN ('ALLOW', 'ALLOW_WITH_RESTRICTIONS', 'BLOCK')
+        ),
+        policy_reason TEXT NOT NULL DEFAULT '',
+        last_successful_read_at TEXT,
+        last_checked_at TEXT,
+        fresh_until TEXT,
+        notes TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS cci_source_revisions (
+        id TEXT PRIMARY KEY,
+        source_id TEXT NOT NULL,
+        revision_no INTEGER NOT NULL CHECK (revision_no >= 1),
+        snapshot_sha256 TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (source_id) REFERENCES cci_sources(id) ON DELETE RESTRICT,
+        UNIQUE (source_id, revision_no)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_sources_access
+        ON cci_sources(access_class, created_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_sources_health_freshness
+        ON cci_sources(health_state, freshness_state, updated_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_source_revisions_source
+        ON cci_source_revisions(source_id, revision_no)
+    """,
+)
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -710,6 +779,22 @@ class Database:
                 if column not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
                     logger.info("migrated adaptive column %s.%s", table, column)
+
+        if current < 11:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for statement in _CCI_V11_STATEMENTS:
+                    conn.execute(statement)
+                conn.execute("PRAGMA user_version=11")
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            logger.info("database schema migrated from %s to 11 (CCI source registry)", current)
+            current = 11
 
         if current < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -3621,6 +3706,146 @@ class Database:
                 (ip, cutoff),
             ).fetchone()
         return int(row["c"] or 0)
+
+    # ------------------------------------------------------------------
+    # CCI reference/source registry
+    # ------------------------------------------------------------------
+    def create_cci_source(
+        self,
+        source: dict[str, Any],
+        revision: dict[str, Any],
+    ) -> dict[str, Any]:
+        with self._write() as conn:
+            conn.execute(
+                """
+                INSERT INTO cci_sources (
+                    id, natural_key, name, source_type, access_class,
+                    canonical_reference, license_identifier, provenance,
+                    health_state, freshness_state, policy_decision, policy_reason,
+                    last_successful_read_at, last_checked_at, fresh_until, notes,
+                    created_by, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    source["id"],
+                    source["natural_key"],
+                    source["name"],
+                    source["source_type"],
+                    source["access_class"],
+                    source["canonical_reference"],
+                    source.get("license_identifier", ""),
+                    source["provenance"],
+                    source.get("health_state", "UNKNOWN"),
+                    source.get("freshness_state", "UNKNOWN"),
+                    source["policy_decision"],
+                    source.get("policy_reason", ""),
+                    source.get("last_successful_read_at"),
+                    source.get("last_checked_at"),
+                    source.get("fresh_until"),
+                    source.get("notes", ""),
+                    source["created_by"],
+                    source["created_at"],
+                    source["updated_at"],
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO cci_source_revisions (
+                    id, source_id, revision_no, snapshot_sha256,
+                    snapshot_json, created_by, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    revision["id"],
+                    revision["source_id"],
+                    int(revision["revision_no"]),
+                    revision["snapshot_sha256"],
+                    revision["snapshot_json"],
+                    revision["created_by"],
+                    revision["created_at"],
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM cci_sources WHERE id = ?",
+                (source["id"],),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def get_cci_source(self, source_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM cci_sources WHERE id = ?",
+                (source_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_cci_sources(
+        self,
+        *,
+        access_class: str | None = None,
+        health_state: str | None = None,
+        freshness_state: str | None = None,
+        policy_decision: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        for column, value in (
+            ("access_class", access_class),
+            ("health_state", health_state),
+            ("freshness_state", freshness_state),
+            ("policy_decision", policy_decision),
+        ):
+            if value is not None:
+                clauses.append(f"{column} = ?")
+                params.append(value)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        bounded_limit = max(1, min(int(limit), 200))
+        bounded_offset = max(0, int(offset))
+        with self._read() as conn:
+            total_row = conn.execute(
+                "SELECT COUNT(*) FROM cci_sources" + where,
+                tuple(params),
+            ).fetchone()
+            rows = conn.execute(
+                "SELECT * FROM cci_sources"
+                + where
+                + " ORDER BY created_at DESC, id LIMIT ? OFFSET ?",
+                (*params, bounded_limit, bounded_offset),
+            ).fetchall()
+        return [dict(row) for row in rows], int(total_row[0] if total_row else 0)
+
+    def list_cci_source_revisions(self, source_id: str) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM cci_source_revisions
+                WHERE source_id = ?
+                ORDER BY revision_no ASC
+                """,
+                (source_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def cci_source_summary(self) -> dict[str, Any]:
+        with self._read() as conn:
+            total = int(conn.execute("SELECT COUNT(*) FROM cci_sources").fetchone()[0])
+
+            def grouped(column: str) -> dict[str, int]:
+                rows = conn.execute(
+                    f"SELECT {column}, COUNT(*) AS count FROM cci_sources GROUP BY {column}"
+                ).fetchall()
+                return {str(row[0]): int(row[1]) for row in rows}
+
+            return {
+                "total_sources": total,
+                "by_access_class": grouped("access_class"),
+                "by_health_state": grouped("health_state"),
+                "by_freshness_state": grouped("freshness_state"),
+                "by_policy_decision": grouped("policy_decision"),
+                "schema_version": SCHEMA_VERSION,
+            }
 
     # ------------------------------------------------------------------
     # SQLite integrity check

@@ -2,9 +2,20 @@
 
 All notable changes to BreachSignal are documented here.
 
-## [Unreleased] — CCI v1 Phase 0 — Governance Freeze — CLOSED / PASS
+## [Unreleased] — Competitive Capability Intelligence (CCI) v1
 
-### Governance / SSOT Package
+### Phase 1 — Reference and Source Registry
+- Added strict CCI source contracts for source type, access class, policy decision, health, freshness, provenance, and licensing/rights metadata.
+- Added deterministic canonical-reference normalization and policy enforcement: restricted sources are blocked; credentials/credential-like URL parameters, localhost/non-global IP literals, fragments, and non-HTTPS external references are rejected.
+- Added SQLite Schema v11 with transactional additive migration for `cci_sources` and immutable `cci_source_revisions`; no future-phase CCI tables were created early.
+- Added admin-only `POST /api/cci/sources`, authenticated list/detail/summary read APIs, duplicate-conflict handling, and audit-chain mutation records.
+- Added a pure-DOM CCI Source Registry workspace with loading/empty/error states, admin registration confirmation, and SQLite readback.
+- Added deterministic migration, persistence/restart, RBAC/API, static frontend, and Chromium E2E coverage for create → persist → reload/readback.
+- Source registration remains metadata-only: it never implies source health, freshness, capability truth, or successful retrieval.
+
+### Phase 0 — Governance Freeze — CLOSED / PASS
+
+#### Governance / SSOT Package
 - Bound CCI v1 to the canonical v1.10.1 executable baseline and the existing Evidence Graph, Deterministic Planner, PolicyGate, Provider Registry, SQLite SSOT, audit chain, and readback model.
 - Added the approved End-to-End CCI execution plan plus Phase 0 checklist, architecture, source policy, ontology, and deterministic benchmark catalog.
 - Froze source-access classes, claim/verdict vocabulary, confidence/freshness rules, contradiction-first handling, ACRIP three-independent-no-yield saturation rule, initial reference set, migration/rollback policy, and threat model.

@@ -323,3 +323,48 @@ Next authorized action = Phase 1 — Reference and Source Registry
 ```
 
 Phase 1 may begin from this frozen governance state; it must not weaken any Phase 0 invariant.
+
+
+---
+
+## 15. Phase 1 — Reference and Source Registry
+
+**Execution status:** IMPLEMENTED — CLOSURE PENDING VERIFICATION / DRIVE READBACK  
+**Entry HEAD:** `1d5c0bd29e57dcd97bf1bb3108250b833432c67d`  
+**Target schema:** SQLite v11  
+**Scope discipline:** source registry only; no Phase 2 ontology runtime and no Phase 3 evidence extraction.
+
+### Implemented deliverables
+
+- Strict `ReferenceSource` / `ReferenceSourceCreate` contracts with `extra=forbid`.
+- `SourceAccessClass`, source type, policy decision, health, and freshness enums.
+- Deterministic canonical-reference normalization and source IDs.
+- Metadata-only policy gate: `RESTRICTED_PROHIBITED` blocked; public secondary/user-supplied/authorized sources preserved with restrictions.
+- SQLite v11 additive transaction: `cci_sources` + `cci_source_revisions` only.
+- Revision 1 snapshot SHA-256 for every registered source.
+- Admin-only source creation plus authenticated summary/list/detail API.
+- Audit event `CCI_SOURCE_REGISTERED` for every successful mutation.
+- Pure-DOM CCI Source Registry view; no `innerHTML`/eval and no secret/raw evidence rendering.
+- Create → persist → restart API readback test and create → UI → reload readback Chromium scenario.
+
+### ACRIP identity note
+
+Phase 1 preserves the Phase 0 reference cohort as historical planning evidence but applies identity-before-dedupe to current records. For example, the old label “OWASP ZAP” is not treated as the current canonical identity; source registration should use the current official project identity and may retain historical names only as provenance/notes.
+
+### Retention / deletion rule
+
+Phase 1 has **no delete endpoint**. Source identity and revision history are retained until a later explicitly governed retention/deactivation policy exists. This prevents silent evidence-history destruction.
+
+### Exit gate
+
+```text
+create
+→ persist
+→ restart
+→ API readback
+→ UI readback
+→ docs/Drive readback
+→ CLOSED / PASS
+```
+
+Current closure state: PENDING compatible verification and canonical Drive readback.

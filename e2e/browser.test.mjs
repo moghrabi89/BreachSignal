@@ -221,6 +221,34 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   await page.click('[data-action="test-webhook"][data-integration="Slack"]');
   await page.waitForSelector(".toast.critical", { timeout: 5_000 });
 
+  // --- CCI Phase 1 Source Registry: create -> UI readback -> reload readback ---
+  await page.click('[data-target="tab-cci"]');
+  await page.waitForSelector("#cci-source-form:not([hidden])", { timeout: 10_000 });
+  await page.fill("#cci-source-name", "E2E Public Reference");
+  await page.fill("#cci-source-reference", "https://example.com/cci-e2e");
+  await page.fill("#cci-provenance", "Deterministic browser Phase 1 fixture");
+  page.once("dialog", async (dialog) => {
+    await dialog.accept();
+  });
+  await page.click('#cci-source-form button[type="submit"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-source-body tr").length === 1,
+    null,
+    { timeout: 10_000 }
+  );
+  assert.match(await page.textContent("#cci-source-body"), /E2E Public Reference/);
+  assert.match(await page.textContent("#cci-source-body"), /UNKNOWN/);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#identity-box:not([hidden])", { timeout: 15_000 });
+  await page.click('[data-target="tab-cci"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-source-body tr").length === 1,
+    null,
+    { timeout: 10_000 }
+  );
+  assert.match(await page.textContent("#cci-source-body"), /E2E Public Reference/);
+
   // --- Reports Controls ---
   await page.click('[data-target="tab-reports"]');
   await page.evaluate(() => {
@@ -236,6 +264,7 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     "tab-stealers",
     "tab-iab",
     "tab-assets",
+    "tab-cci",
     "tab-integrations",
     "tab-reports",
   ];

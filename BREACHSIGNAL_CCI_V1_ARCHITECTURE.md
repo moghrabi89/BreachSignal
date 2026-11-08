@@ -120,3 +120,23 @@ The ACRIP three-independent-no-yield branch stop rule is adopted, but only after
 ## 8. Phase 0 non-goals
 
 No runtime CCI API, UI, schema migration, source network activity, benchmark execution, or roadmap automation is implemented in this phase.
+
+
+## 9. Phase 1 implementation addendum
+
+Phase 1 advances the source-identity persistence boundary to SQLite Schema v11 and activates only:
+
+- `backend/cci/contracts.py`;
+- `backend/cci/source_policy.py`;
+- `backend/cci/registry.py`;
+- `backend/cci/api.py`;
+- `cci_sources`;
+- `cci_source_revisions`;
+- `/api/cci/summary`;
+- `/api/cci/sources`;
+- `/api/cci/sources/{source_id}`;
+- the Source Registry frontend view.
+
+No source fetcher, evidence extractor, ontology runtime, mapper, benchmark runner, scoring service, delta scheduler, or roadmap workflow is activated in Phase 1.
+
+The v10 -> v11 CCI migration is additive and transaction-bound. Source revision 1 is immutable, source canonical references are unique, and source deletion is deliberately unavailable. Registration records metadata and policy state only; it is not verification.

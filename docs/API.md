@@ -1,4 +1,4 @@
-# API Reference — BreachSignal 1.1.1
+# API Reference — BreachSignal 1.10.1
 
 Base URL in local development: `http://127.0.0.1:8000`
 
@@ -311,6 +311,21 @@ Response shape (abridged):
 additive summaries of the persisted adaptive cycle. Planner selection remains
 distinct from collector execution; the `adaptive_run.selected_actions` records
 the bounded Phase 5 executions that actually occurred.
+
+## CCI Phase 1 — Reference and Source Registry
+
+Phase 1 adds an authenticated metadata registry. Registration **does not fetch, verify, benchmark, or trust a source**; health and freshness remain `UNKNOWN` unless separately evidenced.
+
+| Route | Role | Purpose |
+|---|---|---|
+| `GET /api/cci/summary` | authenticated | Source counts by access/health/freshness/policy plus schema version |
+| `GET /api/cci/sources` | authenticated | Paginated source registry with bounded enum filters |
+| `POST /api/cci/sources` | admin only | Register source metadata and immutable revision 1 |
+| `GET /api/cci/sources/{source_id}` | authenticated | Read one persisted source |
+
+`POST /api/cci/sources` uses strict Pydantic contracts (`extra=forbid`), emits `CCI_SOURCE_REGISTERED` to the audit chain, rejects duplicate canonical references with `409`, and blocks `RESTRICTED_PROHIBITED` sources. Canonical references accept HTTPS or a bounded `urn:breachsignal:` form for authorized/user-supplied material; embedded credentials, credential-like query parameters, localhost, non-global IP literals, and URL fragments are rejected.
+
+Source records preserve access class, source type, license/rights identifier, provenance, policy decision, health state, freshness state, last-successful-read metadata, actor, and timestamps. The Phase 1 registry has no delete endpoint; source identity/revision history is retained until a later governed retention policy explicitly supersedes it.
 
 ## Adaptive Intelligence read API
 

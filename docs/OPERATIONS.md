@@ -150,7 +150,7 @@ Remove-Item -Recurse -Force legacy
 ## 7. Schema migrations
 
 Migrations are additive and automatic at startup, driven by
-`PRAGMA user_version` (current schema version: 10). Before upgrading:
+`PRAGMA user_version` (current schema version: 11). Before upgrading:
 
 1. back up the database and audit log;
 2. stop the service;
@@ -159,6 +159,13 @@ Migrations are additive and automatic at startup, driven by
 5. run `/api/audit/verify` and a demo scan.
 
 There is no downgrade path. Restore the backup to roll back.
+
+### CCI Phase 1 migration
+
+Schema v11 adds `cci_sources` and `cci_source_revisions` only. The v10 -> v11 CCI DDL runs inside an explicit `BEGIN IMMEDIATE` transaction and advances `PRAGMA user_version` only after both tables and indexes are created. Rollback is transaction rollback before commit; operational rollback after a successful migration remains restore-from-verified-backup.
+
+The registry is append-only in Phase 1: there is no delete endpoint and revision 1 is retained for source-identity readback.
+
 
 ## 8. Key rotation
 
