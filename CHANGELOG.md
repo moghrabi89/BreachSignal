@@ -2,6 +2,15 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.9.2] — 2026-11-08
+
+### Configuration Parity Hardening
+- Eliminated stale runtime version drift: the default APP_VERSION now resolves from canonical pyproject.toml metadata in a source checkout and falls back to installed package metadata when packaged.
+- Expanded .env.example from 32 documented variables to the complete 48-variable configuration surface, including adaptive-engine bounds, scan queue/concurrency, runtime identity, DEMO_TARGET_ALLOWLIST, FRONTEND_DIR, and RATE_LIMIT_BACKEND.
+- Added regression coverage that fails if backend/config.py gains a supported environment variable that .env.example does not document.
+- Added a version-regression assertion binding Settings().version to the canonical project version.
+- Canonical validation: 420/420 tests PASS, 88% coverage, Ruff PASS, MyPy 70/0, Security/SBOM/Browser/Container PASS on CI 42454761081 before the release-version bump.
+
 ## [1.9.1] — 2026-11-08
 
 ### Connected Advanced Production-Chain Acceptance
