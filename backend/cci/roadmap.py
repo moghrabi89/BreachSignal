@@ -534,7 +534,7 @@ class RoadmapCandidateService:
             ).fetchone()[0]
         )
         decision_key = hashlib.sha256(
-            f"{candidate_id}:{sequence_no}:{decision.value}".encode("utf-8")
+            f"{candidate_id}:{sequence_no}:{decision.value}".encode()
         ).hexdigest()
         decision_id = f"cci-decision-{decision_key[:20]}"
         conn.execute(
