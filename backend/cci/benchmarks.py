@@ -59,38 +59,42 @@ class BenchmarkRegistryService:
 
     @staticmethod
     def _definition(row: dict[str, Any]) -> BenchmarkDefinition:
-        return BenchmarkDefinition(
-            id=str(row["id"]),
-            natural_key=str(row["natural_key"]),
-            name=str(row["name"]),
-            reference_capability_id=str(row["reference_capability_id"]),
-            breachsignal_capability_id=str(row["breachsignal_capability_id"]),
-            dimension=str(row["dimension"]),
-            direction=str(row["direction"]),
-            tolerance=float(row["tolerance"]),
-            expected_outcome=str(row["expected_outcome"]),
-            fixture_id=str(row["fixture_id"]),
-            fixture_version=int(row["fixture_version"]),
-            fixture_sha256=str(row["fixture_sha256"]),
-            sample_count=int(row["sample_count"]),
-            unit=str(row["unit"]),
-            config_sha256=str(row["config_sha256"]),
-            scope_note=str(row["scope_note"]),
-            created_by=str(row["created_by"]),
-            created_at=str(row["created_at"]),
+        return BenchmarkDefinition.model_validate(
+            {
+                "id": str(row["id"]),
+                "natural_key": str(row["natural_key"]),
+                "name": str(row["name"]),
+                "reference_capability_id": str(row["reference_capability_id"]),
+                "breachsignal_capability_id": str(row["breachsignal_capability_id"]),
+                "dimension": str(row["dimension"]),
+                "direction": str(row["direction"]),
+                "tolerance": float(row["tolerance"]),
+                "expected_outcome": str(row["expected_outcome"]),
+                "fixture_id": str(row["fixture_id"]),
+                "fixture_version": int(row["fixture_version"]),
+                "fixture_sha256": str(row["fixture_sha256"]),
+                "sample_count": int(row["sample_count"]),
+                "unit": str(row["unit"]),
+                "config_sha256": str(row["config_sha256"]),
+                "scope_note": str(row["scope_note"]),
+                "created_by": str(row["created_by"]),
+                "created_at": str(row["created_at"]),
+            }
         )
 
     @staticmethod
     def _result(row: dict[str, Any]) -> BenchmarkResult:
-        return BenchmarkResult(
-            outcome=str(row["outcome"]),
-            reference_value=float(row["reference_value"]),
-            breachsignal_value=float(row["breachsignal_value"]),
-            delta=float(row["delta"]),
-            tolerance=float(row["tolerance"]),
-            expected_outcome=str(row["expected_outcome"]),
-            expected_outcome_match=bool(row["expected_outcome_match"]),
-            result_sha256=str(row["result_sha256"]),
+        return BenchmarkResult.model_validate(
+            {
+                "outcome": str(row["outcome"]),
+                "reference_value": float(row["reference_value"]),
+                "breachsignal_value": float(row["breachsignal_value"]),
+                "delta": float(row["delta"]),
+                "tolerance": float(row["tolerance"]),
+                "expected_outcome": str(row["expected_outcome"]),
+                "expected_outcome_match": bool(row["expected_outcome_match"]),
+                "result_sha256": str(row["result_sha256"]),
+            }
         )
 
     @classmethod
@@ -100,19 +104,21 @@ class BenchmarkRegistryService:
             if run["reproduced_against_run_id"] is not None
             else None
         )
-        return BenchmarkRun(
-            id=str(run["id"]),
-            benchmark_id=str(run["benchmark_id"]),
-            idempotency_key=str(run["idempotency_key"]),
-            status=str(run["status"]),
-            config_sha256=str(run["config_sha256"]),
-            result_sha256=str(run["result_sha256"]),
-            reproduced_against_run_id=reproduced,
-            reproducible=reproduced is not None,
-            result=cls._result(result),
-            created_by=str(run["created_by"]),
-            created_at=str(run["created_at"]),
-            completed_at=str(run["completed_at"]),
+        return BenchmarkRun.model_validate(
+            {
+                "id": str(run["id"]),
+                "benchmark_id": str(run["benchmark_id"]),
+                "idempotency_key": str(run["idempotency_key"]),
+                "status": str(run["status"]),
+                "config_sha256": str(run["config_sha256"]),
+                "result_sha256": str(run["result_sha256"]),
+                "reproduced_against_run_id": reproduced,
+                "reproducible": reproduced is not None,
+                "result": cls._result(result),
+                "created_by": str(run["created_by"]),
+                "created_at": str(run["created_at"]),
+                "completed_at": str(run["completed_at"]),
+            }
         )
 
     def register(

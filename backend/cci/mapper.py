@@ -145,7 +145,7 @@ class CapabilityMappingService:
                 else None
             ),
             created_by=str(row["created_by"]),
-            created_at=str(row["created_at"]),
+            created_at=datetime.fromisoformat(str(row["created_at"])),
         )
 
     def _evidence(
