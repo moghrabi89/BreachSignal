@@ -45,6 +45,7 @@ XSS_VALIDATOR_COLLECTOR = "XssValidator"
 SSTI_VALIDATOR_COLLECTOR = "SstiValidator"
 SSRF_VALIDATOR_COLLECTOR = "SsrfValidator"
 LFI_VALIDATOR_COLLECTOR = "LfiValidator"
+RFI_VALIDATOR_COLLECTOR = "RfiValidator"
 CMD_VALIDATOR_COLLECTOR = "CommandInjectionValidator"
 API_INPUT_VALIDATOR_COLLECTOR = "ApiInputValidator"
 GQL_VALIDATOR_COLLECTOR = "GraphqlInputValidator"
@@ -142,6 +143,7 @@ class RuleRegistry:
         "VALIDATE_SSTI",
         "VALIDATE_SSRF",
         "VALIDATE_FILE_INCLUSION",
+        "VALIDATE_REMOTE_FILE_INCLUSION",
         "VALIDATE_COMMAND_INJECTION",
         "VALIDATE_API_INPUT",
         "VALIDATE_GRAPHQL_INPUT",
@@ -671,6 +673,27 @@ class RuleRegistry:
                         expected_information_gain=20.0 if not no_delta else 4.0,
                         execution_cost=5.0,
                         policy_risk=2.0,
+                        policy_class="DAST_INJECTION_VALIDATION",
+                    )
+                )
+                generated.append(
+                    RuleCandidate(
+                        rule_id="VALIDATE_REMOTE_FILE_INCLUSION",
+                        trigger=(
+                            "File/include parameter observed; execute only when a controlled "
+                            "remote canary is present in ephemeral runtime context"
+                        ),
+                        action_type="VALIDATE_REMOTE_FILE_INCLUSION",
+                        collector_name=RFI_VALIDATOR_COLLECTOR,
+                        target=target,
+                        hypothesis_id=str(hypothesis["id"]),
+                        target_entity_id=self._entity_id(snapshot, "APPLICATION", target)
+                        or self._entity_id(snapshot, "DOMAIN", target),
+                        evidence_strength=confidence * 25.0,
+                        novelty=22.0 if not no_delta else 2.0,
+                        expected_information_gain=24.0 if not no_delta else 4.0,
+                        execution_cost=6.0,
+                        policy_risk=3.0,
                         policy_class="DAST_INJECTION_VALIDATION",
                     )
                 )

@@ -92,6 +92,7 @@ from backend.adaptive.workers.sqli_validator import (
 )
 from backend.adaptive.workers.ssti_ssrf_lfi_validators import (
     collect_lfi_validation,
+    collect_rfi_validation,
     collect_ssrf_validation,
     collect_ssti_validation,
 )
@@ -346,6 +347,7 @@ ADAPTIVE_SAFE_COLLECTORS: dict[str, tuple[Collector, int]] = {
     "SstiValidator": (collect_ssti_validation, 8),
     "SsrfValidator": (collect_ssrf_validation, 8),
     "LfiValidator": (collect_lfi_validation, 8),
+    "RfiValidator": (collect_rfi_validation, 8),
     "CommandInjectionValidator": (collect_command_injection_validation, 8),
     "ApiInputValidator": (collect_api_input_validation, 8),
     "GraphqlInputValidator": (collect_graphql_input_validation, 8),

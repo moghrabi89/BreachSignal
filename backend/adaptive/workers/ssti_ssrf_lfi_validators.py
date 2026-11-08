@@ -4,7 +4,7 @@ Phase 5 implements:
 1. SstiValidator: Harmless deterministic math evaluations ({{7*7}} -> 49), distinguishing literal reflection from template evaluation.
 2. SsrfValidator: Bounded controlled callback / fixture verification without attacking cloud metadata.
 3. LfiValidator: Seeded fixture file traversal without touching sensitive OS files on arbitrary targets.
-4. Deterministic negative controls for every family.
+4. RfiValidator: operator-controlled remote canary inclusion with exact marker proof.\n5. Deterministic negative controls for every family.
 """
 
 from __future__ import annotations
@@ -504,6 +504,164 @@ class LfiValidator:
 
 
 # ---------------------------------------------------------------------------
+# 4. Remote File Inclusion Validator
+# ---------------------------------------------------------------------------
+
+
+class RfiValidator(LfiValidator):
+    """Prove remote file inclusion only with an explicitly controlled remote canary."""
+
+    def validate_parameter(
+        self,
+        base_url: str,
+        param: InputParameter,
+        *,
+        rfi_probe_url: str,
+        rfi_canary_marker: str,
+        http_method: str = "GET",
+        headers: dict[str, str] | None = None,
+        auth_context_id: str | None = None,
+    ) -> InjectionEvidence:
+        del auth_context_id
+        observations: list[ValidationObservation] = []
+        hdrs = headers or {}
+        probe = urlparse(rfi_probe_url)
+        target = urlparse(base_url)
+        if (
+            probe.scheme not in {"http", "https"}
+            or not probe.netloc
+            or probe.username
+            or probe.password
+            or not rfi_canary_marker.strip()
+        ):
+            return InjectionEvidence.create(
+                family=InjectionFamily.LFI_RFI,
+                verdict=ExploitabilityVerdict.INSUFFICIENT_EVIDENCE,
+                confidence=0.0,
+                proof_summary="RFI validation requires an absolute controlled HTTP(S) canary URL and marker.",
+                stop_reason="RFI_CANARY_INVALID",
+            )
+
+        target_port = target.port or (443 if target.scheme == "https" else 80)
+        probe_port = probe.port or (443 if probe.scheme == "https" else 80)
+        same_origin = (
+            target.scheme.lower(),
+            (target.hostname or "").lower(),
+            target_port,
+        ) == (
+            probe.scheme.lower(),
+            (probe.hostname or "").lower(),
+            probe_port,
+        )
+        if same_origin:
+            return InjectionEvidence.create(
+                family=InjectionFamily.LFI_RFI,
+                verdict=ExploitabilityVerdict.INSUFFICIENT_EVIDENCE,
+                confidence=0.0,
+                proof_summary="RFI canary must be remote from the target origin.",
+                stop_reason="RFI_CANARY_NOT_REMOTE",
+            )
+
+        # Reserved .invalid is the negative control: it cannot identify an operator resource.
+        control_value = "https://breachsignal-rfi-control.invalid/not-present.txt"
+        control_url = self._inject_param(base_url, param, control_value)
+        try:
+            status_ctrl, hdr_ctrl, body_ctrl, elapsed_ctrl = self.request_executor(
+                control_url, method=http_method, headers=hdrs
+            )
+        except Exception as exc:
+            return InjectionEvidence.create(
+                family=InjectionFamily.LFI_RFI,
+                verdict=ExploitabilityVerdict.INSUFFICIENT_EVIDENCE,
+                confidence=0.0,
+                proof_summary=f"RFI negative control request failed: {exc}",
+                stop_reason="RFI_BASELINE_FAILED",
+            )
+
+        observations.append(
+            ValidationObservation.create(
+                request_id="rfi-control",
+                status_code=status_ctrl,
+                elapsed_ms=elapsed_ctrl,
+                response_headers=hdr_ctrl,
+                body_snippet=body_ctrl[:500],
+                execution_marker_found=rfi_canary_marker in body_ctrl,
+            )
+        )
+        if rfi_canary_marker in body_ctrl:
+            return InjectionEvidence.create(
+                family=InjectionFamily.LFI_RFI,
+                verdict=ExploitabilityVerdict.INSUFFICIENT_EVIDENCE,
+                confidence=0.0,
+                proof_summary="RFI canary marker was already present in the negative-control response.",
+                observations=observations,
+                stop_reason="RFI_BASELINE_CONTAMINATED",
+            )
+
+        probe_request_url = self._inject_param(base_url, param, rfi_probe_url)
+        try:
+            status_probe, hdr_probe, body_probe, elapsed_probe = self.request_executor(
+                probe_request_url, method=http_method, headers=hdrs
+            )
+        except Exception as exc:
+            return InjectionEvidence.create(
+                family=InjectionFamily.LFI_RFI,
+                verdict=ExploitabilityVerdict.INSUFFICIENT_EVIDENCE,
+                confidence=0.2,
+                proof_summary=f"RFI controlled-canary probe failed: {exc}",
+                observations=observations,
+                stop_reason="RFI_PROBE_FAILED",
+            )
+
+        marker_found = rfi_canary_marker in body_probe
+        observations.append(
+            ValidationObservation.create(
+                request_id="rfi-controlled-remote-canary",
+                status_code=status_probe,
+                elapsed_ms=elapsed_probe,
+                response_headers=hdr_probe,
+                body_snippet=body_probe[:500],
+                execution_marker_found=marker_found,
+            )
+        )
+        if marker_found:
+            return InjectionEvidence.create(
+                family=InjectionFamily.LFI_RFI,
+                verdict=ExploitabilityVerdict.CONFIRMED,
+                confidence=0.95,
+                proof_summary=(
+                    "Remote File Inclusion confirmed: target response contained the exact "
+                    "operator-controlled remote canary marker after the remote URL was supplied "
+                    f"through parameter '{param.name}'."
+                ),
+                observations=observations,
+                negative_control_passed=True,
+                stop_reason="STOP_ON_PROOF_RFI_REMOTE_CONTENT_INCLUDED",
+            )
+
+        if status_probe <= 0 or status_probe >= 500:
+            return InjectionEvidence.create(
+                family=InjectionFamily.LFI_RFI,
+                verdict=ExploitabilityVerdict.INSUFFICIENT_EVIDENCE,
+                confidence=0.1,
+                proof_summary=f"RFI probe returned unusable HTTP {status_probe}; no conclusion.",
+                observations=observations,
+                negative_control_passed=True,
+                stop_reason="RFI_PROBE_UNUSABLE",
+            )
+
+        return InjectionEvidence.create(
+            family=InjectionFamily.LFI_RFI,
+            verdict=ExploitabilityVerdict.REJECTED,
+            confidence=0.2,
+            proof_summary="Controlled remote canary content was not included in the target response.",
+            observations=observations,
+            negative_control_passed=True,
+            stop_reason="NO_REMOTE_FILE_INCLUSION_SIGNAL",
+        )
+
+
+# ---------------------------------------------------------------------------
 # Collector Adapters
 # ---------------------------------------------------------------------------
 
@@ -640,4 +798,82 @@ async def collect_lfi_validation(
         data_origin="LIVE",
         findings=findings,
         details={"target": clean_target, "parameters_evaluated": len(params), "verdicts": verdicts, "findings_count": len(findings)},
+    )
+
+
+async def collect_rfi_validation(
+    target: str,
+    settings: Any = None,
+    *,
+    context: dict[str, Any] | None = None,
+    http_client: Any = None,
+    timeout_seconds: float = 30.0,
+    parameters: list[InputParameter] | None = None,
+    request_executor: Any | None = None,
+    rfi_probe_url: str | None = None,
+    rfi_canary_marker: str | None = None,
+) -> CollectorOutcome:
+    """Validate true remote inclusion using only an explicitly configured operator canary."""
+    del settings, http_client, timeout_seconds
+    clean_target = target.strip()
+    if not clean_target.startswith(("http://", "https://")):
+        clean_target = f"https://{clean_target}"
+
+    ctx = context or {}
+    params = parameters or ctx.get("parameters", [])
+    probe_url = str(rfi_probe_url or ctx.get("rfi_probe_url") or "").strip()
+    marker = str(rfi_canary_marker or ctx.get("rfi_canary_marker") or "").strip()
+    if not probe_url or not marker:
+        return CollectorOutcome(
+            name="RfiValidator",
+            layer=8,
+            status="skipped",
+            data_origin="NONE",
+            notes="RFI requires an explicit operator-controlled canary URL and marker.",
+            details={"target": clean_target, "reason": "RFI_CANARY_CONTEXT_MISSING"},
+        )
+
+    validator = RfiValidator(request_executor=request_executor)
+    findings: list[dict[str, Any]] = []
+    verdicts: list[dict[str, Any]] = []
+    for param in params:
+        ev = validator.validate_parameter(
+            clean_target,
+            param,
+            rfi_probe_url=probe_url,
+            rfi_canary_marker=marker,
+            auth_context_id=ctx.get("auth_context_id"),
+        )
+        verdicts.append(ev.model_dump())
+        if ev.verdict == ExploitabilityVerdict.CONFIRMED:
+            findings.append(
+                {
+                    "title": f"RFI in parameter '{param.name}'",
+                    "severity": "HIGH",
+                    "verdict": str(ev.verdict),
+                    "parameter": param.name,
+                    "proof_summary": ev.proof_summary,
+                    "confidence": ev.confidence,
+                    "evidence_id": ev.evidence_id,
+                    "target": clean_target,
+                    "metadata": {
+                        "mode": "CONTROLLED_REMOTE_CANARY",
+                        "remote_origin": urlparse(probe_url).netloc,
+                    },
+                }
+            )
+
+    return CollectorOutcome(
+        name="RfiValidator",
+        layer=8,
+        status="ok",
+        data_origin="LIVE",
+        findings=findings,
+        details={
+            "target": clean_target,
+            "parameters_evaluated": len(params),
+            "verdicts": verdicts,
+            "findings_count": len(findings),
+            "rfi_mode": "CONTROLLED_REMOTE_CANARY",
+        },
     )

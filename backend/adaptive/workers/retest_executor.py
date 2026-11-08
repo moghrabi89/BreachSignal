@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import logging
+import urllib.error
 import urllib.parse
+import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -34,6 +36,31 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _origin(url: str) -> tuple[str, str, int]:
+    parsed = urllib.parse.urlparse(url)
+    scheme = parsed.scheme.lower()
+    port = parsed.port or (443 if scheme == "https" else 80)
+    return scheme, (parsed.hostname or "").lower(), port
+
+
+class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Never let retest evidence cross the authorized origin through redirects."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        if _origin(resolved) != _origin(req.full_url):
+            raise urllib.error.URLError("Cross-origin redirect blocked during targeted retest")
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
 def _default_executor(
     url: str,
     method: str = "GET",
@@ -41,7 +68,6 @@ def _default_executor(
     body: str | bytes | None = None,
     timeout: float = 10.0,
 ) -> dict[str, Any]:
-    import urllib.request
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https"):
         return {"status": 0, "text": "Invalid scheme", "headers": {}}
@@ -50,7 +76,8 @@ def _default_executor(
     data = body.encode("utf-8") if isinstance(body, str) else body
     req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
+        opener = urllib.request.build_opener(_SameOriginRedirectHandler())
+        with opener.open(req, timeout=timeout) as resp:  # nosec B310
             resp_body = resp.read().decode("utf-8", errors="replace")
             return {
                 "status": int(resp.status),
@@ -85,6 +112,8 @@ class TargetedRetestExecutor:
             return "SstiValidator"
         elif "SSRF" in ft:
             return "SsrfValidator"
+        elif "RFI" in ft or "REMOTE_FILE" in ft:
+            return "RfiValidator"
         elif "LFI" in ft or "FILE_INCLUSION" in ft or "TRAVERSAL" in ft:
             return "LfiValidator"
         elif "COMMAND" in ft or "CMD" in ft:

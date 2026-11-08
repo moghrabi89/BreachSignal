@@ -203,6 +203,7 @@ class ObservationNormalizer:
                 "SstiValidator",
                 "SsrfValidator",
                 "LfiValidator",
+                "RfiValidator",
                 "CommandInjectionValidator",
                 "ApiInputValidator",
                 "GraphqlInputValidator",

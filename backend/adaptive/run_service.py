@@ -680,6 +680,7 @@ class AdaptiveRunService:
             "SstiValidator": ("parameters",),
             "SsrfValidator": ("parameters",),
             "LfiValidator": ("parameters",),
+            "RfiValidator": ("parameters", "rfi_probe_url", "rfi_canary_marker"),
             "CommandInjectionValidator": ("parameters",),
             "ApiInputValidator": ("parameters",),
             "GraphqlInputValidator": ("parameters",),

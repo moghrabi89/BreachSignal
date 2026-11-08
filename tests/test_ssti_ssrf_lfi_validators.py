@@ -11,9 +11,11 @@ from backend.adaptive.dast_contracts import ExploitabilityVerdict, InjectionFami
 from backend.adaptive.input_surface import InputParameter
 from backend.adaptive.workers.ssti_ssrf_lfi_validators import (
     LfiValidator,
+    RfiValidator,
     SsrfValidator,
     SstiValidator,
     collect_lfi_validation,
+    collect_rfi_validation,
     collect_ssrf_validation,
     collect_ssti_validation,
 )
@@ -125,6 +127,30 @@ class TestSstiSsrfLfiValidators(unittest.TestCase):
         self.assertEqual(evidence.verdict, ExploitabilityVerdict.REJECTED)
         self.assertEqual(evidence.stop_reason, "NO_FILE_LEAK")
 
+    def test_rfi_controlled_remote_content_confirmed(self) -> None:
+        marker = "bs_rfi_remote_marker_9917"
+
+        def mock_executor(
+            url: str, method: str = "GET", headers: Any = None
+        ) -> tuple[int, dict[str, str], str, float]:
+            decoded = unquote_plus(url)
+            if "breachsignal-rfi-control.invalid" in decoded:
+                return 404, {}, "not included", 5.0
+            if "canary.example/rfi.txt" in decoded:
+                return 200, {}, f"rendered remote include: {marker}", 7.0
+            return 200, {}, "normal", 5.0
+
+        validator = RfiValidator(request_executor=mock_executor)
+        param = InputParameter.create("https://app.test/include", "file", InputLocation.QUERY)
+        evidence = validator.validate_parameter(
+            "https://app.test/include",
+            param,
+            rfi_probe_url="https://canary.example/rfi.txt",
+            rfi_canary_marker=marker,
+        )
+        self.assertEqual(evidence.verdict, ExploitabilityVerdict.CONFIRMED)
+        self.assertEqual(evidence.stop_reason, "STOP_ON_PROOF_RFI_REMOTE_CONTENT_INCLUDED")
+
     # -----------------------------------------------------------------------
     # Collector Orchestration Tests
     # -----------------------------------------------------------------------
@@ -145,6 +171,18 @@ class TestSstiSsrfLfiValidators(unittest.TestCase):
         outcome_lfi = asyncio.run(collect_lfi_validation("https://app.test/api", parameters=[param], request_executor=mock_executor))
         self.assertEqual(outcome_lfi.status, "ok")
         self.assertEqual(outcome_lfi.name, "LfiValidator")
+
+        outcome_rfi = asyncio.run(
+            collect_rfi_validation(
+                "https://app.test/api",
+                parameters=[param],
+                request_executor=mock_executor,
+                rfi_probe_url="https://canary.example/rfi.txt",
+                rfi_canary_marker="marker-not-present",
+            )
+        )
+        self.assertEqual(outcome_rfi.status, "ok")
+        self.assertEqual(outcome_rfi.name, "RfiValidator")
 
 
 if __name__ == "__main__":
