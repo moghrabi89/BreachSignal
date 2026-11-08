@@ -52,9 +52,11 @@ class TestSequencePrerequisiteValidator(unittest.TestCase):
 
     def test_collector_orchestration_and_findings(self) -> None:
         def fake_executor(url: str, method: str = "GET", **kwargs: Any) -> dict[str, Any]:
-            if "confirm" in url:
-                return {"status": 200, "text": '{"order": "created"}'}
-            return {"status": 403, "text": '{"error": "forbidden"}'}
+            if "cart/review" in url or "checkout/confirm" in url:
+                return {"status": 200, "text": '{"workflow": "ok"}'}
+            if "admin/deploy" in url:
+                return {"status": 428, "text": '{"error": "staging verification required"}'}
+            return {"status": 404, "text": '{"error": "not found"}'}
 
         validator = SequencePrerequisiteValidator(executor=fake_executor)
         invariants = [

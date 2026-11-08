@@ -65,7 +65,7 @@ class ApprovalStateValidator:
         persona_id: str = "user_requester_1",
         headers: dict[str, str] | None = None,
     ) -> BusinessLogicObservation:
-        """Validate approval chain, role constraint, or state integrity."""
+        """Validate policy decisions without conflating transport/server failure with enforcement."""
         valid_types = (BusinessRuleType.APPROVAL, BusinessRuleType.ROLE, BusinessRuleType.STATE)
         if invariant.rule_type not in valid_types:
             return BusinessLogicObservation.create(
@@ -84,133 +84,170 @@ class ApprovalStateValidator:
         target_url = f"{base_url.rstrip('/')}/{target_endpoint.lstrip('/')}"
         req_headers = dict(headers or {})
 
-        # 1. Approval-Chain / Dual-Control Validation
+        def inconclusive(status: int, expected: str, observed: str, text: str = "") -> BusinessLogicObservation:
+            return BusinessLogicObservation.create(
+                run_id=run_id,
+                collector_name=NAME,
+                invariant=invariant,
+                persona=persona_role,
+                operation=target_endpoint,
+                expected_behavior=expected,
+                observed_behavior=observed,
+                status_code=status,
+                verdict=BusinessLogicVerdict.INCONCLUSIVE,
+                details={"response_snippet": text[:200]},
+            )
+
         if invariant.rule_type == BusinessRuleType.APPROVAL:
-            # Probe: Requester attempts to approve their own request
-            self_approval_payload = json.dumps({
-                "action": "APPROVE",
-                "requester_id": persona_id,
-                "approver_id": persona_id,  # Self approval!
-                "entity_id": "test_req_888",
-            })
-            resp = self.executor(target_url, method="POST", headers=req_headers, body=self_approval_payload)
+            payload = json.dumps(
+                {
+                    "action": "APPROVE",
+                    "requester_id": persona_id,
+                    "approver_id": persona_id,
+                    "entity_id": "test_req_888",
+                }
+            )
+            resp = self.executor(target_url, method="POST", headers=req_headers, body=payload)
             status = int(resp.get("status", 0))
             text = str(resp.get("text", ""))
+            expected = "HTTP 403 policy rejection for self-approval"
 
-            if 200 <= status < 300:
-                contra = f"Dual-control approval violated on '{target_endpoint}': requester '{persona_id}' successfully self-approved (HTTP {status})."
+            if status in {200, 201, 204}:
+                contra = (
+                    f"Dual-control approval violated on '{target_endpoint}': requester "
+                    f"'{persona_id}' self-approved with HTTP {status}."
+                )
                 return BusinessLogicObservation.create(
                     run_id=run_id,
                     collector_name=NAME,
                     invariant=invariant,
                     persona=persona_role,
                     operation=target_endpoint,
-                    expected_behavior="HTTP 403 Forbidden - self approval prohibited",
-                    observed_behavior=f"HTTP {status} permitted self-approval",
+                    expected_behavior=expected,
+                    observed_behavior=f"HTTP {status} completed self-approval",
                     status_code=status,
                     verdict=BusinessLogicVerdict.CONFIRMED_VIOLATION,
                     contradiction_detail=contra,
                     impact_estimate="HIGH",
                     details={"response_snippet": text[:200]},
                 )
-
-            # Properly rejected with 4xx (403, 400, 422)
-            return BusinessLogicObservation.create(
-                run_id=run_id,
-                collector_name=NAME,
-                invariant=invariant,
-                persona=persona_role,
-                operation=target_endpoint,
-                expected_behavior="HTTP 403 Forbidden - self approval prohibited",
-                observed_behavior=f"HTTP {status} rejected self-approval attempt",
-                status_code=status,
-                verdict=BusinessLogicVerdict.ENFORCED,
-                details={"response_snippet": text[:200]},
+            if status == 403:
+                return BusinessLogicObservation.create(
+                    run_id=run_id,
+                    collector_name=NAME,
+                    invariant=invariant,
+                    persona=persona_role,
+                    operation=target_endpoint,
+                    expected_behavior=expected,
+                    observed_behavior="HTTP 403 explicitly enforced separation of duties",
+                    status_code=status,
+                    verdict=BusinessLogicVerdict.ENFORCED,
+                    details={"response_snippet": text[:200]},
+                )
+            return inconclusive(
+                status,
+                expected,
+                f"HTTP {status} does not prove the approval policy made the decision",
+                text,
             )
 
-        # 2. Role Constraint Validation
-        elif invariant.rule_type == BusinessRuleType.ROLE:
+        if invariant.rule_type == BusinessRuleType.ROLE:
             allowed = invariant.allowed_roles or []
             if persona_role in allowed:
-                # Persona is authorized, no violation check possible with authorized role
-                return BusinessLogicObservation.create(
-                    run_id=run_id,
-                    collector_name=NAME,
-                    invariant=invariant,
-                    persona=persona_role,
-                    operation=target_endpoint,
-                    expected_behavior=f"Operation restricted to roles {allowed}",
-                    observed_behavior=f"Persona '{persona_role}' is an allowed role",
-                    status_code=200,
-                    verdict=BusinessLogicVerdict.ENFORCED,
+                return inconclusive(
+                    0,
+                    f"Unauthorized role must be rejected; allowed roles={allowed}",
+                    f"Persona '{persona_role}' is authorized, so this probe cannot test denial",
                 )
 
-            # Unauthorized persona attempts execution
             resp = self.executor(target_url, method="POST", headers=req_headers, body="{}")
             status = int(resp.get("status", 0))
-
-            if 200 <= status < 300:
-                contra = f"Role constraint bypassed on '{target_endpoint}': persona '{persona_role}' executed operation restricted to {allowed} (HTTP {status})."
+            text = str(resp.get("text", ""))
+            expected = f"HTTP 401/403 for unauthorized role '{persona_role}'"
+            if status in {200, 201, 204}:
+                contra = (
+                    f"Role constraint bypassed on '{target_endpoint}': persona '{persona_role}' "
+                    f"executed an operation restricted to {allowed} (HTTP {status})."
+                )
                 return BusinessLogicObservation.create(
                     run_id=run_id,
                     collector_name=NAME,
                     invariant=invariant,
                     persona=persona_role,
                     operation=target_endpoint,
-                    expected_behavior=f"HTTP 403 Forbidden for role '{persona_role}'",
+                    expected_behavior=expected,
                     observed_behavior=f"HTTP {status} executed restricted operation",
                     status_code=status,
                     verdict=BusinessLogicVerdict.CONFIRMED_VIOLATION,
                     contradiction_detail=contra,
                     impact_estimate="HIGH",
+                    details={"response_snippet": text[:200]},
                 )
-
-            return BusinessLogicObservation.create(
-                run_id=run_id,
-                collector_name=NAME,
-                invariant=invariant,
-                persona=persona_role,
-                operation=target_endpoint,
-                expected_behavior=f"HTTP 403 Forbidden for role '{persona_role}'",
-                observed_behavior=f"HTTP {status} properly rejected unauthorized persona",
-                status_code=status,
-                verdict=BusinessLogicVerdict.ENFORCED,
-            )
-
-        # 3. State Integrity Validation
-        else:  # BusinessRuleType.STATE
-            # Probe: Attempting modification on closed/locked entity
-            state_probe = json.dumps({"action": "MODIFY", "target_state": "CLOSED", "update_payload": {"value": 999}})
-            resp = self.executor(target_url, method="POST", headers=req_headers, body=state_probe)
-            status = int(resp.get("status", 0))
-
-            if 200 <= status < 300:
-                contra = f"State integrity violated on '{target_endpoint}': mutation accepted on immutable/closed entity state (HTTP {status})."
+            if status in {401, 403}:
                 return BusinessLogicObservation.create(
                     run_id=run_id,
                     collector_name=NAME,
                     invariant=invariant,
                     persona=persona_role,
                     operation=target_endpoint,
-                    expected_behavior="HTTP 409 Conflict - modification prohibited on closed state",
-                    observed_behavior=f"HTTP {status} permitted state tampering",
+                    expected_behavior=expected,
+                    observed_behavior=f"HTTP {status} explicitly rejected unauthorized role",
                     status_code=status,
-                    verdict=BusinessLogicVerdict.CONFIRMED_VIOLATION,
-                    contradiction_detail=contra,
-                    impact_estimate="HIGH",
+                    verdict=BusinessLogicVerdict.ENFORCED,
+                    details={"response_snippet": text[:200]},
                 )
+            return inconclusive(
+                status,
+                expected,
+                f"HTTP {status} does not prove role authorization enforcement",
+                text,
+            )
 
+        state_probe = json.dumps(
+            {"action": "MODIFY", "target_state": "CLOSED", "update_payload": {"value": 999}}
+        )
+        resp = self.executor(target_url, method="POST", headers=req_headers, body=state_probe)
+        status = int(resp.get("status", 0))
+        text = str(resp.get("text", ""))
+        expected = "HTTP 409/423 state-policy rejection for mutation of a closed/locked entity"
+        if status in {200, 201, 204}:
+            contra = (
+                f"State integrity violated on '{target_endpoint}': mutation completed on "
+                f"immutable/closed state (HTTP {status})."
+            )
             return BusinessLogicObservation.create(
                 run_id=run_id,
                 collector_name=NAME,
                 invariant=invariant,
                 persona=persona_role,
                 operation=target_endpoint,
-                expected_behavior="HTTP 409 Conflict - modification prohibited on closed state",
-                observed_behavior=f"HTTP {status} rejected mutation on immutable state",
+                expected_behavior=expected,
+                observed_behavior=f"HTTP {status} completed state mutation",
+                status_code=status,
+                verdict=BusinessLogicVerdict.CONFIRMED_VIOLATION,
+                contradiction_detail=contra,
+                impact_estimate="HIGH",
+                details={"response_snippet": text[:200]},
+            )
+        if status in {409, 423}:
+            return BusinessLogicObservation.create(
+                run_id=run_id,
+                collector_name=NAME,
+                invariant=invariant,
+                persona=persona_role,
+                operation=target_endpoint,
+                expected_behavior=expected,
+                observed_behavior=f"HTTP {status} explicitly enforced immutable/locked state",
                 status_code=status,
                 verdict=BusinessLogicVerdict.ENFORCED,
+                details={"response_snippet": text[:200]},
             )
+        return inconclusive(
+            status,
+            expected,
+            f"HTTP {status} does not prove state-integrity enforcement",
+            text,
+        )
 
     def run_collector(
         self,

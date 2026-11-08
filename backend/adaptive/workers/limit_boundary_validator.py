@@ -63,7 +63,7 @@ class LimitBoundaryValidator:
         persona_role: str = "CUSTOMER",
         headers: dict[str, str] | None = None,
     ) -> BusinessLogicObservation:
-        """Validate whether negative or out-of-bound values are accepted."""
+        """Validate bounds while preserving the actual observed status for every probe."""
         if invariant.rule_type not in (BusinessRuleType.LIMIT, BusinessRuleType.VALUE_BOUNDARY):
             return BusinessLogicObservation.create(
                 run_id=run_id,
@@ -79,54 +79,78 @@ class LimitBoundaryValidator:
 
         target_endpoint = invariant.target_operation
         target_url = f"{base_url.rstrip('/')}/{target_endpoint.lstrip('/')}"
-        param_name = invariant.metadata.get("param_name", "quantity" if invariant.rule_type == BusinessRuleType.LIMIT else "discount")
-
-        # Determine invalid candidate values to test (bounded to 2 probes max)
+        param_name = invariant.metadata.get(
+            "param_name",
+            "quantity" if invariant.rule_type == BusinessRuleType.LIMIT else "discount",
+        )
         min_allowed = invariant.min_value if invariant.min_value is not None else 1.0
         max_allowed = invariant.max_value if invariant.max_value is not None else 100.0
-
         probes: list[dict[str, Any]] = [
-            # Probe 1: Negative value (or below minimum bound)
-            {param_name: -1 if min_allowed >= 0 else min_allowed - 1.0, "test_desc": "negative value (-1)"},
-            # Probe 2: Excessive value exceeding maximum constraint
-            {param_name: max_allowed + 50.0, "test_desc": f"excessive value ({max_allowed + 50.0})"},
+            {param_name: -1 if min_allowed >= 0 else min_allowed - 1.0, "test_desc": "below-minimum value"},
+            {param_name: max_allowed + 50.0, "test_desc": "above-maximum value"},
         ]
+        observed: list[dict[str, Any]] = []
+        explicit_rejections = {400, 409, 422}
 
-        for p in probes:
-            payload = json.dumps(p)
+        for probe in probes:
+            payload = json.dumps(probe)
             resp = self.executor(target_url, method="POST", headers=headers or {}, body=payload)
             status = int(resp.get("status", 0))
             text = str(resp.get("text", ""))
+            observed.append(
+                {
+                    "probe": probe["test_desc"],
+                    "status_code": status,
+                    "response_snippet": text[:200],
+                }
+            )
 
-            # If accepted (HTTP 200/201), business rule violation confirmed!
             if 200 <= status < 300:
-                contra = f"Endpoint '{target_endpoint}' accepted {p['test_desc']} for '{param_name}' with status HTTP {status}"
+                contra = (
+                    f"Endpoint '{target_endpoint}' accepted {probe['test_desc']} "
+                    f"for '{param_name}' with HTTP {status}"
+                )
                 return BusinessLogicObservation.create(
                     run_id=run_id,
                     collector_name=NAME,
                     invariant=invariant,
                     persona=persona_role,
                     operation=target_endpoint,
-                    expected_behavior=f"HTTP 4xx rejecting {p['test_desc']} for '{param_name}'",
+                    expected_behavior=f"Explicit rejection of {probe['test_desc']} for '{param_name}'",
                     observed_behavior=f"HTTP {status} permitted invalid boundary value",
                     status_code=status,
                     verdict=BusinessLogicVerdict.CONFIRMED_VIOLATION,
                     contradiction_detail=contra,
                     impact_estimate="HIGH",
-                    details={"invalid_payload": p, "response_snippet": text[:200]},
+                    details={"invalid_payload": probe, "observed_probes": observed},
                 )
 
-        # If all invalid probes were rejected (4xx), the invariant is properly enforced
+            if status <= 0 or status >= 500 or status not in explicit_rejections:
+                return BusinessLogicObservation.create(
+                    run_id=run_id,
+                    collector_name=NAME,
+                    invariant=invariant,
+                    persona=persona_role,
+                    operation=target_endpoint,
+                    expected_behavior="Application-level validation rejection for each out-of-bound probe",
+                    observed_behavior=f"HTTP {status} is not authoritative boundary-enforcement evidence",
+                    status_code=status,
+                    verdict=BusinessLogicVerdict.INCONCLUSIVE,
+                    details={"observed_probes": observed},
+                )
+
+        last_status = int(observed[-1]["status_code"]) if observed else 0
         return BusinessLogicObservation.create(
             run_id=run_id,
             collector_name=NAME,
             invariant=invariant,
             persona=persona_role,
             operation=target_endpoint,
-            expected_behavior="HTTP 4xx rejecting out-of-bound values",
-            observed_behavior="Rejected all out-of-bound boundary probes",
-            status_code=400,
+            expected_behavior="Application-level validation rejection for all out-of-bound values",
+            observed_behavior="All bounded invalid probes received explicit validation rejections",
+            status_code=last_status,
             verdict=BusinessLogicVerdict.ENFORCED,
+            details={"observed_probes": observed},
         )
 
     def run_collector(

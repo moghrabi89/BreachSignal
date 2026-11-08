@@ -11,6 +11,7 @@ Features:
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -62,7 +63,7 @@ class ReplayIdempotencyValidator:
         headers: dict[str, str] | None = None,
         sample_payload: dict[str, Any] | None = None,
     ) -> BusinessLogicObservation:
-        """Validate single-use or idempotency semantics on target operation."""
+        """Validate replay semantics using response identity/effect evidence, never status equality alone."""
         if invariant.rule_type not in (BusinessRuleType.SINGLE_USE, BusinessRuleType.IDEMPOTENCY):
             return BusinessLogicObservation.create(
                 run_id=run_id,
@@ -79,22 +80,42 @@ class ReplayIdempotencyValidator:
         target_endpoint = invariant.target_operation
         target_url = f"{base_url.rstrip('/')}/{target_endpoint.lstrip('/')}"
         req_headers = dict(headers or {})
-
         payload = sample_payload or {
             "token": "SINGLE_USE_CANARY_TOKEN_999",
             "voucher": "PROMO_CANARY_100",
             "transaction_id": "tx_canary_001",
         }
-        raw_body = str(payload).replace("'", '"')
-
+        raw_body = json.dumps(payload, sort_keys=True)
         if invariant.rule_type == BusinessRuleType.IDEMPOTENCY:
             req_headers.setdefault("Idempotency-Key", "idemp-canary-key-101")
 
-        # 1. Initial Request (First execution)
+        def response_identity(response: dict[str, Any]) -> tuple[str | None, Any]:
+            raw = str(response.get("text", ""))
+            try:
+                parsed = json.loads(raw)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                return None, None
+            if not isinstance(parsed, dict):
+                return None, parsed
+            identity_keys = (
+                "id",
+                "resource_id",
+                "charge_id",
+                "transaction_id",
+                "payment_id",
+                "order_id",
+                "request_id",
+                "operation_id",
+            )
+            for key in identity_keys:
+                value = parsed.get(key)
+                if value not in (None, ""):
+                    return f"{key}:{value}", parsed
+            return None, parsed
+
         resp1 = self.executor(target_url, method="POST", headers=req_headers, body=raw_body)
         status1 = int(resp1.get("status", 0))
-
-        # If the first request is not successful (e.g. 404 or 500), cannot evaluate replay
+        text1 = str(resp1.get("text", ""))
         if not (200 <= status1 < 300):
             return BusinessLogicObservation.create(
                 run_id=run_id,
@@ -102,28 +123,44 @@ class ReplayIdempotencyValidator:
                 invariant=invariant,
                 persona=persona_role,
                 operation=target_endpoint,
-                expected_behavior="Initial operation execution succeeds (HTTP 2xx)",
-                observed_behavior=f"Initial request failed with HTTP {status1}",
+                expected_behavior="Initial operation execution succeeds with authoritative HTTP 2xx",
+                observed_behavior=f"Initial request was not usable for replay proof (HTTP {status1})",
                 status_code=status1,
                 verdict=BusinessLogicVerdict.INCONCLUSIVE,
+                details={"first_response_snippet": text1[:200]},
             )
 
-        # 2. Duplicate / Replay Request with identical payload and token
         resp2 = self.executor(target_url, method="POST", headers=req_headers, body=raw_body)
         status2 = int(resp2.get("status", 0))
         text2 = str(resp2.get("text", ""))
 
+        if status2 <= 0 or status2 >= 500:
+            return BusinessLogicObservation.create(
+                run_id=run_id,
+                collector_name=NAME,
+                invariant=invariant,
+                persona=persona_role,
+                operation=target_endpoint,
+                expected_behavior="Duplicate request yields authoritative replay/idempotency evidence",
+                observed_behavior=f"Duplicate request produced unusable HTTP {status2}",
+                status_code=status2,
+                verdict=BusinessLogicVerdict.INCONCLUSIVE,
+                details={"first_status": status1, "second_status": status2},
+            )
+
         if invariant.rule_type == BusinessRuleType.SINGLE_USE:
-            # For single-use operations, the second attempt MUST fail (e.g., 400, 409, 422)
             if 200 <= status2 < 300:
-                contra = f"Single-use operation '{target_endpoint}' accepted duplicate execution with status HTTP {status2} (replay succeeded)."
+                contra = (
+                    f"Single-use operation '{target_endpoint}' accepted duplicate execution "
+                    f"with HTTP {status2}."
+                )
                 return BusinessLogicObservation.create(
                     run_id=run_id,
                     collector_name=NAME,
                     invariant=invariant,
                     persona=persona_role,
                     operation=target_endpoint,
-                    expected_behavior="HTTP 4xx rejecting duplicate / replayed token or action",
+                    expected_behavior="Explicit duplicate/replay rejection",
                     observed_behavior=f"HTTP {status2} accepted duplicate execution",
                     status_code=status2,
                     verdict=BusinessLogicVerdict.CONFIRMED_VIOLATION,
@@ -131,51 +168,108 @@ class ReplayIdempotencyValidator:
                     impact_estimate="HIGH",
                     details={"response_snippet": text2[:200]},
                 )
-
-            # Properly rejected duplicate!
-            return BusinessLogicObservation.create(
-                run_id=run_id,
-                collector_name=NAME,
-                invariant=invariant,
-                persona=persona_role,
-                operation=target_endpoint,
-                expected_behavior="HTTP 4xx rejecting duplicate / replayed token or action",
-                observed_behavior=f"HTTP {status2} properly rejected duplicate execution",
-                status_code=status2,
-                verdict=BusinessLogicVerdict.ENFORCED,
-                details={"response_snippet": text2[:200]},
-            )
-
-        else:  # BusinessRuleType.IDEMPOTENCY
-            # Idempotency expectation: repeated request returns same status code and result without duplicate creation
-            if status1 == status2 and (200 <= status2 < 300):
+            if status2 in {400, 401, 403, 409, 410, 422, 428}:
                 return BusinessLogicObservation.create(
                     run_id=run_id,
                     collector_name=NAME,
                     invariant=invariant,
                     persona=persona_role,
                     operation=target_endpoint,
-                    expected_behavior="Identical response on idempotent replay",
-                    observed_behavior=f"HTTP {status2} identical idempotent response",
+                    expected_behavior="Explicit duplicate/replay rejection",
+                    observed_behavior=f"HTTP {status2} rejected duplicate execution",
                     status_code=status2,
                     verdict=BusinessLogicVerdict.ENFORCED,
                     details={"response_snippet": text2[:200]},
                 )
-
-            contra = f"Idempotency violated on '{target_endpoint}': initial HTTP {status1} vs replayed HTTP {status2}"
             return BusinessLogicObservation.create(
                 run_id=run_id,
                 collector_name=NAME,
                 invariant=invariant,
                 persona=persona_role,
                 operation=target_endpoint,
-                expected_behavior="Safe idempotent replay with matching status",
-                observed_behavior=f"Status mismatch HTTP {status1} -> {status2}",
+                expected_behavior="Deterministic duplicate/replay rejection",
+                observed_behavior=f"HTTP {status2} is not authoritative replay evidence",
+                status_code=status2,
+                verdict=BusinessLogicVerdict.INCONCLUSIVE,
+            )
+
+        identity1, parsed1 = response_identity(resp1)
+        identity2, parsed2 = response_identity(resp2)
+        if 200 <= status2 < 300 and identity1 and identity2:
+            if identity1 == identity2:
+                return BusinessLogicObservation.create(
+                    run_id=run_id,
+                    collector_name=NAME,
+                    invariant=invariant,
+                    persona=persona_role,
+                    operation=target_endpoint,
+                    expected_behavior="Same idempotency key resolves to the same operation/resource identity",
+                    observed_behavior=f"Replay resolved to stable identity {identity2}",
+                    status_code=status2,
+                    verdict=BusinessLogicVerdict.ENFORCED,
+                    details={
+                        "first_identity": identity1,
+                        "second_identity": identity2,
+                        "first_status": status1,
+                        "second_status": status2,
+                    },
+                )
+            contra = (
+                f"Idempotency violated on '{target_endpoint}': the same key created/returned "
+                f"different resource identities ({identity1} -> {identity2})."
+            )
+            return BusinessLogicObservation.create(
+                run_id=run_id,
+                collector_name=NAME,
+                invariant=invariant,
+                persona=persona_role,
+                operation=target_endpoint,
+                expected_behavior="Same idempotency key resolves to one stable operation/resource",
+                observed_behavior=f"Different identities {identity1} -> {identity2}",
                 status_code=status2,
                 verdict=BusinessLogicVerdict.CONFIRMED_VIOLATION,
                 contradiction_detail=contra,
-                impact_estimate="MEDIUM",
+                impact_estimate="HIGH",
+                details={
+                    "first_identity": identity1,
+                    "second_identity": identity2,
+                    "first_response": parsed1,
+                    "second_response": parsed2,
+                },
             )
+
+        if status2 in {409, 422}:
+            return BusinessLogicObservation.create(
+                run_id=run_id,
+                collector_name=NAME,
+                invariant=invariant,
+                persona=persona_role,
+                operation=target_endpoint,
+                expected_behavior="Idempotent replay returns stable identity or explicit duplicate rejection",
+                observed_behavior=f"HTTP {status2} explicitly rejected the duplicate request",
+                status_code=status2,
+                verdict=BusinessLogicVerdict.ENFORCED,
+                details={"response_snippet": text2[:200]},
+            )
+
+        return BusinessLogicObservation.create(
+            run_id=run_id,
+            collector_name=NAME,
+            invariant=invariant,
+            persona=persona_role,
+            operation=target_endpoint,
+            expected_behavior="Stable resource identity/effect under the same idempotency key",
+            observed_behavior=(
+                f"HTTP {status1} -> {status2} did not provide enough resource/effect identity "
+                "to prove idempotency"
+            ),
+            status_code=status2,
+            verdict=BusinessLogicVerdict.INCONCLUSIVE,
+            details={
+                "first_response_snippet": text1[:200],
+                "second_response_snippet": text2[:200],
+            },
+        )
 
     def run_collector(
         self,

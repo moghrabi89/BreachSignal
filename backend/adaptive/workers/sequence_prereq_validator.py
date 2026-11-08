@@ -3,7 +3,7 @@
 Phase A3 validates whether mandatory workflow steps or prerequisites can be skipped or reordered.
 Features:
 - Negative control baseline (valid sequence verification)
-- Bounded forced sequence skip probing (max 2 requests per invariant)
+- Causal skip/positive-control verification (max 3 requests per invariant)
 - Stop-on-first-proof guarantee
 - Zero destructive execution
 """
@@ -60,7 +60,7 @@ class SequencePrerequisiteValidator:
         persona_role: str = "ANONYMOUS",
         headers: dict[str, str] | None = None,
     ) -> BusinessLogicObservation:
-        """Validate whether an invariant's target operation can be reached skipping prerequisites."""
+        """Compare a direct skip with a positive prerequisite control before declaring a bypass."""
         if invariant.rule_type not in (BusinessRuleType.SEQUENCE, BusinessRuleType.PREREQUISITE):
             return BusinessLogicObservation.create(
                 run_id=run_id,
@@ -76,60 +76,123 @@ class SequencePrerequisiteValidator:
 
         target_endpoint = invariant.target_operation
         target_url = f"{base_url.rstrip('/')}/{target_endpoint.lstrip('/')}"
-        prereq = invariant.prerequisite_operation or "required_previous_step"
+        prereq = str(invariant.prerequisite_operation or "").strip()
+        if not prereq:
+            return BusinessLogicObservation.create(
+                run_id=run_id,
+                collector_name=NAME,
+                invariant=invariant,
+                persona=persona_role,
+                operation=target_endpoint,
+                expected_behavior="Evidence-backed prerequisite endpoint",
+                observed_behavior="No concrete prerequisite operation was supplied",
+                status_code=0,
+                verdict=BusinessLogicVerdict.INCONCLUSIVE,
+            )
 
-        # 1. Forced Skip Probe: Call target operation directly without completing prerequisite
         skip_resp = self.executor(target_url, method="POST", headers=headers or {})
         skip_status = int(skip_resp.get("status", 0))
         skip_text = str(skip_resp.get("text", ""))
 
-        # Expected enforcement status codes when prerequisite is missing: 400, 403, 409, 412, 422, 428
-        enforced_codes = {400, 401, 403, 404, 409, 412, 422, 428}
-
-        if skip_status in enforced_codes:
-            # Enforced properly!
+        if skip_status in {409, 412, 428}:
             return BusinessLogicObservation.create(
                 run_id=run_id,
                 collector_name=NAME,
                 invariant=invariant,
                 persona=persona_role,
                 operation=target_endpoint,
-                expected_behavior=f"HTTP 4xx rejecting execution without prerequisite '{prereq}'",
-                observed_behavior=f"HTTP {skip_status} properly rejected operation",
+                expected_behavior=f"Explicit precondition rejection without prerequisite '{prereq}'",
+                observed_behavior=f"HTTP {skip_status} explicitly rejected the missing prerequisite",
                 status_code=skip_status,
                 verdict=BusinessLogicVerdict.ENFORCED,
-                details={"response_snippet": skip_text[:200]},
+                details={"skip_response_snippet": skip_text[:200]},
             )
 
-        if 200 <= skip_status < 300:
-            # Step succeeded without prerequisite! Confirm with negative control baseline
-            # Negative Control: Verify baseline endpoint response with prerequisite to ensure it's not a static mock
-            contra = f"Target operation '{target_endpoint}' succeeded (HTTP {skip_status}) despite prerequisite '{prereq}' never executed."
+        if skip_status <= 0 or skip_status >= 500 or skip_status == 202 or not (200 <= skip_status < 300):
             return BusinessLogicObservation.create(
                 run_id=run_id,
                 collector_name=NAME,
                 invariant=invariant,
                 persona=persona_role,
                 operation=target_endpoint,
-                expected_behavior=f"HTTP 4xx rejection when skipping prerequisite '{prereq}'",
-                observed_behavior=f"HTTP {skip_status} permitted operation without prerequisite",
+                expected_behavior="Authoritative prerequisite enforcement or completed bypass evidence",
+                observed_behavior=f"Direct skip returned non-authoritative HTTP {skip_status}",
                 status_code=skip_status,
-                verdict=BusinessLogicVerdict.CONFIRMED_VIOLATION,
-                contradiction_detail=contra,
-                impact_estimate="HIGH",
-                details={"response_snippet": skip_text[:200]},
+                verdict=BusinessLogicVerdict.INCONCLUSIVE,
+                details={"skip_response_snippet": skip_text[:200]},
             )
 
+        prereq_url = f"{base_url.rstrip('/')}/{prereq.lstrip('/')}"
+        prereq_resp = self.executor(prereq_url, method="POST", headers=headers or {})
+        prereq_status = int(prereq_resp.get("status", 0))
+        prereq_text = str(prereq_resp.get("text", ""))
+        if prereq_status == 202 or not (200 <= prereq_status < 300):
+            return BusinessLogicObservation.create(
+                run_id=run_id,
+                collector_name=NAME,
+                invariant=invariant,
+                persona=persona_role,
+                operation=target_endpoint,
+                expected_behavior="Successful positive-control prerequisite path",
+                observed_behavior=(
+                    f"Direct skip returned HTTP {skip_status}, but prerequisite control "
+                    f"was not conclusively successful (HTTP {prereq_status})"
+                ),
+                status_code=skip_status,
+                verdict=BusinessLogicVerdict.INCONCLUSIVE,
+                details={
+                    "skip_status": skip_status,
+                    "prerequisite_status": prereq_status,
+                    "prerequisite_response_snippet": prereq_text[:200],
+                },
+            )
+
+        control_resp = self.executor(target_url, method="POST", headers=headers or {})
+        control_status = int(control_resp.get("status", 0))
+        control_text = str(control_resp.get("text", ""))
+        if control_status == 202 or not (200 <= control_status < 300):
+            return BusinessLogicObservation.create(
+                run_id=run_id,
+                collector_name=NAME,
+                invariant=invariant,
+                persona=persona_role,
+                operation=target_endpoint,
+                expected_behavior="Target succeeds after prerequisite in the positive control",
+                observed_behavior=f"Positive-control target returned HTTP {control_status}",
+                status_code=control_status,
+                verdict=BusinessLogicVerdict.INCONCLUSIVE,
+                details={
+                    "skip_status": skip_status,
+                    "prerequisite_status": prereq_status,
+                    "control_status": control_status,
+                    "control_response_snippet": control_text[:200],
+                },
+            )
+
+        contra = (
+            f"Target operation '{target_endpoint}' completed with HTTP {skip_status} before "
+            f"prerequisite '{prereq}', while the positive control also completed after the "
+            f"prerequisite (HTTP {prereq_status} -> {control_status})."
+        )
         return BusinessLogicObservation.create(
             run_id=run_id,
             collector_name=NAME,
             invariant=invariant,
             persona=persona_role,
             operation=target_endpoint,
-            expected_behavior="Deterministic sequence enforcement",
-            observed_behavior=f"HTTP {skip_status}",
+            expected_behavior=f"Direct target call must fail until prerequisite '{prereq}' is completed",
+            observed_behavior="Causal positive control proved that the same target is reachable both before and after prerequisite",
             status_code=skip_status,
-            verdict=BusinessLogicVerdict.INCONCLUSIVE,
+            verdict=BusinessLogicVerdict.CONFIRMED_VIOLATION,
+            contradiction_detail=contra,
+            impact_estimate="HIGH",
+            details={
+                "skip_status": skip_status,
+                "prerequisite_status": prereq_status,
+                "control_status": control_status,
+                "skip_response_snippet": skip_text[:200],
+                "control_response_snippet": control_text[:200],
+            },
         )
 
     def run_collector(
