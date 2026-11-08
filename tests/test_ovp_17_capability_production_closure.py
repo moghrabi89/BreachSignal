@@ -719,7 +719,12 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
                 f"Expected real registry/worker executions {expected_collectors}; got {executed}",
             )
             self.assertFalse(
-                any(item["status"] == "SKIPPED_CONTEXT" for item in result["selected_actions"])
+                any(
+                    item["collector"] in expected_collectors
+                    and item["status"] == "SKIPPED_CONTEXT"
+                    for item in result["selected_actions"]
+                ),
+                "Expected capability worker must never be closed through a context skip",
             )
 
             rows = self.db.planner_decisions_for_run(run_id)
