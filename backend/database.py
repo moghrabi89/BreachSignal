@@ -4295,13 +4295,13 @@ class Database:
         bounded_offset = max(0, int(offset))
         with self._read() as conn:
             total_row = conn.execute(
-                "SELECT COUNT(*) FROM cci_sources" + where,
+                "SELECT COUNT(*) FROM cci_sources" + where,  # nosec B608 -- fixed predicates; values parameterized
                 tuple(params),
             ).fetchone()
             rows = conn.execute(
                 "SELECT * FROM cci_sources"
                 + where
-                + " ORDER BY created_at DESC, id LIMIT ? OFFSET ?",
+                + " ORDER BY created_at DESC, id LIMIT ? OFFSET ?",  # nosec B608 -- fixed predicates; values parameterized
                 (*params, bounded_limit, bounded_offset),
             ).fetchall()
         return [dict(row) for row in rows], int(total_row[0] if total_row else 0)
@@ -4324,7 +4324,7 @@ class Database:
 
             def grouped(column: str) -> dict[str, int]:
                 rows = conn.execute(
-                    f"SELECT {column}, COUNT(*) AS count FROM cci_sources GROUP BY {column}"
+                    f"SELECT {column}, COUNT(*) AS count FROM cci_sources GROUP BY {column}"  # nosec B608 -- column selected only from fixed internal allowlist
                 ).fetchall()
                 return {str(row[0]): int(row[1]) for row in rows}
 
@@ -4494,14 +4494,14 @@ class Database:
         bounded_offset = max(0, int(offset))
         with self._read() as conn:
             total_row = conn.execute(
-                "SELECT COUNT(*) FROM cci_capabilities" + where,
+                "SELECT COUNT(*) FROM cci_capabilities" + where,  # nosec B608 -- fixed predicates; values parameterized
                 tuple(params),
             ).fetchone()
             rows = conn.execute(
                 "SELECT * FROM cci_capabilities"
                 + where
                 + " ORDER BY ovp_class_id, immutable_ovp_root DESC, "
-                  "canonical_name, id LIMIT ? OFFSET ?",
+                  "canonical_name, id LIMIT ? OFFSET ?",  # nosec B608 -- fixed predicates; values parameterized
                 (*params, bounded_limit, bounded_offset),
             ).fetchall()
         return [dict(row) for row in rows], int(total_row[0] if total_row else 0)
@@ -4784,7 +4784,7 @@ class Database:
         with self._read() as conn:
             total = conn.execute(
                 "SELECT COUNT(*) FROM cci_evidence e "
-                "JOIN cci_claims c ON c.id = e.claim_id" + where,
+                "JOIN cci_claims c ON c.id = e.claim_id" + where,  # nosec B608 -- fixed predicates; values parameterized
                 tuple(params),
             ).fetchone()
             rows = conn.execute(
@@ -4972,13 +4972,13 @@ class Database:
         bounded_offset = max(0, int(offset))
         with self._read() as conn:
             total_row = conn.execute(
-                "SELECT COUNT(*) FROM cci_mappings m" + where,
+                "SELECT COUNT(*) FROM cci_mappings m" + where,  # nosec B608 -- fixed predicates; values parameterized
                 tuple(params),
             ).fetchone()
             rows = conn.execute(
                 "SELECT m.* FROM cci_mappings m"
                 + where
-                + " ORDER BY m.created_at DESC, m.id LIMIT ? OFFSET ?",
+                + " ORDER BY m.created_at DESC, m.id LIMIT ? OFFSET ?",  # nosec B608 -- fixed predicates; values parameterized
                 (*params, bounded_limit, bounded_offset),
             ).fetchall()
         return [dict(row) for row in rows], int(total_row[0] if total_row else 0)

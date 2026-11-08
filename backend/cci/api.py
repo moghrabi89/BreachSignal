@@ -21,6 +21,10 @@ from backend.cci.contracts import (
     BenchmarkSummary,
     CapabilityAliasCreate,
     CapabilityCreate,
+    CapabilityMapping,
+    CapabilityMappingCreate,
+    CapabilityMappingPage,
+    CapabilityMappingSummary,
     CapabilityPage,
     CapabilityResolution,
     CciCapability,
@@ -28,13 +32,9 @@ from backend.cci.contracts import (
     CciContradiction,
     CciEvidence,
     CciSourceSummary,
-    CapabilityMapping,
-    CapabilityMappingCreate,
-    CapabilityMappingPage,
-    CapabilityMappingSummary,
+    ClaimClassification,
     ComparisonDimension,
     ComparisonVerdict,
-    ClaimClassification,
     ContradictionResolutionRequest,
     EvidenceGraphReadModel,
     EvidenceImportRequest,
@@ -67,7 +67,11 @@ from backend.cci.ontology import (
     CapabilityOntologyService,
     CapabilityParentError,
 )
-from backend.cci.registry import SourceConflictError, SourcePolicyBlockedError, SourceRegistryService
+from backend.cci.registry import (
+    SourceConflictError,
+    SourcePolicyBlockedError,
+    SourceRegistryService,
+)
 from backend.database import Database
 
 

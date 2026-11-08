@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from enum import StrEnum
-import math
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 

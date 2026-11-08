@@ -23,7 +23,6 @@ from backend.cci.contracts import (
 )
 from backend.database import Database
 
-
 OVP_ROOTS: tuple[tuple[str, str], ...] = (
     ("OVP-01", "Surface OSINT & Discovery"),
     ("OVP-02", "DNS Hygiene & Defenses"),
@@ -83,7 +82,7 @@ def _stable_capability_id(
 
 def _stable_alias_id(capability_id: str, normalized_alias: str) -> str:
     digest = hashlib.sha256(
-        f"{capability_id}|{normalized_alias}".encode("utf-8")
+        f"{capability_id}|{normalized_alias}".encode()
     ).hexdigest()
     return f"cci-alias-{digest[:20]}"
 

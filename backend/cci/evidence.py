@@ -330,7 +330,7 @@ class EvidenceIntakeService:
 
         now = self._now()
         content = _canonical_content(payload.content, payload.content_format)
-        content_sha256 = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        content_sha256 = hashlib.sha256(content.encode()).hexdigest()
         safe_excerpt, redaction_count = _redacted_excerpt(content)
         raw_source_provenance = str(source.get("provenance", ""))
         safe_source_provenance, provenance_redactions = _redacted_excerpt(

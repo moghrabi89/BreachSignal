@@ -11,12 +11,24 @@ from pydantic import ValidationError
 
 from backend.cci.benchmarks import BenchmarkConflictError, BenchmarkRegistryService
 from backend.cci.contracts import (
-    BenchmarkDefinitionCreate, BenchmarkDirection, BenchmarkFixture,
-    BenchmarkOutcome, BenchmarkRunRequest, BenchmarkRunStatus,
-    CapabilityCreate, CapabilityMappingCreate, ClaimClassification,
-    ComparisonDimension, ComparisonVerdict, DimensionComparisonState,
-    EvidenceExtractionMethod, EvidenceImportRequest, MappingDimensionInput,
-    ReferenceSourceCreate, SourceAccessClass, SourceType,
+    BenchmarkDefinitionCreate,
+    BenchmarkDirection,
+    BenchmarkFixture,
+    BenchmarkOutcome,
+    BenchmarkRunRequest,
+    BenchmarkRunStatus,
+    CapabilityCreate,
+    CapabilityMappingCreate,
+    ClaimClassification,
+    ComparisonDimension,
+    ComparisonVerdict,
+    DimensionComparisonState,
+    EvidenceExtractionMethod,
+    EvidenceImportRequest,
+    MappingDimensionInput,
+    ReferenceSourceCreate,
+    SourceAccessClass,
+    SourceType,
 )
 from backend.cci.evidence import EvidenceIntakeService
 from backend.cci.mapper import CapabilityMappingService
@@ -25,8 +37,8 @@ from backend.cci.registry import SourceRegistryService
 from backend.database import SCHEMA_VERSION, Database
 from tests.support import TestServer
 
-ROOT=Path(__file__).resolve().parents[1]
-FIXTURES=ROOT/"tests"/"fixtures"/"cci"
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures" / "cci"
 
 
 class CciBenchmarkTests(unittest.TestCase):
@@ -40,7 +52,9 @@ class CciBenchmarkTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def _db(self) -> Database:
-        db=Database(self.db_path,self.audit_path); db.init(); return db
+        db = Database(self.db_path, self.audit_path)
+        db.init()
+        return db
 
     def _reference(self,db: Database):
         return CapabilityOntologyService(db).create(
@@ -139,7 +153,8 @@ class CciBenchmarkTests(unittest.TestCase):
         CREATE TABLE cci_mappings (id TEXT PRIMARY KEY,marker TEXT NOT NULL);
         INSERT INTO cci_mappings VALUES ('map-v14','preserve-me');
         PRAGMA user_version=14;
-        """); conn.close()
+        """)
+        conn.close()
         db=Database(self.db_path,self.audit_path); db.init()
         with db._read() as conn:
             version=int(conn.execute("PRAGMA user_version").fetchone()[0])
@@ -163,8 +178,9 @@ class CciBenchmarkTests(unittest.TestCase):
             self.assertNotIn(name,tables)
 
     def test_fixture_version_is_immutable(self) -> None:
-        db=self._db(); reference=self._reference(db)
-        service=BenchmarkRegistryService(db)
+        db = self._db()
+        reference = self._reference(db)
+        service = BenchmarkRegistryService(db)
         service.register(self._payload(reference.id),actor="admin [key-test]")
         changed=self._payload(reference.id).model_copy(deep=True)
         changed.fixture.breachsignal_samples=[121.0,121.0,121.0]
@@ -172,18 +188,19 @@ class CciBenchmarkTests(unittest.TestCase):
             service.register(changed,actor="admin [key-test]")
 
     def test_repeat_is_idempotent_and_reproducible(self) -> None:
-        db=self._db(); reference=self._reference(db)
-        service=BenchmarkRegistryService(db)
-        definition=service.register(self._payload(reference.id),actor="admin [key-test]")
-        first=service.run(
+        db = self._db()
+        reference = self._reference(db)
+        service = BenchmarkRegistryService(db)
+        definition = service.register(self._payload(reference.id),actor="admin [key-test]")
+        first = service.run(
             definition.id,BenchmarkRunRequest(idempotency_key="phase5-repeat-001"),
             actor="admin [key-test]",
         )
-        duplicate=service.run(
+        duplicate = service.run(
             definition.id,BenchmarkRunRequest(idempotency_key="phase5-repeat-001"),
             actor="admin [key-test]",
         )
-        second=service.run(
+        second = service.run(
             definition.id,BenchmarkRunRequest(idempotency_key="phase5-repeat-002"),
             actor="admin [key-test]",
         )
@@ -196,12 +213,13 @@ class CciBenchmarkTests(unittest.TestCase):
         self.assertEqual(first.status,BenchmarkRunStatus.COMPLETED)
 
     def test_expectation_mismatch_is_explicit(self) -> None:
-        db=self._db(); reference=self._reference(db)
-        payload=self._payload(reference.id).model_copy(deep=True)
+        db = self._db()
+        reference = self._reference(db)
+        payload = self._payload(reference.id).model_copy(deep=True)
         payload.expected_outcome=BenchmarkOutcome.EQUIVALENT
-        service=BenchmarkRegistryService(db)
-        definition=service.register(payload,actor="admin [key-test]")
-        run=service.run(
+        service = BenchmarkRegistryService(db)
+        definition = service.register(payload,actor="admin [key-test]")
+        run = service.run(
             definition.id,BenchmarkRunRequest(idempotency_key="phase5-mismatch-001"),
             actor="admin [key-test]",
         )
@@ -209,26 +227,27 @@ class CciBenchmarkTests(unittest.TestCase):
         self.assertFalse(run.result.expected_outcome_match)
 
     def test_reproduced_benchmark_promotes_fixture_scoped_superior(self) -> None:
-        db=self._db(); reference=self._reference(db)
-        bench=BenchmarkRegistryService(db)
-        definition=bench.register(self._payload(reference.id),actor="admin [key-test]")
+        db = self._db()
+        reference = self._reference(db)
+        bench = BenchmarkRegistryService(db)
+        definition = bench.register(self._payload(reference.id),actor="admin [key-test]")
         bench.run(
             definition.id,BenchmarkRunRequest(idempotency_key="phase5-superior-001"),
             actor="admin [key-test]",
         )
-        reproduced=bench.run(
+        reproduced = bench.run(
             definition.id,BenchmarkRunRequest(idempotency_key="phase5-superior-002"),
             actor="admin [key-test]",
         )
-        ref_ev=self._evidence(
+        ref_ev = self._evidence(
             db,source_id=self._source(db,"reference").id,
             capability_id=reference.id,statement="Reference behavior reproduced",
         )
-        bs_ev=self._evidence(
+        bs_ev = self._evidence(
             db,source_id=self._source(db,"breachsignal").id,
             capability_id="OVP-05",statement="BreachSignal behavior reproduced",
         )
-        mapping=CapabilityMappingService(db).create(
+        mapping = CapabilityMappingService(db).create(
             CapabilityMappingCreate(
                 reference_capability_id=reference.id,
                 breachsignal_capability_ids=["OVP-05"],
@@ -247,47 +266,49 @@ class CciBenchmarkTests(unittest.TestCase):
         self.assertGreaterEqual(mapping.confidence,0.85)
 
     def test_backup_restore_preserves_benchmark(self) -> None:
-        db=self._db(); reference=self._reference(db)
-        service=BenchmarkRegistryService(db)
-        definition=service.register(self._payload(reference.id),actor="admin [key-test]")
-        run=service.run(
+        db = self._db()
+        reference = self._reference(db)
+        service = BenchmarkRegistryService(db)
+        definition = service.register(self._payload(reference.id),actor="admin [key-test]")
+        run = service.run(
             definition.id,BenchmarkRunRequest(idempotency_key="phase5-backup-001"),
             actor="admin [key-test]",
         )
-        backup=self.root/"backup"
+        backup = self.root / "backup"
         self.assertTrue(db.backup(backup)["integrity"]["valid"])
         self.assertTrue(db.verify_backup(backup)["valid"])
-        restored=self.root/"restored.db"
+        restored = self.root / "restored.db"
         self.assertTrue(db.restore(backup,restored)["restored"])
-        service2=BenchmarkRegistryService(
+        service2 = BenchmarkRegistryService(
             Database(restored,self.root/"restored-audit.jsonl")
         )
         service2.db.init()
         self.assertIsNotNone(service2.get(definition.id))
-        run2=service2.get_run(run.id)
+        run2 = service2.get_run(run.id)
         self.assertIsNotNone(run2)
         assert run2 is not None
         self.assertEqual(run2.result_sha256,run.result_sha256)
 
     def test_api_admin_mutation_viewer_readback(self) -> None:
-        db=self._db(); reference=self._reference(db)
+        db = self._db()
+        reference = self._reference(db)
         payload=self._payload(reference.id).model_dump(mode="json")
         with TestServer(
             db_path=self.db_path,audit_log_path=self.audit_path,seed_demo_data=False
         ) as server:
-            viewer=server.request(
+            viewer = server.request(
                 "/api/admin/keys",method="POST",
                 body={"label":"benchmark-viewer","role":"viewer"},
             )
             self.assertEqual(viewer.status,201,viewer.text)
-            key=viewer.json()["api_key"]
-            denied=server.request(
+            key = viewer.json()["api_key"]
+            denied = server.request(
                 "/api/cci/benchmarks",method="POST",body=payload,key=key
             )
             self.assertEqual(denied.status,403)
-            created=server.request("/api/cci/benchmarks",method="POST",body=payload)
+            created = server.request("/api/cci/benchmarks",method="POST",body=payload)
             self.assertEqual(created.status,201,created.text)
-            benchmark_id=created.json()["id"]
+            benchmark_id = created.json()["id"]
             first=server.request(
                 f"/api/cci/benchmarks/{benchmark_id}/runs",method="POST",
                 body={"idempotency_key":"phase5-api-001"},
@@ -299,11 +320,11 @@ class CciBenchmarkTests(unittest.TestCase):
             )
             self.assertEqual(second.status,201,second.text)
             self.assertTrue(second.json()["reproducible"])
-            summary=server.request("/api/cci/benchmarks/summary",key=key)
+            summary = server.request("/api/cci/benchmarks/summary",key=key)
             self.assertEqual(summary.status,200,summary.text)
             self.assertEqual(summary.json()["schema_version"],15)
             self.assertEqual(summary.json()["reproducible_runs"],1)
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     unittest.main()

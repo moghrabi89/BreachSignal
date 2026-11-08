@@ -38,6 +38,9 @@ exclude = ["legacy", ".venv", "__pycache__"]
 select = ["E", "F", "I", "B", "UP"]
 ignore = ["E501"]
 
+[tool.ruff.lint.per-file-ignores]
+"backend/cci/api.py" = ["B008"]
+
 [tool.coverage.run]
 source = ["backend"]
 omit = ["backend/asgi.py", "backend/collectors/surface_osint.py", "backend/collectors/cert_transparency.py", "backend/collectors/dns_hygiene.py", "backend/collectors/github_live.py", "backend/collectors/urlscan.py"]

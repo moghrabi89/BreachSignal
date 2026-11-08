@@ -10,9 +10,17 @@ from statistics import fmean
 from typing import Any
 
 from backend.cci.contracts import (
-    BenchmarkDefinition, BenchmarkDefinitionCreate, BenchmarkDefinitionPage,
-    BenchmarkDirection, BenchmarkOutcome, BenchmarkResult, BenchmarkRun,
-    BenchmarkRunPage, BenchmarkRunRequest, BenchmarkRunStatus, BenchmarkSummary,
+    BenchmarkDefinition,
+    BenchmarkDefinitionCreate,
+    BenchmarkDefinitionPage,
+    BenchmarkDirection,
+    BenchmarkOutcome,
+    BenchmarkResult,
+    BenchmarkRun,
+    BenchmarkRunPage,
+    BenchmarkRunRequest,
+    BenchmarkRunStatus,
+    BenchmarkSummary,
 )
 from backend.database import SCHEMA_VERSION, Database
 
@@ -356,20 +364,46 @@ class BenchmarkRegistryService:
     def list(
         self, *, dimension: str | None=None, limit: int=100, offset: int=0
     ) -> BenchmarkDefinitionPage:
-        clauses=[]; params: list[Any]=[]
+        clauses = []
+        params: list[Any] = []
         if dimension is not None:
-            clauses.append("dimension=?"); params.append(dimension)
-        where=" WHERE "+" AND ".join(clauses) if clauses else ""
-        limit=max(1,min(int(limit),200)); offset=max(0,int(offset))
+            clauses.append("dimension=?")
+            params.append(dimension)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
         with self.db._read() as conn:
-            total=int(conn.execute(
-                "SELECT COUNT(*) FROM cci_benchmark_definitions"+where,tuple(params)
-            ).fetchone()[0])
-            rows=conn.execute(
-                "SELECT * FROM cci_benchmark_definitions"+where+
-                " ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
-                (*params,limit,offset)
-            ).fetchall()
+            if dimension is None:
+                total = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM cci_benchmark_definitions"
+                    ).fetchone()[0]
+                )
+                rows = conn.execute(
+                    """
+                    SELECT * FROM cci_benchmark_definitions
+                    ORDER BY created_at DESC, id LIMIT ? OFFSET ?
+                    """,
+                    (limit, offset),
+                ).fetchall()
+            else:
+                total = int(
+                    conn.execute(
+                        """
+                        SELECT COUNT(*) FROM cci_benchmark_definitions
+                        WHERE dimension = ?
+                        """,
+                        (dimension,),
+                    ).fetchone()[0]
+                )
+                rows = conn.execute(
+                    """
+                    SELECT * FROM cci_benchmark_definitions
+                    WHERE dimension = ?
+                    ORDER BY created_at DESC, id LIMIT ? OFFSET ?
+                    """,
+                    (dimension, limit, offset),
+                ).fetchall()
         return BenchmarkDefinitionPage(
             items=[self._definition(dict(r)) for r in rows],
             total=total,limit=limit,offset=offset,
@@ -378,26 +412,56 @@ class BenchmarkRegistryService:
     def list_runs(
         self, *, benchmark_id: str | None=None, limit: int=100, offset: int=0
     ) -> BenchmarkRunPage:
-        clauses=[]; params: list[Any]=[]
+        clauses = []
+        params: list[Any] = []
         if benchmark_id is not None:
-            clauses.append("r.benchmark_id=?"); params.append(benchmark_id)
-        where=" WHERE "+" AND ".join(clauses) if clauses else ""
-        limit=max(1,min(int(limit),200)); offset=max(0,int(offset))
+            clauses.append("r.benchmark_id=?")
+            params.append(benchmark_id)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
         with self.db._read() as conn:
-            total=int(conn.execute(
-                "SELECT COUNT(*) FROM cci_benchmark_runs r"+where,tuple(params)
-            ).fetchone()[0])
-            rows=conn.execute(
-                """
-                SELECT r.*,x.outcome,x.reference_value,x.breachsignal_value,
-                       x.delta,x.tolerance,x.expected_outcome,
-                       x.expected_outcome_match,
-                       x.result_sha256 AS x_result_sha256
-                FROM cci_benchmark_runs r
-                JOIN cci_benchmark_results x ON x.run_id=r.id
-                """+where+" ORDER BY r.created_at DESC,r.id LIMIT ? OFFSET ?",
-                (*params,limit,offset)
-            ).fetchall()
+            if benchmark_id is None:
+                total = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM cci_benchmark_runs"
+                    ).fetchone()[0]
+                )
+                rows = conn.execute(
+                    """
+                    SELECT r.*, x.outcome, x.reference_value, x.breachsignal_value,
+                           x.delta, x.tolerance, x.expected_outcome,
+                           x.expected_outcome_match,
+                           x.result_sha256 AS x_result_sha256
+                    FROM cci_benchmark_runs r
+                    JOIN cci_benchmark_results x ON x.run_id = r.id
+                    ORDER BY r.created_at DESC, r.id LIMIT ? OFFSET ?
+                    """,
+                    (limit, offset),
+                ).fetchall()
+            else:
+                total = int(
+                    conn.execute(
+                        """
+                        SELECT COUNT(*) FROM cci_benchmark_runs
+                        WHERE benchmark_id = ?
+                        """,
+                        (benchmark_id,),
+                    ).fetchone()[0]
+                )
+                rows = conn.execute(
+                    """
+                    SELECT r.*, x.outcome, x.reference_value, x.breachsignal_value,
+                           x.delta, x.tolerance, x.expected_outcome,
+                           x.expected_outcome_match,
+                           x.result_sha256 AS x_result_sha256
+                    FROM cci_benchmark_runs r
+                    JOIN cci_benchmark_results x ON x.run_id = r.id
+                    WHERE r.benchmark_id = ?
+                    ORDER BY r.created_at DESC, r.id LIMIT ? OFFSET ?
+                    """,
+                    (benchmark_id, limit, offset),
+                ).fetchall()
         items=[]
         for row in rows:
             d=dict(row)

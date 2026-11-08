@@ -10,7 +10,11 @@ from backend.cci.contracts import (
     SourceAccessClass,
     SourceType,
 )
-from backend.cci.registry import SourceConflictError, SourcePolicyBlockedError, SourceRegistryService
+from backend.cci.registry import (
+    SourceConflictError,
+    SourcePolicyBlockedError,
+    SourceRegistryService,
+)
 from backend.database import SCHEMA_VERSION, Database
 from tests.support import TestServer
 
@@ -242,7 +246,7 @@ class CciSourceRegistryTests(unittest.TestCase):
             summary = restarted.request("/api/cci/summary")
             self.assertEqual(summary.status, 200, summary.text)
             self.assertEqual(summary.json()["total_sources"], 1)
-            self.assertEqual(summary.json()["schema_version"], 14)
+            self.assertEqual(summary.json()["schema_version"], 15)
 
 
 if __name__ == "__main__":

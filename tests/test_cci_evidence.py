@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 import tempfile
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from backend.cci.contracts import (
@@ -32,7 +31,8 @@ FIXTURES = ROOT / "tests" / "fixtures" / "cci"
 
 class CciEvidenceModelTests(unittest.TestCase):
     def test_public_package_exports_phase3_contracts(self) -> None:
-        from backend.cci import CciClaim, EvidenceImportRequest as ExportedEvidenceImportRequest
+        from backend.cci import CciClaim
+        from backend.cci import EvidenceImportRequest as ExportedEvidenceImportRequest
         from backend.cci import EvidenceIntakeService as ExportedEvidenceIntakeService
 
         self.assertIsNotNone(CciClaim)
