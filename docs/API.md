@@ -325,7 +325,8 @@ Phase 1 adds an authenticated metadata registry. Registration **does not fetch, 
 
 `POST /api/cci/sources` uses strict Pydantic contracts (`extra=forbid`), emits `CCI_SOURCE_REGISTERED` to the audit chain, rejects duplicate canonical references with `409`, and blocks `RESTRICTED_PROHIBITED` sources. Canonical references accept HTTPS or a bounded `urn:breachsignal:` form for authorized/user-supplied material; embedded credentials, credential-like query parameters, localhost, non-global IP literals, and URL fragments are rejected.
 
-Source records preserve access class, source type, license/rights identifier, provenance, policy decision, health state, freshness state, last-successful-read metadata, actor, and timestamps. The Phase 1 registry has no delete endpoint; source identity/revision history is retained until a later governed retention policy explicitly supersedes it.
+Source records preserve access class, source type, license/rights identifier, provenance, policy decision, health state, freshness state, last-successful-read metadata, actor, and timestamps.
+Creation input does not accept caller-asserted health/freshness or observation timestamps. The server initializes every newly registered source as `UNKNOWN/UNKNOWN` with no observation timestamps; later phases may change those states only from evidence-backed observation. The Phase 1 registry has no delete endpoint; source identity/revision history is retained until a later governed retention policy explicitly supersedes it.
 
 ## Adaptive Intelligence read API
 

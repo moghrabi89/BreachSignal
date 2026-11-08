@@ -58,11 +58,6 @@ class ReferenceSourceCreate(BaseModel):
     canonical_reference: str = Field(min_length=5, max_length=2048)
     license_identifier: str = Field(default="", max_length=200)
     provenance: str = Field(min_length=3, max_length=2000)
-    health_state: SourceHealthState = SourceHealthState.UNKNOWN
-    freshness_state: SourceFreshnessState = SourceFreshnessState.UNKNOWN
-    last_successful_read_at: datetime | None = None
-    last_checked_at: datetime | None = None
-    fresh_until: datetime | None = None
     notes: str = Field(default="", max_length=2000)
 
     @model_validator(mode="after")

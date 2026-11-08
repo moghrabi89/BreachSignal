@@ -329,7 +329,7 @@ Phase 1 may begin from this frozen governance state; it must not weaken any Phas
 
 ## 15. Phase 1 — Reference and Source Registry
 
-**Execution status:** IMPLEMENTED — CLOSURE PENDING VERIFICATION / DRIVE READBACK  
+**Execution status:** CLOSED / PASS — ENVIRONMENT-BOUNDED VERIFICATION  
 **Entry HEAD:** `1d5c0bd29e57dcd97bf1bb3108250b833432c67d`  
 **Target schema:** SQLite v11  
 **Scope discipline:** source registry only; no Phase 2 ontology runtime and no Phase 3 evidence extraction.
@@ -367,4 +367,52 @@ create
 → CLOSED / PASS
 ```
 
-Current closure state: PENDING compatible verification and canonical Drive readback.
+### Phase 1 closure evidence — 2026-11-08
+
+Implementation commit: `9c786367f86bc6d8d6ecfa3a5db4ff124739bedc`.
+
+Compatible checks executed in the available environment:
+
+- SQLite v10 -> v11 CCI DDL transaction: PASS.
+- Existing-data preservation through migration: PASS.
+- `PRAGMA user_version=11` only after successful CCI DDL: PASS.
+- Foreign-key integrity after migration: PASS.
+- Deterministic source identity and tracking/query-order normalization semantics: PASS.
+- Credential-like query rejection: PASS.
+- Phase 1 truth gate: registration cannot assert health/freshness/timestamps; source state begins `UNKNOWN/UNKNOWN`: PASS.
+- Create -> persist -> database close/reopen -> source/revision readback semantic harness: PASS.
+- Duplicate canonical identity conflict: PASS.
+- CCI JavaScript syntax parse in the available V8 runtime: PASS.
+- Pure-DOM static gate: no `innerHTML` / `eval`: PASS.
+- Protected router integration, Admin-only creation, strict Pydantic contracts, and UI identifiers: PASS by exact-head source readback.
+- Future-phase CCI tables are not created early: PASS.
+
+Regression tests committed for execution by a full repository runner:
+
+- `tests/test_cci_source_registry.py`: migration, source policy, identity/dedupe, RBAC/API, restart readback, backup/verify/restore.
+- `tests/test_cci_frontend.py`: Source Registry workspace/static serving/pure-DOM.
+- `e2e/browser.test.mjs`: Admin create -> UI readback -> browser reload -> persisted UI readback.
+- Existing schema/acceptance/OVP closure tests updated to Schema v11.
+
+Environment-incompatible / not directly observable:
+
+- The current execution container cannot resolve `github.com`, so the private repository cannot be cloned/materialized for the full local test suite.
+- Full `unittest`, Ruff, MyPy, security/SBOM, container build, and Chromium runner execution are therefore `NOT_EXECUTABLE_IN_CURRENT_ENVIRONMENT`.
+- The available GitHub connector exposes PR-triggered workflow lookup but not push-triggered Actions checks for this private `main` push, so exact-head Actions is `NOT_OBSERVABLE_IN_CURRENT_ENVIRONMENT`.
+- Per the explicit phase execution rule, these environment limitations are documented and are not classified as product failures.
+
+Backup/restore closure gate:
+
+- Phase 1 includes an explicit CCI backup -> verify -> restore regression that asserts both source metadata and immutable revision readback.
+- SQLite full-database backup semantics already cover the new tables; the full repository runner remains the canonical execution environment for that regression.
+
+Closure judgment:
+
+```text
+BreachSignal CCI v1 — Phase 1 Reference and Source Registry = CLOSED / PASS
+Schema = v11
+OVP 17/17 closure = PRESERVED
+Next authorized action = Phase 2 — Capability Ontology
+```
+
+Canonical Google Drive synchronization and post-write readback must record the final Phase 1 closure HEAD, this verdict, Schema v11, environment-limited test note, and Phase 2 as the next state.

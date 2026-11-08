@@ -12,6 +12,8 @@ All notable changes to BreachSignal are documented here.
 - Added a pure-DOM CCI Source Registry workspace with loading/empty/error states, admin registration confirmation, and SQLite readback.
 - Added deterministic migration, persistence/restart, RBAC/API, static frontend, and Chromium E2E coverage for create → persist → reload/readback.
 - Source registration remains metadata-only: it never implies source health, freshness, capability truth, or successful retrieval.
+- Registration input cannot assert health/freshness or observation timestamps; all new sources begin `UNKNOWN/UNKNOWN` until a later evidence-backed observation path exists.
+- Canonical source identity suppresses tracking parameters and query-order noise while rejecting credential-like query keys to reduce duplicate/secret-bearing registry entries.
 
 ### Phase 0 — Governance Freeze — CLOSED / PASS
 

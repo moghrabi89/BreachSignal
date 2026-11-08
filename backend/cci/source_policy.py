@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import ipaddress
 from dataclasses import dataclass
-from urllib.parse import parse_qsl, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from backend.cci.contracts import SourceAccessClass, SourcePolicyDecision
+
+_TRACKING_QUERY_KEYS = {"fbclid", "gclid", "msclkid"}
 
 _SENSITIVE_QUERY_KEYS = {
     "access_token",
@@ -64,9 +66,24 @@ def canonicalize_source_reference(reference: str, access_class: SourceAccessClas
     if address is not None and not address.is_global:
         raise ValueError("non-global IP literals are not valid external CCI sources")
 
-    for key, _ in parse_qsl(split.query, keep_blank_values=True):
-        if key.strip().lower() in _SENSITIVE_QUERY_KEYS:
+    normalized_query: list[tuple[str, str]] = []
+    for key, value in parse_qsl(split.query, keep_blank_values=True):
+        lowered = key.strip().lower()
+        normalized_key = lowered.replace("-", "_")
+        if (
+            lowered in _SENSITIVE_QUERY_KEYS
+            or normalized_key in _SENSITIVE_QUERY_KEYS
+            or lowered == "sig"
+            or any(
+                marker in normalized_key
+                for marker in ("token", "secret", "password", "signature", "credential")
+            )
+        ):
             raise ValueError("canonical_reference query must not contain credential-like parameters")
+        if lowered.startswith("utm_") or lowered in _TRACKING_QUERY_KEYS:
+            continue
+        normalized_query.append((key, value))
+    normalized_query.sort(key=lambda item: (item[0].lower(), item[1]))
 
     try:
         port = split.port
@@ -78,7 +95,8 @@ def canonicalize_source_reference(reference: str, access_class: SourceAccessClas
         host = f"[{hostname}]"
     netloc = host if port in {None, 443} else f"{host}:{port}"
     path = "" if split.path == "/" else split.path.rstrip("/")
-    return urlunsplit(("https", netloc, path, split.query, ""))
+    query = urlencode(normalized_query, doseq=True)
+    return urlunsplit(("https", netloc, path, query, ""))
 
 
 def evaluate_source_policy(access_class: SourceAccessClass) -> SourcePolicyResult:

@@ -5,7 +5,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.cci.contracts import ReferenceSourceCreate, SourceAccessClass, SourceType
+from backend.cci.contracts import (
+    ReferenceSourceCreate,
+    SourceAccessClass,
+    SourceType,
+)
 from backend.cci.registry import SourceConflictError, SourcePolicyBlockedError, SourceRegistryService
 from backend.database import SCHEMA_VERSION, Database
 from tests.support import TestServer
@@ -131,6 +135,60 @@ class CciSourceRegistryTests(unittest.TestCase):
                 self._payload("https://example.com/docs?token=secret"),
                 actor="admin [key-test]",
             )
+
+        with self.assertRaises(ValueError):
+            ReferenceSourceCreate(
+                **self._payload().model_dump(mode="json"),
+                health_state="HEALTHY",
+            )
+
+    def test_canonical_identity_suppresses_tracking_and_query_order_noise(self) -> None:
+        db = Database(self.db_path, self.audit_path)
+        db.init()
+        registry = SourceRegistryService(db)
+        first = self._payload(
+            "https://EXAMPLE.com/docs?utm_source=campaign&lang=en&view=full"
+        )
+        created = registry.register_source(first, actor="admin [key-test]")
+        self.assertEqual(
+            created.canonical_reference,
+            "https://example.com/docs?lang=en&view=full",
+        )
+        with self.assertRaises(SourceConflictError):
+            registry.register_source(
+                self._payload(
+                    "https://example.com/docs?view=full&lang=en&utm_medium=email"
+                ),
+                actor="admin [key-test]",
+            )
+
+    def test_backup_verify_restore_preserves_cci_source_and_revision(self) -> None:
+        db = Database(self.db_path, self.audit_path)
+        db.init()
+        created = SourceRegistryService(db).register_source(
+            self._payload(),
+            actor="admin [key-test]",
+        )
+
+        backup_dir = self.root / "backup"
+        backup = db.backup(backup_dir)
+        self.assertTrue(backup["integrity"]["valid"])
+        verification = db.verify_backup(backup_dir)
+        self.assertTrue(verification["valid"], verification)
+
+        restored_path = self.root / "restored.db"
+        restored_result = db.restore(backup_dir, restored_path)
+        self.assertTrue(restored_result["restored"], restored_result)
+
+        restored_db = Database(restored_path, self.root / "restored-audit.jsonl")
+        restored_db.init()
+        restored = SourceRegistryService(restored_db).get_source(created.id)
+        self.assertIsNotNone(restored)
+        assert restored is not None
+        self.assertEqual(restored.id, created.id)
+        revisions = restored_db.list_cci_source_revisions(created.id)
+        self.assertEqual(len(revisions), 1)
+        self.assertEqual(revisions[0]["snapshot_sha256"], db.list_cci_source_revisions(created.id)[0]["snapshot_sha256"])
 
     def test_api_admin_create_viewer_read_and_restart(self) -> None:
         source_id = ""

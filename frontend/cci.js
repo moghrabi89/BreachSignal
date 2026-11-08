@@ -133,8 +133,6 @@
       canonical_reference: byId("cci-source-reference").value,
       license_identifier: byId("cci-license-identifier").value,
       provenance: byId("cci-provenance").value,
-      health_state: "UNKNOWN",
-      freshness_state: "UNKNOWN",
       notes: byId("cci-source-notes").value,
     };
     const state = byId("cci-source-state");
