@@ -1373,8 +1373,23 @@ body {
    =================================================================== */
 .integrations-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
   gap: 1.5rem;
+}
+
+.integrations-grid > .cyber-panel {
+  min-width: 0;
+}
+
+.integrations-grid .table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+#provider-status-table {
+  min-width: 760px;
 }
 
 .integration-icon-title {
