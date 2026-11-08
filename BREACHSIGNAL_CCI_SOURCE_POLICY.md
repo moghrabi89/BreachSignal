@@ -98,3 +98,16 @@ Phase 3 operationalizes this frozen policy without changing its semantics.
 - Stronger claim supersession is explicit and history-preserving; weaker/equal classes cannot overwrite stronger state.
 - Contradictions are separate durable relationships. An open contradiction caps the affected claim at MODERATE confidence and is retained until CURRENT HIGH/VERY_HIGH evidence on the same capability explicitly resolves it.
 - Phase 3 generates no `PARITY`, `PARTIAL`, `GAP`, `SUPERIOR`, or other comparative mapping verdict.
+
+## 12. Phase 7 runtime enforcement
+
+Phase 7 operationalizes the frozen freshness policy without changing its TTL values.
+
+- Source health observation is metadata-only; the server owns observation timestamps and `fresh_until`.
+- A successful read refreshes source freshness under the frozen TTL. `UNAVAILABLE` is persisted as access failure and is never translated to absence.
+- Evidence freshness and confidence are recalculated from effective date, TTL and current source availability while retaining the original evidence provenance snapshot.
+- Stale/unavailable transitions create material-delta evidence and analysis-only revalidation metadata.
+- Timestamp-only source refreshes, duplicate semantic transitions and unchanged comparative state do not generate material churn.
+- Saturation requires three independent no-yield pivots and no unresolved stale/unavailable revalidation state.
+- No Phase 7 endpoint automatically retrieves a source or executes a revalidation worker.
+

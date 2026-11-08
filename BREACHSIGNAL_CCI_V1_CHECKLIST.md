@@ -914,3 +914,78 @@ Phase 7 implementation status = NOT STARTED
 
 Canonical Google Drive synchronization and post-write readback must bind the final Phase 6 closure HEAD, exact-head CI, tests, coverage, Schema v16, experimental-data note, preserved OVP closure, and Phase 7 as the next authorized state.
 
+---
+
+## 21. Phase 7 — Market Delta and Freshness Tracking
+
+**Execution status:** CLOSED / PASS — FULL CI + BROWSER / CONTAINER VERIFIED  
+**Entry HEAD:** `13586d27a663625b67fc8ddf3069ffd7c9064727`  
+**Implementation verification HEAD:** `868e070b37c2094f1eda5cf4b1f85613457e850d`  
+**Target schema:** SQLite v17  
+**Data note:** current database content is experimental/test data; no production provenance claim is made for existing rows.  
+**Scope discipline:** freshness + material delta + revalidation metadata + saturation only; no Phase 8 roadmap candidates.
+
+### Implemented deliverables
+
+- Frozen TTL policy promoted to one shared runtime helper without changing Phase 0 values.
+- Server-timestamped source health/read observations with immutable source revisions.
+- `UNAVAILABLE` / stale source state conservatively downgrades CURRENT evidence freshness/confidence.
+- Affected claim confidence/freshness is recomputed from persisted evidence.
+- Deterministic `cci_material_deltas` semantic ledger for source health/freshness, evidence freshness, mapping changes, score changes and saturation.
+- Timestamp-only refresh and duplicate semantic transition suppression.
+- RuleRegistry-bound analysis-only revalidation metadata: `CCI_REFRESH_SOURCE`, `CCI_REVALIDATE_STALE_OR_UNKNOWN`, `CCI_RECALCULATE_SCORE`.
+- Three independent no-yield pivots with unresolved stale/unavailable guard before saturation.
+- Authenticated delta read API, Admin-only observation/sweep, mutation audit events.
+- Pure-DOM Material Delta Timeline.
+- Deterministic `CCI-FIX-010`, migration, TTL, false-absence, dedupe, saturation, backup/restore, RBAC and Chromium regressions.
+- Phase 8 tables remain absent.
+
+### Phase 7 truth invariants
+
+```text
+UNAVAILABLE != ABSENT
+STALE != GAP
+freshness downgrade != capability deletion
+timestamp-only refresh != material delta
+duplicate state != new delta
+scheduled revalidation != external execution
+three no-yield pivots + unresolved stale debt != saturation
+experimental DB content != production provenance
+```
+
+### Closure evidence — 2026-11-08
+
+- Implementation CI: `42486075313` — **8/8 PASS**.
+- Implementation release provenance: `42486307015` — **SUCCESS**.
+- Python 3.11 / 3.12 / 3.13: PASS.
+- Compile / Ruff / MyPy: PASS.
+- Full unit/integration regression: **510/510 PASS**.
+- Coverage: **85%** — 14,412 statements / 2,131 missed.
+- `backend/cci/freshness.py`: 83% coverage.
+- Security gates (pip-audit + Bandit + secret check): PASS.
+- SBOM: PASS.
+- Provider profiles: PASS.
+- Container build: PASS.
+- Chromium Browser E2E: PASS.
+- SQLite v16 → v17 preservation + exactly one Phase 7 table: PASS.
+- Unavailable reference source → STALE evidence/confidence downgrade → no synthetic GAP: PASS.
+- Timestamp-only refresh suppression: PASS.
+- TTL expiry → analysis-only revalidation metadata: PASS.
+- Three-pivot saturation + repeat dedupe: PASS.
+- Backup/restore and viewer/admin RBAC: PASS.
+- OVP 17/17 closure preserved: PASS.
+
+Environment-incompatible canonical tests: **NONE**.
+
+### Closure judgment
+
+```text
+BreachSignal CCI v1 — Phase 7 Market Delta and Freshness Tracking = CLOSED / PASS
+Schema = v17
+OVP 17/17 closure = PRESERVED
+Next authorized action = Phase 8 — Roadmap Candidate Generation
+Phase 8 implementation status = NOT STARTED
+```
+
+Canonical Google Drive synchronization and post-write readback must bind the final Phase 7 closure HEAD, exact-head CI, tests, coverage, Schema v17, experimental-data note, preserved OVP closure, and Phase 8 as the next authorized state.
+

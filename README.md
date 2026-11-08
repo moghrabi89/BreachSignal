@@ -320,7 +320,7 @@ BreachSignal/
 │   │       └── boundary_validator.py         # Session & CSRF boundary validator
 │   ├── auth.py                # Sessions, Argon2id, CSRF & single-admin logic
 │   ├── config.py              # Environment settings, validation & production guards
-│   ├── database.py            # SQLite WAL Schema v16, migrations & online backup
+│   ├── database.py            # SQLite WAL Schema v17, migrations & online backup
 │   ├── main.py                # FastAPI application factory, routes & TAXII endpoints
 │   ├── models.py              # Strict Pydantic domain models
 │   ├── security.py            # SSRF protection, HMAC signing & security headers
@@ -362,6 +362,10 @@ CCI Phase 5 adds SQLite Schema v15 with a deterministic local benchmark registry
 ## CCI Comparative Scoring (Unreleased Phase 6)
 
 CCI Phase 6 advances SQLite to Schema v16 with `cci_scores` and `cci_snapshots` only. The server-owned `CCI_SCORE_V1` profile preserves all 11 comparison dimensions, confidence, freshness, contradiction state, evidence IDs and qualifying benchmark IDs. Unknown/stale/contradicted or under-confidence dimensions are never coerced to zero. If any governed critical dimension is unverified, the aggregate is withheld (`null`) and the score is `BLOCKED_UNVERIFIED`; non-critical missing dimensions remain visible through `PARTIAL` plus explicit coverage. Immutable snapshots compare successive mappings for the same capability pair and expose baseline/unchanged/improved/regressed/mixed state without creating Phase 7 material-delta records.
+
+## CCI Market Delta & Freshness Tracking (Unreleased Phase 7)
+
+CCI Phase 7 advances SQLite to Schema v17 with `cci_material_deltas` only. The local freshness engine applies the frozen source TTL policy, records explicit source-health observations, downgrades stale/unavailable evidence and confidence without inferring capability absence, deduplicates material deltas, schedules analysis-only revalidation rules, compares persisted mapping/score snapshots, and emits a saturation marker only after three independent no-yield pivots with no unresolved stale/unavailable state. The pure-DOM Material Delta Timeline exposes materiality, revalidation and saturation readback. No source fetch, external revalidation execution, or Phase 8 roadmap candidate is created automatically.
 
 ## Version Release History
 

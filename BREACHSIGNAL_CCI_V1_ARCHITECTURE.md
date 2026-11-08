@@ -65,8 +65,8 @@ The directory is not created in Phase 0 because runtime implementation is not au
 
 ## 4. Persistence boundary
 
-CCI persistence is staged by phase rather than pre-creating future tables. Schema v11 introduced `cci_sources` and `cci_source_revisions`; v12 added `cci_capabilities` and `cci_capability_aliases`; v13 added `cci_claims`, `cci_evidence`, and `cci_contradictions`; v14 added `cci_mappings`; v15 added `cci_benchmark_definitions`, `cci_benchmark_runs`, and `cci_benchmark_results`; v16 adds only `cci_scores` and `cci_snapshots`. Future tables remain deferred until their owning phase:
-`cci_material_deltas`, `cci_roadmap_candidates`, `cci_candidate_decisions`.
+CCI persistence is staged by phase rather than pre-creating future tables. Schema v11 introduced `cci_sources` and `cci_source_revisions`; v12 added `cci_capabilities` and `cci_capability_aliases`; v13 added `cci_claims`, `cci_evidence`, and `cci_contradictions`; v14 added `cci_mappings`; v15 added `cci_benchmark_definitions`, `cci_benchmark_runs`, and `cci_benchmark_results`; v16 added `cci_scores` and `cci_snapshots`; v17 adds only `cci_material_deltas`. Future tables remain deferred until their owning phase:
+`cci_roadmap_candidates`, `cci_candidate_decisions`.
 
 Rules: additive migration only, explicit FKs/uniqueness, deterministic natural keys, restart reconstruction, verified backup/restore, and no sensitive raw evidence in read models.
 
@@ -219,4 +219,32 @@ The profile covers the 11 canonical Phase 4 dimensions. Capability-position valu
 Critical dimensions are `EVIDENCE_OUTPUT`, `SAFETY_GOVERNANCE`, `STOP_CONDITION`, and `RETEST_BEHAVIOR`. UNKNOWN, non-current evidence, open material contradiction, insufficient confidence or unqualified superiority makes a dimension UNVERIFIED. If any critical dimension is unverified, the aggregate is withheld. Non-critical uncertainty remains visible via explicit coverage and `PARTIAL`.
 
 Snapshots are immutable comparisons, not Phase 7 delta events. Phase 6 does not implement freshness scheduling, `cci_material_deltas`, saturation decisions, or roadmap candidates.
+
+## 15. Phase 7 implementation addendum
+
+Phase 7 activates only:
+
+- `backend/cci/freshness.py`;
+- shared frozen TTL helper in `source_policy.py`;
+- `cci_material_deltas`;
+- source health/read observation;
+- local TTL/evidence confidence sweep;
+- material mapping/score snapshot comparison and semantic dedupe;
+- RuleRegistry-bound analysis-only revalidation metadata;
+- three-pivot saturation review;
+- delta summary/list APIs and pure-DOM Material Delta Timeline.
+
+Truth boundaries:
+
+```text
+UNAVAILABLE != ABSENT
+STALE != GAP
+timestamp-only refresh != material delta
+duplicate semantic transition != new delta
+revalidation schedule != execution authorization
+snapshot regression != roadmap commitment
+saturation != unresolved stale debt
+```
+
+Phase 7 performs no network source retrieval and does not activate Phase 8 roadmap candidates.
 

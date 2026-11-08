@@ -51,11 +51,11 @@ Request
 
 ## Persistence
 
-SQLite schema version **16** is the source of truth. Important tables include
+SQLite schema version **17** is the source of truth. Important tables include
 `assets`, `threats`, `stealers`, `iab_listings`, `scan_jobs`,
 `admin_users`, `sessions`, `login_attempts`, `api_keys`,
 `rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`, `dlq_tasks`, and
-`webhook_replay`, `provider_deliveries`, `cci_sources`, `cci_source_revisions`, `cci_capabilities`, `cci_capability_aliases`, `cci_claims`, `cci_evidence`, `cci_contradictions`, `cci_mappings`, `cci_benchmark_definitions`, `cci_benchmark_runs`, `cci_benchmark_results`, `cci_scores`, and `cci_snapshots`. Schema v11 preserves the active Adaptive Intelligence
+`webhook_replay`, `provider_deliveries`, `cci_sources`, `cci_source_revisions`, `cci_capabilities`, `cci_capability_aliases`, `cci_claims`, `cci_evidence`, `cci_contradictions`, `cci_mappings`, `cci_benchmark_definitions`, `cci_benchmark_runs`, `cci_benchmark_results`, `cci_scores`, `cci_snapshots`, and `cci_material_deltas`. Schema v11 preserves the active Adaptive Intelligence
 v1 state: `adaptive_runs`, `entities`, `relationships`, `observations`,
 `evidence_links`, `hypotheses`, `hypothesis_evidence`, `execution_policies`,
 `planner_candidates`, `planner_decisions`, and `planner_traces`. Provider delivery idempotency/readback is durable in the same SQLite SSOT.
@@ -532,4 +532,28 @@ persisted mapping
 The scoring profile is not client-configurable. Its dimension weights sum to 100, but the aggregate is secondary to the dimension evidence. `EVIDENCE_OUTPUT`, `SAFETY_GOVERNANCE`, `STOP_CONDITION`, and `RETEST_BEHAVIOR` are critical: any unverified critical dimension forces `BLOCKED_UNVERIFIED` and `aggregate_score = null`. An unverified non-critical dimension yields explicit partial coverage rather than being normalized to zero or silently dropped.
 
 Snapshots compare immutable scores for the same reference/BreachSignal capability pair. Phase 6 records regression state only; it does not schedule revalidation, emit material-delta events, or generate roadmap candidates.
+
+## CCI Phase 7 — Market Delta and Freshness Tracking
+
+Schema v17 adds exactly `cci_material_deltas`; Phase 8 roadmap candidate tables remain deferred.
+
+```text
+registered source health observation
+→ frozen TTL policy
+→ source freshness state
+→ evidence freshness + confidence recalculation
+→ claim readback
+→ mapping / score snapshot comparison
+→ material-delta dedupe
+→ analysis-only revalidation scheduling
+→ three independent no-yield pivots
+→ saturation marker
+→ API / Delta Timeline readback
+```
+
+Source-health observation is metadata-only and server-timestamped. A successful read may refresh `last_successful_read_at` / `fresh_until`; `UNAVAILABLE` records access failure and forces conservative stale handling, never `ABSENT_VERIFIED` or `GAP`. Timestamp-only refreshes do not create material-delta churn.
+
+Evidence TTL/confidence is recomputed using the frozen Phase 0 policy and the existing evidence confidence ceilings. Revalidation rules are bound to the existing adaptive `RuleRegistry` but remain analysis-only; Phase 7 does not automatically fetch sources or execute third-party work.
+
+Saturation requires zero newly material changes across source freshness, evidence confidence and comparative snapshot pivots plus no current stale/unavailable revalidation debt. The saturation marker is non-material and deduplicated by a stable state fingerprint.
 

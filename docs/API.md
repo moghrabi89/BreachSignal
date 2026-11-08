@@ -706,3 +706,16 @@ Dimension states are fail-honest: UNKNOWN, stale/non-current evidence, open mate
 
 Every persisted score has one immutable `cci_snapshots` record. Later scores for a superseding mapping of the same capability pair increment `sequence_no` and compare dimension scores, critical blockers, and coverage to classify `BASELINE/UNCHANGED/IMPROVED/REGRESSED/MIXED/INCOMPARABLE`. These are Phase 6 comparison semantics only; no Phase 7 material-delta scheduling occurs.
 
+## CCI Phase 7 — Freshness and Material Delta
+
+Routes:
+
+- `GET /api/cci/deltas/summary` — authenticated delta/revalidation/saturation counts.
+- `GET /api/cci/deltas?material_only=...` — authenticated bounded delta timeline.
+- `POST /api/cci/freshness/sources/{source_id}/observe` — Admin only; records a server-timestamped source health/read observation.
+- `POST /api/cci/freshness/sweep` — Admin only; local TTL/confidence/delta recalculation. No external source retrieval occurs.
+
+The source observation request accepts only `health_state` plus `successful_read`. Callers cannot submit timestamps, TTL, freshness, confidence, absence, verdicts, materiality or revalidation authorization. `HEALTHY` requires a successful read and `UNAVAILABLE` cannot be a successful read.
+
+The freshness sweep applies the frozen TTL policy, downgrades stale/unavailable evidence conservatively, recomputes affected claim state, compares immutable mappings/snapshots, suppresses duplicate/timestamp-only churn, and records analysis-only revalidation rule IDs. `UNAVAILABLE` is access-failure evidence and never becomes capability absence or a synthetic GAP.
+

@@ -4,6 +4,18 @@ All notable changes to BreachSignal are documented here.
 
 ## [Unreleased] — Competitive Capability Intelligence (CCI) v1
 
+### Phase 7 — Market Delta and Freshness Tracking
+- Added SQLite Schema v17 with `cci_material_deltas` only; Phase 8 roadmap tables remain deferred.
+- Added frozen TTL policy reuse, server-timestamped source health observations and immutable source revision readback.
+- Added local freshness sweep that downgrades stale/unavailable evidence confidence without creating false absence or GAP.
+- Added semantic material-delta detection/deduplication for source/evidence freshness, mapping changes and score snapshot changes.
+- Added RuleRegistry-bound analysis-only revalidation scheduling (`CCI_REFRESH_SOURCE`, `CCI_RECALCULATE_SCORE`, existing stale-evidence rule) with no automatic external execution.
+- Added three-independent-no-yield saturation marker guarded by unresolved stale/unavailable state.
+- Added authenticated delta APIs, Admin-only freshness mutations, audit events and a pure-DOM Material Delta Timeline.
+- Added deterministic `CCI-FIX-010`, migration/TTL/false-absence/dedup/saturation/backup/RBAC tests and Chromium persistence assertions.
+- Implementation verification: CI `42486075313` 8/8 PASS; **510/510 tests PASS**; **85%** coverage; release provenance `42486307015` SUCCESS.
+
+
 ### Phase 6 — Comparative Scoring
 - Added SQLite Schema v16 with `cci_scores` and `cci_snapshots` only; Phase 7+ delta/candidate tables remain deferred.
 - Added server-owned `CCI_SCORE_V1` dimension weights and evidence-preserving per-dimension scorecards.

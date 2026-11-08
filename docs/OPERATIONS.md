@@ -423,3 +423,19 @@ Operational invariants:
 - Phase 7 material-delta tables, scheduling, TTL revalidation and candidate generation remain unavailable;
 - experimental database content does not weaken evidence, migration, backup, audit, or fail-honest score controls.
 
+### CCI Phase 7 freshness and delta operations
+
+Schema v17 transactionally adds only `cci_material_deltas` over v16. Rollback remains restore-from-verified-backup; the delta ledger has no update/delete API.
+
+Operational rules:
+
+- source TTL values remain those frozen in the Phase 0 source policy;
+- source health observations are metadata-only and append an immutable source revision;
+- successful-read timestamp refresh with unchanged semantic state does not create a material delta;
+- `UNAVAILABLE` / stale state downgrades evidence confidence and schedules analysis-only revalidation; it never proves absence;
+- freshness sweep performs no network I/O and cannot execute a revalidation worker;
+- mapping/snapshot deltas are deduplicated by deterministic semantic identity;
+- saturation requires three independent no-yield pivots and zero current stale/unavailable revalidation debt;
+- `cci_roadmap_candidates` and `cci_candidate_decisions` remain absent until Phase 8;
+- current database content remains experimental/test data; no production provenance is inferred from existing rows.
+
