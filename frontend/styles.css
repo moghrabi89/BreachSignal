@@ -1368,6 +1368,41 @@ body {
   background: rgba(255, 255, 255, 0.02);
 }
 
+/* CCI workspace containment: tables/forms may grow, but the tab itself must not. */
+#tab-cci,
+#tab-cci > .cyber-panel,
+#tab-cci .cyber-panel,
+#tab-cci .assets-management-layout,
+#tab-cci .asset-add-form,
+#tab-cci .form-row {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#tab-cci .form-field {
+  min-width: min(200px, 100%);
+}
+
+#tab-cci .cyber-input,
+#tab-cci input,
+#tab-cci select,
+#tab-cci textarea {
+  max-width: 100%;
+}
+
+#tab-cci .mitre-table-wrapper {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+#tab-cci .cyber-table {
+  max-width: 100%;
+}
+
 /* ===================================================================
    TAB 7: Integrations
    =================================================================== */
