@@ -15,7 +15,7 @@ WORKDIR /app
 COPY --from=immuclient /app/immuclient /usr/local/bin/immuclient
 
 RUN groupadd --gid 10001 breachsignal \
-    && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin breachsignal \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin breachsignal \
     && mkdir -p /data \
     && chown -R 10001:10001 /data
 
