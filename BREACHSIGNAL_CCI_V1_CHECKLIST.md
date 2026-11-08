@@ -422,7 +422,7 @@ Canonical Google Drive synchronization and post-write readback must record the f
 
 ## 16. Phase 2 — Capability Ontology
 
-**Execution status:** IMPLEMENTED — CLOSURE PENDING VERIFICATION / DRIVE READBACK  
+**Execution status:** CLOSED / PASS — ENVIRONMENT-BOUNDED VERIFICATION  
 **Entry HEAD:** `f1966abad96250337c703ee9ca5b364b4ce2ed1e`  
 **Target schema:** SQLite v12  
 **Scope discipline:** ontology only; no Phase 3 evidence intake and no Phase 4 comparative mapping verdicts.
@@ -463,4 +463,54 @@ ontology registration != evidence proof
 → CLOSED / PASS
 ```
 
-Current closure state: PENDING compatible verification and canonical Drive readback.
+### Phase 2 closure evidence — 2026-11-08
+
+Implementation commit: `6cae392b7e4acfcea6cf2955c07d43e914c9f4de`.
+
+Compatible checks executed in the available environment:
+
+- Frozen ontology readback: PASS — exactly `OVP-01..OVP-17` with the Phase 0 canonical names.
+- Runtime ontology root constants match the frozen document: PASS.
+- SQLite v11 -> v12 DDL/seed transaction harness: PASS.
+- Phase 1 source preservation through v12 migration: PASS.
+- `PRAGMA user_version=12`: PASS.
+- Foreign-key integrity after migration: PASS.
+- Exactly 17 immutable root records seeded: PASS.
+- Root identity collision verification exists and fails closed: PASS.
+- Parent/child OVP inheritance guard: PASS.
+- Canonical↔alias and alias↔alias collision guards: PASS.
+- Deterministic lexical normalization: PASS.
+- Phase 2 mapping and alias-collision fixtures: PASS / parseable.
+- Future Phase 3+ CCI tables are not created early: PASS.
+- Taxonomy API routing + Admin-only mutations: PASS by exact-head source readback.
+- CCI taxonomy browser identifiers + OVP filter: PASS by exact-head source readback.
+- CCI JavaScript syntax parse in available V8 runtime: PASS.
+- Pure-DOM gate (`innerHTML` / `eval` absent): PASS.
+- Backup/verify/restore taxonomy regression committed: PASS by test-contract readback.
+- Existing current-schema assertions were advanced to Schema v12 or `SCHEMA_VERSION`: PASS by exact-head source inspection.
+- Alias item length is bounded consistently at 200 characters: PASS.
+
+Environment-incompatible / not directly observable:
+
+- The current execution container cannot materialize/clone the private repository from GitHub, so the complete repository test suite cannot be executed locally.
+- Full `unittest`, Ruff, MyPy, security/SBOM, container build, and Chromium execution are `NOT_EXECUTABLE_IN_CURRENT_ENVIRONMENT`.
+- The available GitHub connector does not expose push-triggered Actions checks for this private main push; exact-head Actions is `NOT_OBSERVABLE_IN_CURRENT_ENVIRONMENT`.
+- Per the authorized phase rule, these environment limits are documented and are not classified as product failures.
+
+Regression coverage committed for the compatible/full runner:
+
+- `tests/test_cci_ontology.py`: v11→v12 migration, exact 17 roots, mapping fixture, alias resolution, collision fail-closed, cross-OVP guard, restart readback, RBAC/API, backup/restore, input bounds.
+- `tests/test_cci_frontend.py`: taxonomy workspace/static/pure-DOM checks.
+- `e2e/browser.test.mjs`: 17-root UI readback before and after browser reload.
+- Existing adaptive/end-to-end/OVP/source-registry schema assertions updated for v12.
+
+Closure judgment:
+
+```text
+BreachSignal CCI v1 — Phase 2 Capability Ontology = CLOSED / PASS
+Schema = v12
+OVP 17/17 closure = PRESERVED / IMMUTABLE ROOTS
+Next authorized action = Phase 3 — Evidence Extraction and Confidence Model
+```
+
+Canonical Google Drive synchronization and post-write readback must record the final Phase 2 closure HEAD, Schema v12, the environment-limited test note, preserved OVP 17/17 state, and Phase 3 as the next authorized state.

@@ -153,6 +153,12 @@ class CciCapabilityOntologyTests(unittest.TestCase):
         assert readback is not None
         self.assertIn("IDOR Validation", readback.aliases)
 
+    def test_alias_item_length_is_bounded(self) -> None:
+        payload = self._mapping_payload()
+        payload["aliases"] = ["x" * 201]
+        with self.assertRaises(ValueError):
+            CapabilityCreate.model_validate(payload)
+
     def test_cross_ovp_parent_drift_is_blocked(self) -> None:
         service = CapabilityOntologyService(self._db())
         payload = self._mapping_payload()

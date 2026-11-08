@@ -13,6 +13,7 @@ All notable changes to BreachSignal are documented here.
 - Added authenticated taxonomy list/detail/resolve APIs plus admin-only child/alias creation and audit-chain mutation events.
 - Added pure-DOM taxonomy browser, OVP filtering, deterministic mapping/collision fixtures, restart and backup/restore regression coverage, and Chromium root readback assertions.
 - Phase 2 does not create evidence claims, comparative verdicts, gap decisions, benchmarks, scores, or roadmap candidates.
+- Alias inputs are bounded consistently whether supplied at capability creation or added later; oversized alias values fail validation before persistence.
 
 ### Phase 1 — Reference and Source Registry
 - Added strict CCI source contracts for source type, access class, policy decision, health, freshness, provenance, and licensing/rights metadata.

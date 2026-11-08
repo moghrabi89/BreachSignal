@@ -137,6 +137,8 @@ class CapabilityCreate(BaseModel):
     def validate_alias_inputs(self) -> CapabilityCreate:
         if any(not alias.strip() for alias in self.aliases):
             raise ValueError("aliases must not contain empty values")
+        if any(len(alias) > 200 for alias in self.aliases):
+            raise ValueError("aliases must not exceed 200 characters")
         return self
 
 
