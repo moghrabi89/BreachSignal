@@ -4,7 +4,8 @@ Phase 5 implements:
 1. SstiValidator: Harmless deterministic math evaluations ({{7*7}} -> 49), distinguishing literal reflection from template evaluation.
 2. SsrfValidator: Bounded controlled callback / fixture verification without attacking cloud metadata.
 3. LfiValidator: Seeded fixture file traversal without touching sensitive OS files on arbitrary targets.
-4. RfiValidator: operator-controlled remote canary inclusion with exact marker proof.\n5. Deterministic negative controls for every family.
+4. RfiValidator: operator-controlled remote canary inclusion with exact marker proof.
+5. Deterministic negative controls for every family.
 """
 
 from __future__ import annotations
@@ -508,8 +509,60 @@ class LfiValidator:
 # ---------------------------------------------------------------------------
 
 
-class RfiValidator(LfiValidator):
+class RfiValidator:
     """Prove remote file inclusion only with an explicitly controlled remote canary."""
+
+    def __init__(self, request_executor: Any | None = None) -> None:
+        self.request_executor = request_executor or self._default_executor
+
+    def _default_executor(
+        self,
+        url: str,
+        method: str = "GET",
+        headers: dict[str, str] | None = None,
+        data: Any = None,
+        timeout: float = 10.0,
+    ) -> tuple[int, dict[str, str], str, float]:
+        start = time.perf_counter()
+        raw_body = (
+            data.encode("utf-8")
+            if isinstance(data, str)
+            else (data if isinstance(data, bytes) else None)
+        )
+        resp = safe_request(
+            url=url,
+            method=method,
+            headers=headers,
+            body=raw_body if method != "GET" else None,
+            timeout=timeout,
+        )
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        return (
+            int(resp.get("status", 0)),
+            dict(resp.get("headers", {})),
+            str(resp.get("text", "")),
+            elapsed_ms,
+        )
+
+    @staticmethod
+    def _inject_param(url: str, param: InputParameter, payload: str) -> str:
+        parsed = urlparse(url)
+        if param.location == InputLocation.QUERY:
+            qs = parse_qs(parsed.query, keep_blank_values=True)
+            qs[param.name] = [payload]
+            new_query = urlencode(qs, doseq=True)
+            return urlunparse(
+                (
+                    parsed.scheme,
+                    parsed.netloc,
+                    parsed.path,
+                    parsed.params,
+                    new_query,
+                    parsed.fragment,
+                )
+            )
+        sep = "&" if "?" in url else "?"
+        return f"{url}{sep}{param.name}={payload}"
 
     def validate_parameter(
         self,
