@@ -33,7 +33,8 @@
 10. **CCI evidence intake:** structured payloads are bounded; raw imported content is never persisted; credential-like values are redacted from safe excerpts; private-key/restricted material is rejected; confidence/freshness are server-derived; open contradictions remain explicit and cannot become clean/parity by normalization.
 11. **CCI mapping verdicts:** callers cannot supply verdict/confidence/freshness; capability/evidence identity is validated before mapping; stale/unknown/contradicted state cannot become false GAP/PARITY; Phase 4 enrichment is analysis-only and SUPERIOR is benchmark-gated.
 12. **CCI roadmap governance:** candidate generation is evidence-backed, deterministic and analysis-only; policy-blocked or stale candidates cannot be approved, human decisions are audited, and SQLite constraints force `implementation_authorized = 0` even after `APPROVED_FOR_ROADMAP`.
-13. **Adaptive execution:** deterministic `LOCAL_SAFE` planning (including bounded HIBP
+13. **CCI Intelligence UX:** frontend overview/attention state is readback-only; partial/error reads remain explicit; stale/unavailable/contradicted/unverified states are not normalized to clean/absence/parity; raw imported evidence and secrets remain excluded from the DOM.
+14. **Adaptive execution:** deterministic `LOCAL_SAFE` planning (including bounded HIBP
     safe collection with novelty and repetition penalties), root/subdomain
     scope enforcement, bounded iteration/execution/retry/time limits, duplicate
     suppression and cancellation. Planner traces store bounded metadata rather

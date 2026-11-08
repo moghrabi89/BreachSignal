@@ -579,3 +579,31 @@ active GAP/PARTIAL mapping
 ```
 
 Candidate and decision tables constrain `implementation_authorized = 0`. A roadmap approval is therefore not an execution grant. Policy-blocked candidates cannot be approved, and approval fails closed when a newer material state makes the candidate stale.
+
+
+## CCI Phase 9 — Intelligence UX
+
+Phase 9 adds no persistence or API truth boundary. SQLite remains Schema v18 and the existing Phase 1–8 services remain authoritative.
+
+```text
+authenticated CCI read APIs
+        ↓
+per-path fail-honest read isolation
+        ↓
+persisted Source / Evidence / Mapping / Benchmark / Score / Delta / Candidate state
+        ↓
+integrated Overview + Operator Attention
+        ↓
+semantic state presentation
+(STALE / PARTIAL / UNVERIFIED / CONTRADICTED / UNAVAILABLE / POLICY_BLOCKED)
+        ↓
+detailed Phase 1–8 operator panels
+        ↓
+human governed actions
+        ↓
+reload / persisted readback
+```
+
+The browser does not derive canonical confidence, mapping verdict, score, material delta, policy decision or implementation authorization. Overview counts and attention signals are presentation projections over server-owned state. Partial readback preserves successfully retrieved facts and marks missing paths explicitly instead of normalizing them to empty/absent.
+
+Performance hardening is deliberately bounded: independent reads run concurrently, a load generation prevents stale refresh overwrite, and ontology/mapping filters use focused read paths. Keyboard-native internal navigation and responsive containment are frontend concerns only and do not alter CCI semantics.

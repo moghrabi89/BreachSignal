@@ -456,3 +456,22 @@ Operational rules:
 - SQLite constraints require `implementation_authorized = 0`;
 - Phase 8 performs no engineering implementation, external retrieval, target execution or autonomous worker dispatch;
 - current database content remains experimental/test data and is not promoted to production provenance by candidate generation.
+
+
+### CCI Phase 9 Intelligence UX operations
+
+Phase 9 is a frontend/operator hardening phase over SQLite Schema v18. There is no Phase 9 database migration and no new backend truth field.
+
+Operational rules:
+
+- the Overview is derived from the same authenticated persisted read APIs as the detailed CCI panels;
+- browser summaries, attention signals and timing telemetry are operator aids only and cannot create evidence, confidence, verdict, materiality, policy or implementation authority;
+- full workspace refresh isolates read failures per endpoint: successful facts remain visible while unavailable paths are explicitly marked partial;
+- total CCI read failure is shown as an error and must not be interpreted as empty/clean/absent state;
+- older refresh generations cannot overwrite a newer completed readback;
+- ontology and mapping filters use focused reads to reduce unnecessary request fan-out;
+- `STALE`, `PARTIAL`, `UNVERIFIED`, `CONTRADICTED`, `UNAVAILABLE` and policy-blocked states remain visually explicit;
+- raw evidence payloads and secrets remain excluded from the DOM; safe excerpt/hash/provenance read models remain authoritative;
+- keyboard navigation and mobile/tablet/desktop containment are canonical browser acceptance requirements;
+- roadmap decisions retain the Phase 8 invariant `implementation_authorized = 0`;
+- current database content remains experimental/test data and UI aggregation never upgrades it to production provenance.

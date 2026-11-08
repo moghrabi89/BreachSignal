@@ -12,6 +12,7 @@ All notable changes to BreachSignal are documented here.
 - Added focused ontology/mapping filter reads, load-generation protection, measured readback telemetry, keyboard navigation and responsive mobile containment.
 - Added Phase 9 Chromium acceptance for integrated navigation, semantic states, partial/error recovery, persisted roadmap readback and mobile/tablet/desktop no-overflow behavior.
 - Added `docs/CCI_OPERATOR_GUIDE.md` with the source → evidence → mapping → benchmark → delta → candidate operator sequence and truth boundaries.
+- Phase 9 implementation verification: CI `42498026434` **8/8 PASS**; **516/516 tests PASS**; **85%** coverage (14,840 statements / 2,211 missed); release provenance `42498320902` SUCCESS; SQLite remains v18 with no Phase 9 migration.
 
 ### Phase 8 — Roadmap Candidate Generation
 - Added SQLite Schema v18 with `cci_roadmap_candidates` and `cci_candidate_decisions` only.

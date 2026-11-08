@@ -1058,3 +1058,83 @@ Phase 9 implementation status = NOT STARTED
 ```
 
 Canonical Google Drive synchronization and post-write readback must bind the final Phase 8 documentation-closure HEAD, exact-head CI, tests, coverage, Schema v18, experimental-data note, preserved OVP closure, implementation_authorized=0 invariant, and Phase 9 as the next authorized state.
+
+
+---
+
+## 23. Phase 9 — CCI Intelligence UX
+
+**Execution status:** CLOSED / PASS — FULL CI + BROWSER / CONTAINER VERIFIED  
+**Entry HEAD:** `1ffc0f0d32078aed31ab032854fe064e51a5404b`  
+**Implementation verification HEAD:** `3a7989351937df2480d32248fdb182b750477759`  
+**Persistence:** SQLite v18 — **UNCHANGED / NO MIGRATION**  
+**Data note:** current database content is experimental/test data; the frontend does not create production provenance.  
+**Scope discipline:** UX integration, state fidelity, accessibility, mobile/performance hardening, and operator documentation only; no new backend truth or execution authority.
+
+### Implemented deliverables
+
+- Integrated Phase 1–8 surfaces into one CCI Intelligence Workspace with nine keyboard-addressable destinations.
+- Added Overview + Operator Attention derived only from authenticated persisted readback.
+- Preserved the source → evidence → mapping → benchmark → score → delta → candidate → human-decision chain in one operator workflow.
+- Added explicit semantic rendering for `STALE`, `PARTIAL`, `UNVERIFIED`, `CONTRADICTED`, `UNAVAILABLE`, score blockers and policy-blocked candidates.
+- Added fail-honest `loading / ready / partial / error` readback states; one failed read path no longer erases successfully verified state.
+- Added per-request safe read isolation and load-generation protection so stale frontend responses cannot overwrite newer readback.
+- Ontology and mapping filters now perform focused reads instead of repeating the complete CCI request set.
+- Added native-anchor workspace navigation, Arrow/Home/End keyboard focus behavior and focusable section destinations.
+- Added responsive mobile/tablet containment and CCI tab overflow regression coverage.
+- Preserved pure-DOM rendering and existing evidence redaction; no raw imported secret reaches the rendered CCI evidence path.
+- Added `docs/CCI_OPERATOR_GUIDE.md` with truth boundaries, operator sequence, readback states and non-goals.
+- Phase 9 creates no new SQLite table, no comparison truth field, no planner execution action and no implementation authority.
+
+### Phase 9 truth invariants
+
+```text
+frontend summary != new evidence
+partial readback != absence
+UNAVAILABLE != ABSENT
+STALE != CURRENT
+UNVERIFIED != GAP
+PARTIAL != PARITY
+CONTRADICTED != CONFIRMED
+benchmark result != market-wide superiority
+APPROVED_FOR_ROADMAP != implementation authorization
+experimental DB rows != production provenance
+```
+
+### Closure evidence — 2026-11-08
+
+- Implementation verification HEAD: `3a7989351937df2480d32248fdb182b750477759`.
+- Implementation CI: `42498026434` — **8/8 PASS**.
+- Implementation release provenance: `42498320902` — **SUCCESS**.
+- Python 3.11 / 3.12 / 3.13: PASS.
+- Compile / Ruff / MyPy: PASS.
+- Full unit/integration regression: **516/516 PASS**.
+- Coverage: **85%** — 14,840 statements / 2,211 missed.
+- Security gates (pip-audit + Bandit + secret check): PASS.
+- SBOM: PASS.
+- Provider profiles: PASS.
+- Container build: PASS.
+- Chromium Browser E2E: PASS.
+- Browser chain: source → evidence → mapping/score → freshness/delta → roadmap candidate → human decision → reload/persisted readback: PASS.
+- Phase 9 integrated Overview/navigation + semantic stale/unavailable/blocker rendering: PASS.
+- Browser partial-readback isolation → recovery: PASS.
+- Browser total-readback failure → explicit error → recovery: PASS.
+- Keyboard navigation + mobile/tablet/desktop no-overflow: PASS.
+- Evidence secret redaction in DOM: PASS.
+- SQLite remains v18; no Phase 9 migration exists or was required.
+- OVP 17/17 closure preserved: PASS.
+- Environment-incompatible canonical tests: **NONE**.
+
+### Closure judgment
+
+```text
+BreachSignal CCI v1 — Phase 9 CCI Intelligence UX = CLOSED / PASS
+Schema = v18 UNCHANGED
+OVP 17/17 closure = PRESERVED
+Frontend truth ownership = READBACK ONLY
+Roadmap approval = PLANNING ONLY / NEVER IMPLEMENTATION AUTHORIZATION
+Next authorized action = Phase 10 — Hardening, Release, and Canonical Closure
+Phase 10 implementation status = NOT STARTED
+```
+
+Canonical Google Drive synchronization and post-write readback must bind the final Phase 9 documentation-closure HEAD, exact-head CI, tests, coverage, unchanged Schema v18, experimental-data note, preserved OVP closure, frontend truth boundary, and Phase 10 as the next authorized state.
