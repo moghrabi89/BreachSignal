@@ -1,6 +1,6 @@
 # BreachSignal Technical Documentation & Architecture Portal
 
-Welcome to the central technical documentation portal for **BreachSignal** (Current Version: `v1.10.1`).
+Welcome to the central technical documentation portal for **BreachSignal** (Current Version: `v1.11.0`).
 
 This directory contains the living engineering specifications, operational guides, and architectural models governing the platform.
 
@@ -31,7 +31,7 @@ This directory contains the living engineering specifications, operational guide
 - **[`REMEDIATION_MAP.md`](REMEDIATION_MAP.md)** — Forensic accreditation map documenting the resolution of legacy findings, security controls, and design decisions.
 
 ### Historical Milestones & Audit Archive
-- **[`archive/`](archive/README.md)** — Forensic archive of completed execution plans, prompt blueprints, quality audit sign-offs, and verification checklists spanning milestones `v0.1.0` through `v1.10.1`.
+- **[`archive/`](archive/README.md)** — Forensic archive of completed execution plans, prompt blueprints, quality audit sign-offs, and verification checklists spanning milestones `v0.1.0` through `v1.11.0`.
 
 ---
 

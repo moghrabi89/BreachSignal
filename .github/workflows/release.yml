@@ -179,3 +179,13 @@ jobs:
           assert str(payload["container"]).count("@sha256:") == 1, payload
           assert len(str(payload["sbom_sha256"])) == 64, payload
           PY
+
+
+      - name: Cleanup failed release binding
+        if: failure() && steps.meta.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        shell: bash
+        run: |
+          gh release delete "$RELEASE_TAG" --cleanup-tag --yes || true

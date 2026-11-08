@@ -1,4 +1,4 @@
-# Operations Guide — BreachSignal 1.1.1
+# Operations Guide — BreachSignal 1.11.0
 
 ## 1. Prerequisites
 
@@ -475,3 +475,35 @@ Operational rules:
 - keyboard navigation and mobile/tablet/desktop containment are canonical browser acceptance requirements;
 - roadmap decisions retain the Phase 8 invariant `implementation_authorized = 0`;
 - current database content remains experimental/test data and UI aggregation never upgrades it to production provenance.
+
+
+### CCI Phase 10 release and canonical closure
+
+Phase 10 leaves SQLite at Schema v18. The release candidate is accepted only after the complete non-regression matrix and release-provenance readback succeed.
+
+Release sequence:
+
+```text
+main release commit
+→ exact-head CI
+→ Python 3.11/3.12/3.13 + Security + SBOM + Chromium + Container + Provider profile
+→ release-provenance workflow
+→ v1.11.0 tag targets exact CI-tested SHA
+→ GHCR image digest + CycloneDX SBOM
+→ release-provenance.json
+→ release-assets.sha256
+→ GitHub Release target readback
+→ release asset download + checksum verification
+→ canonical Drive synchronization + readback
+```
+
+Operational invariants:
+
+- release identity is read from `pyproject.toml`; the release workflow does not accept a caller-supplied tag;
+- provenance records version, tag, exact source SHA, exact CI run ID/URL, Schema v18, SBOM SHA-256 and immutable container digest;
+- the remote tag commit and GitHub Release target must both equal the exact CI-tested source SHA;
+- all release assets are re-downloaded and checked against `release-assets.sha256`;
+- a failed post-creation release verification cleans up the just-created release/tag so the same version can be retried after correction;
+- the v10→v18 migration fixture plus verified backup/restore must preserve the v10 marker, all CCI tables, 17 immutable OVP roots, foreign-key integrity and SQLite integrity;
+- current database content remains experimental/test data; release closure does not convert it into production provenance;
+- `APPROVED_FOR_ROADMAP` remains planning-only and `implementation_authorized = 0`.

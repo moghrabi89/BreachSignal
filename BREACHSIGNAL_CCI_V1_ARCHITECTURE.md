@@ -5,6 +5,8 @@
 **Runtime implementation:** NOT STARTED  
 **Baseline:** BreachSignal v1.10.1 / SQLite Schema v10
 
+> **Phase 10 supersession:** the lines above are preserved Phase 0 baseline evidence. Runtime CCI v1 is implemented through Phase 9; the final release target is BreachSignal v1.11.0 on SQLite Schema v18.
+
 ## 1. Architectural law
 
 CCI extends the existing BreachSignal adaptive platform; it must not create a parallel control plane, datastore, authentication stack, evidence model, or execution engine.
@@ -65,8 +67,7 @@ The directory is not created in Phase 0 because runtime implementation is not au
 
 ## 4. Persistence boundary
 
-CCI persistence is staged by phase rather than pre-creating future tables. Schema v11 introduced `cci_sources` and `cci_source_revisions`; v12 added `cci_capabilities` and `cci_capability_aliases`; v13 added `cci_claims`, `cci_evidence`, and `cci_contradictions`; v14 added `cci_mappings`; v15 added `cci_benchmark_definitions`, `cci_benchmark_runs`, and `cci_benchmark_results`; v16 added `cci_scores` and `cci_snapshots`; v17 adds only `cci_material_deltas`. Future tables remain deferred until their owning phase:
-`cci_roadmap_candidates`, `cci_candidate_decisions`.
+CCI persistence was staged by phase rather than pre-creating future tables. Schema v11 introduced `cci_sources` and `cci_source_revisions`; v12 added `cci_capabilities` and `cci_capability_aliases`; v13 added `cci_claims`, `cci_evidence`, and `cci_contradictions`; v14 added `cci_mappings`; v15 added `cci_benchmark_definitions`, `cci_benchmark_runs`, and `cci_benchmark_results`; v16 added `cci_scores` and `cci_snapshots`; v17 added `cci_material_deltas`; v18 added `cci_roadmap_candidates` and `cci_candidate_decisions`. No CCI v1 persistence table remains deferred after Phase 8.
 
 Rules: additive migration only, explicit FKs/uniqueness, deterministic natural keys, restart reconstruction, verified backup/restore, and no sensitive raw evidence in read models.
 
@@ -259,3 +260,28 @@ The candidate engine consumes only persisted CCI truth: active GAP/PARTIAL mappi
 The existing adaptive planner remains authoritative for prioritization and policy. Phase 8 registers analysis-only `CCI_CREATE_ROADMAP_CANDIDATE` and `CCI_CLOSE_STALE_CANDIDATE`; `PolicyGate` permits proposal/closure metadata only and grants no engineering execution authority.
 
 The persistence boundary makes that separation structural: both candidate and decision records enforce `implementation_authorized = 0`. `APPROVED_FOR_ROADMAP` therefore means human acceptance into a planning queue, never approval to alter code, execute a worker, probe an external system, or create an engineering commitment.
+
+
+## 17. Phase 9 implementation addendum
+
+Phase 9 integrates the Phase 1–8 read models into one CCI Intelligence Workspace without adding persistence or backend truth. Overview and Operator Attention are presentation projections only. Partial/error readback remains explicit, stale/unavailable/unverified/contradicted state is never normalized away, keyboard/mobile operation is acceptance-tested, and the browser never creates confidence, verdict, materiality, policy or implementation authority.
+
+## 18. Phase 10 release architecture
+
+Phase 10 adds no CCI runtime capability and keeps SQLite Schema v18. Its boundary is forensic release closure:
+
+```text
+v1.10.1 / Schema v10 preserved baseline
+→ complete v10→v18 migration fixture
+→ CCI table + OVP root + FK + SQLite integrity readback
+→ backup / verify / restore equality
+→ exact-head full CI
+→ release-provenance workflow
+→ v1.11.0 tag == CI-tested source SHA
+→ GitHub Release target == CI-tested source SHA
+→ SBOM + GHCR digest + provenance + checksum manifest
+→ downloaded asset checksum/provenance readback
+→ Google Drive canonical commit/readback
+```
+
+The release artifact is evidence of a tested build boundary, not evidence that experimental database rows are production observations. OVP 17/17 semantics remain frozen, and `implementation_authorized = 0` remains the structural roadmap invariant.

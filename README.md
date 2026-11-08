@@ -1,9 +1,9 @@
-# BreachSignal v1.10.1
+# BreachSignal v1.11.0
 
 > **Sovereign Cyber Threat Intelligence, Business Logic Intelligence, Controlled Exploitability & Continuous Retest Platform**
 
 [![Python 3.11 | 3.12 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
-[![Release v1.10.1](https://img.shields.io/badge/release-v1.10.1-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.10.1)
+[![Release v1.11.0](https://img.shields.io/badge/release-v1.11.0-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.11.0)
 [![CI Pipeline](https://img.shields.io/badge/CI%20Pipeline-required%20gates-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -52,7 +52,7 @@ Designed for security operations centers, sovereign enterprises, and critical in
 
 ```text
  ┌─────────────────────────────────────────────────────────────────────────────┐
- │                         BREACHSIGNAL v1.10.1 PLATFORM                       │
+ │                         BREACHSIGNAL v1.11.0 PLATFORM                       │
  ├──────────────────────────────────────┬──────────────────────────────────────┤
  │  SOVEREIGN CTI & ATTACK SURFACE      │  CONTINUOUS RETEST & VERIFIED CLOSURE│
  │  • Surface OSINT (DNS/TLS/HTTP)      │  • Authoritative Targeted Retesting  │
@@ -359,25 +359,26 @@ CCI Phase 4 adds deterministic evidence-backed capability mapping and gap analys
 
 CCI Phase 5 adds SQLite Schema v15 with a deterministic local benchmark registry and fixture runner. Definitions bind immutable fixture ID/version/hash, capabilities, dimension, direction, tolerance, expected outcome and scope. Runs are idempotent and persist a semantic result hash; a distinct second run with the same fixture/config/result proves reproducibility. No benchmark invokes a network target or shell command. `SUPERIOR` requires current, contradiction-free strong evidence plus a reproduced expectation-matching benchmark and remains fixture-scoped.
 
-## CCI Comparative Scoring (Unreleased Phase 6)
+## CCI Comparative Scoring (v1.11.0 · Phase 6)
 
 CCI Phase 6 advances SQLite to Schema v16 with `cci_scores` and `cci_snapshots` only. The server-owned `CCI_SCORE_V1` profile preserves all 11 comparison dimensions, confidence, freshness, contradiction state, evidence IDs and qualifying benchmark IDs. Unknown/stale/contradicted or under-confidence dimensions are never coerced to zero. If any governed critical dimension is unverified, the aggregate is withheld (`null`) and the score is `BLOCKED_UNVERIFIED`; non-critical missing dimensions remain visible through `PARTIAL` plus explicit coverage. Immutable snapshots compare successive mappings for the same capability pair and expose baseline/unchanged/improved/regressed/mixed state without creating Phase 7 material-delta records.
 
-## CCI Market Delta & Freshness Tracking (Unreleased Phase 7)
+## CCI Market Delta & Freshness Tracking (v1.11.0 · Phase 7)
 
 CCI Phase 7 advances SQLite to Schema v17 with `cci_material_deltas` only. The local freshness engine applies the frozen source TTL policy, records explicit source-health observations, downgrades stale/unavailable evidence and confidence without inferring capability absence, deduplicates material deltas, schedules analysis-only revalidation rules, compares persisted mapping/score snapshots, and emits a saturation marker only after three independent no-yield pivots with no unresolved stale/unavailable state. The pure-DOM Material Delta Timeline exposes materiality, revalidation and saturation readback. No source fetch, external revalidation execution, or Phase 8 roadmap candidate is created automatically.
 
-## CCI Roadmap Candidate Generation (Unreleased Phase 8)
+## CCI Roadmap Candidate Generation (v1.11.0 · Phase 8)
 
 CCI Phase 8 advances SQLite to Schema v18 with `cci_roadmap_candidates` and `cci_candidate_decisions`. It converts only evidence-backed active GAP/PARTIAL comparisons into deterministic planning candidates, preserving score blockers, freshness, contradiction, reproducibility, material-delta identity, impact, cost and risk. Existing PlannerScoring + PolicyGate govern proposal/closure metadata. Human Admin decisions are audited and restart-persistent. The database structurally enforces `implementation_authorized = 0`; even `APPROVED_FOR_ROADMAP` is planning acceptance only and cannot launch engineering or external execution. A pure-DOM Roadmap Candidate Queue exposes the workflow.
 
-## CCI Intelligence UX (Unreleased Phase 9)
+## CCI Intelligence UX (v1.11.0 · Phase 9)
 
 CCI Phase 9 keeps SQLite at Schema v18 and adds no backend truth fields. The existing CCI surfaces are integrated into one operator workspace with overview/attention readback, internal navigation, explicit semantic treatment of STALE/PARTIAL/UNVERIFIED/CONTRADICTED and policy-blocked state, fail-honest partial/error loading, focused ontology/mapping filter reads, keyboard navigation, mobile containment, and measured readback telemetry. The UI remains pure DOM and never converts `APPROVED_FOR_ROADMAP` into implementation authority.
 
 ## Version Release History
 
-- **v1.8.0 — Continuous Retest, Verified Closure & 17/17 OVP Canonical Closure (Current):** Authoritative targeted retesting against reported remediation claims, zero false closure guarantees (`CLOSED_VERIFIED`), multi-run regression detection (`REGRESSED` -> `REOPENED`), immutable lifecycle audit trail, full typed execution context propagation, advanced policy profile reachability, and complete 17/17 internal OVP capability parity.
+- **v1.11.0 — Competitive Capability Intelligence (CCI) v1 Canonical Closure (Current):** Evidence-backed source registry, capability ontology, provenance-preserving evidence intake, deterministic mapping, reproducible local benchmarks, explainable comparative scoring, freshness/material-delta tracking, policy-gated roadmap candidates, integrated Intelligence UX, and immutable release provenance over SQLite Schema v18. Unknown/stale/contradicted state remains fail-honest, and roadmap approval never grants implementation authority.
+- **v1.8.0 — Continuous Retest, Verified Closure & 17/17 OVP Canonical Closure:** Authoritative targeted retesting against reported remediation claims, zero false closure guarantees (`CLOSED_VERIFIED`), multi-run regression detection (`REGRESSED` -> `REOPENED`), immutable lifecycle audit trail, full typed execution context propagation, advanced policy profile reachability, and complete 17/17 internal OVP capability parity.
 - **v1.7.0 — Controlled Exploitability Proof v1:** Bounded, non-destructive, state-preserving exploitability proof plans (`EXPLOITABILITY_PROOF_PLAN`), mandatory automated rollback and cleanup guarantees, multi-stage attack path correlation, and `CONTROLLED_EXPLOITABILITY` policy profile.
 - **v1.6.0 — Business Logic Intelligence & Validation v1:** Evidence-driven workflow and business-rule validation, invariant extraction from application states and input surfaces, bounded sequence & prerequisite validator, replay & idempotency validator, limit & quantity boundary validator, role/state/approval-chain dual-control validator, `BUSINESS_LOGIC_VALIDATION` policy profile, and dedicated Chromium E2E assertions.
 - **v1.5.0 — DAST & Injection Validation v1:** Evidence-driven targeted DAST engine, payload safety governance (`OBSERVATIONAL`, `NON_MUTATING`, `LOW_IMPACT_PROBE`), bounded SQLi, XSS, SSTI, SSRF, LFI, and Command Injection validators with negative control verification, `DAST_INJECTION_VALIDATION` policy profile, and Chromium E2E assertions.

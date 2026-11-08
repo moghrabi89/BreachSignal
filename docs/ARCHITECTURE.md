@@ -1,4 +1,4 @@
-# Architecture — BreachSignal 1.10.1
+# Architecture — BreachSignal 1.11.0
 
 ## Deployment contract
 
@@ -51,11 +51,11 @@ Request
 
 ## Persistence
 
-SQLite schema version **17** is the source of truth. Important tables include
+SQLite schema version **18** is the source of truth. Important tables include
 `assets`, `threats`, `stealers`, `iab_listings`, `scan_jobs`,
 `admin_users`, `sessions`, `login_attempts`, `api_keys`,
 `rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`, `dlq_tasks`, and
-`webhook_replay`, `provider_deliveries`, `cci_sources`, `cci_source_revisions`, `cci_capabilities`, `cci_capability_aliases`, `cci_claims`, `cci_evidence`, `cci_contradictions`, `cci_mappings`, `cci_benchmark_definitions`, `cci_benchmark_runs`, `cci_benchmark_results`, `cci_scores`, `cci_snapshots`, and `cci_material_deltas`. Schema v11 preserves the active Adaptive Intelligence
+`webhook_replay`, `provider_deliveries`, `cci_sources`, `cci_source_revisions`, `cci_capabilities`, `cci_capability_aliases`, `cci_claims`, `cci_evidence`, `cci_contradictions`, `cci_mappings`, `cci_benchmark_definitions`, `cci_benchmark_runs`, `cci_benchmark_results`, `cci_scores`, `cci_snapshots`, `cci_material_deltas`, `cci_roadmap_candidates`, and `cci_candidate_decisions`. Schema v11 preserves the active Adaptive Intelligence
 v1 state: `adaptive_runs`, `entities`, `relationships`, `observations`,
 `evidence_links`, `hypotheses`, `hypothesis_evidence`, `execution_policies`,
 `planner_candidates`, `planner_decisions`, and `planner_traces`. Provider delivery idempotency/readback is durable in the same SQLite SSOT.
@@ -607,3 +607,28 @@ reload / persisted readback
 The browser does not derive canonical confidence, mapping verdict, score, material delta, policy decision or implementation authorization. Overview counts and attention signals are presentation projections over server-owned state. Partial readback preserves successfully retrieved facts and marks missing paths explicitly instead of normalizing them to empty/absent.
 
 Performance hardening is deliberately bounded: independent reads run concurrently, a load generation prevents stale refresh overwrite, and ontology/mapping filters use focused read paths. Keyboard-native internal navigation and responsive containment are frontend concerns only and do not alter CCI semantics.
+
+
+## CCI v1 canonical release boundary — v1.11.0
+
+The Phase 10 release keeps SQLite at Schema v18 and introduces no new CCI runtime truth. The complete CCI persistence chain is additive from the v1.10.1 / Schema v10 baseline through v18.
+
+```text
+v1.10.1 / Schema v10 baseline
+→ v11 sources/revisions
+→ v12 ontology
+→ v13 claims/evidence/contradictions
+→ v14 mappings
+→ v15 benchmarks
+→ v16 scores/snapshots
+→ v17 material deltas
+→ v18 roadmap candidates/decisions
+→ backup / verify / restore exact readback
+→ CI-tested source SHA
+→ v1.11.0 tag + GitHub Release
+→ SBOM + container digest + provenance manifest
+→ downloaded release-asset checksum readback
+→ Google Drive canonical readback
+```
+
+Phase 10 does not broaden worker authorization, mutate OVP 17/17 semantics, or turn roadmap acceptance into execution authority. The release workflow binds the immutable tag and GitHub Release target to the exact CI-tested source SHA and re-downloads all provenance assets before declaring release success.

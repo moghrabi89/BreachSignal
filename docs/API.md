@@ -1,4 +1,4 @@
-# API Reference — BreachSignal 1.10.1
+# API Reference — BreachSignal 1.11.0
 
 Base URL in local development: `http://127.0.0.1:8000`
 
@@ -99,7 +99,7 @@ Returns the caller identity and capabilities:
 ### `GET /api/health`
 
 ```json
-{"status": "ok", "service": "BreachSignal CTI Platform", "version": "1.1.1"}
+{"status": "ok", "service": "BreachSignal CTI Platform", "version": "1.11.0"}
 ```
 
 `GET /health` is an equivalent public alias for load balancers and preview

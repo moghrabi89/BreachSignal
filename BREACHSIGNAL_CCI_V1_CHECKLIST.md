@@ -1138,3 +1138,73 @@ Phase 10 implementation status = NOT STARTED
 ```
 
 Canonical Google Drive synchronization and post-write readback must bind the final Phase 9 documentation-closure HEAD, exact-head CI, tests, coverage, unchanged Schema v18, experimental-data note, preserved OVP closure, frontend truth boundary, and Phase 10 as the next authorized state.
+
+
+---
+
+## 24. Phase 10 — Hardening, Release, and Canonical Closure
+
+**Execution state in repository:** RELEASE GATE ARMED — final closure requires exact-head CI + immutable release readback + Google Drive readback.  
+**Entry HEAD:** `16685ddf535da17c61d65f2704b6045731ae5a32`  
+**Hardening verification HEAD:** `9cc19875fd254dce6589691cde49d3e4f1d3a41a`  
+**Release target:** `v1.11.0`  
+**Persistence:** SQLite Schema v18 — **UNCHANGED / NO PHASE 10 MIGRATION**  
+**Data note:** current database content is experimental/test data; release metadata does not create production provenance.
+
+### Implemented hardening
+
+- Final real-fixture migration acceptance from the frozen v1.10.1 / Schema v10 baseline through Schema v18.
+- Exact CCI persistence inventory readback: 16 CCI tables plus 17 immutable OVP roots.
+- Existing v10 marker preservation, `PRAGMA foreign_key_check = []`, `PRAGMA integrity_check = ok`.
+- Full backup → verify → restore with exact Phase 10 readback equality.
+- Release provenance now binds release version/tag, exact CI-tested source SHA, exact CI run, Schema v18, SBOM SHA-256 and GHCR image digest.
+- Release asset checksum manifest is generated, validated before upload, downloaded from the created GitHub Release and validated again.
+- Remote tag commit and GitHub Release target must both equal the exact CI-tested source SHA.
+- Failed release binding after creation removes the newly created release/tag, allowing a corrected retry rather than leaving false immutable closure evidence.
+- No Phase 10 feature expansion, no new CCI truth field, no schema change and no expansion of authorized execution.
+
+### Hardening evidence — 2026-11-08
+
+- Hardening verification HEAD: `9cc19875fd254dce6589691cde49d3e4f1d3a41a`.
+- CI: `42500664499` — **8/8 PASS**.
+- Full unit/integration regression: **519/519 PASS**.
+- Coverage: **85%** — 14,840 statements / 2,211 missed.
+- Python 3.11 / 3.12 / 3.13: PASS.
+- Compile / Ruff / MyPy: PASS.
+- Security gates (pip-audit + Bandit + secret check): PASS.
+- SBOM: PASS.
+- Chromium Browser E2E: PASS.
+- Container build: PASS.
+- Provider profile smoke: PASS.
+- v10 → v18 migration + complete CCI table/OVP/FK/integrity verification: PASS.
+- complete CCI backup/verify/restore readback: PASS.
+- Environment-incompatible canonical tests: **NONE**.
+
+### Final closure invariants
+
+```text
+historical v1.10.1 baseline != current v1.11.0 release
+release tag != valid closure unless tag SHA == exact CI-tested SHA
+release creation != closure unless release target + downloaded assets read back
+CI success != Drive synchronization
+experimental DB rows != production provenance
+UNAVAILABLE != ABSENT
+STALE != CURRENT
+UNVERIFIED != GAP
+PARTIAL != PARITY
+APPROVED_FOR_ROADMAP != implementation authorization
+OVP 17/17 closure must remain preserved
+```
+
+### Repository closure gate
+
+The final release commit cannot self-record the workflow run IDs generated only after that commit exists. Therefore repository truth stops at an executable closure gate: the release workflow enforces exact-head CI → tag/SHA → release target → provenance/assets readback. The resulting final SHA, CI run, release-provenance run and tag readback are recorded in canonical Google Drive only after execution and independent readback.
+
+```text
+BreachSignal CCI v1 — Phase 10 release candidate = READY
+Release target = v1.11.0
+Schema = v18 UNCHANGED
+OVP 17/17 closure = PRESERVED
+Roadmap approval = PLANNING ONLY / NEVER IMPLEMENTATION AUTHORIZATION
+Final CCI v1 CLOSED / PASS = CONDITIONAL ON exact-head CI + v1.11.0 immutable release readback + Drive synchronization/readback
+```

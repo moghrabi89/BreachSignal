@@ -681,3 +681,26 @@ CCI v1 plan: APPROVED FOR EXECUTION
 CCI v1 implementation: NOT STARTED
 Next authorized action: Phase 0 — Baseline and CCI Governance Freeze
 ```
+
+
+---
+
+## 15. Execution Supersession — Phase 10 Release Candidate
+
+The original Section 14 decision is preserved as the plan-entry historical state. Execution has subsequently completed Phases 0–9 with their own persisted closure evidence.
+
+Current executable state for Phase 10:
+
+```text
+CCI v1 Phases 0–9 = CLOSED / PASS
+Phase 10 hardening verification HEAD = 9cc19875fd254dce6589691cde49d3e4f1d3a41a
+Phase 10 hardening CI = 42500664499 — 8/8 PASS
+Phase 10 hardening tests = 519/519 PASS
+Coverage = 85% — 14,840 statements / 2,211 missed
+SQLite = Schema v18
+Release target = v1.11.0
+Database content = experimental/test
+OVP 17/17 = PRESERVED
+```
+
+Final closure remains governed by the original release gates: exact-head full CI must pass on the v1.11.0 release commit; the release workflow must prove tag/SHA, GitHub Release target, SBOM, container digest, provenance and downloaded asset checksums; canonical Google Drive documents must then be synchronized and independently read back. Only after those dynamic gates pass may the final statement `BreachSignal Competitive Capability Intelligence v1 = CLOSED / PASS` be recorded.

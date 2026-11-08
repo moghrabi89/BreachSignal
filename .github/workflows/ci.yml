@@ -231,7 +231,7 @@ jobs:
           from backend.providers.notifications import send
 
           settings = load_settings()
-          assert settings.version == "1.10.1", settings.version
+          assert settings.version == "1.11.0", settings.version
           db = Database(settings.db_path, settings.audit_log_path)
           db.init()
 

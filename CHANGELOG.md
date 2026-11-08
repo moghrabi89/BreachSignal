@@ -2,7 +2,17 @@
 
 All notable changes to BreachSignal are documented here.
 
-## [Unreleased] — Competitive Capability Intelligence (CCI) v1
+## [1.11.0] — 2026-11-08
+
+### Phase 10 — Hardening, Release, and Canonical Closure
+- Added a final v10→v18 migration acceptance fixture proving the original v10 marker, all 16 CCI tables, exactly 17 immutable OVP roots, zero FK issues and SQLite integrity.
+- Added end-to-end backup → verify → restore equality over the complete CCI persistence boundary.
+- Hardened release provenance to bind version, tag, exact CI-tested source SHA, CI run, SQLite Schema v18, SBOM SHA-256 and GHCR container digest.
+- Added release-asset checksum manifest plus remote tag, GitHub Release target, downloaded-asset and provenance readback verification.
+- Added failure cleanup so a failed post-create release binding cannot leave an unusable immutable tag behind.
+- Phase 10 hardening verification HEAD `9cc19875fd254dce6589691cde49d3e4f1d3a41a`: CI `42500664499` **8/8 PASS**, **519/519 tests PASS**, **85%** coverage (14,840 statements / 2,211 missed); Security, SBOM, Chromium, Container and Provider profiles PASS.
+- Phase 10 changes no CCI schema or execution scope; SQLite remains v18, current database content remains experimental/test data, OVP 17/17 remains closed, and roadmap approval remains non-executing.
+- The final v1.11.0 release is created only by the release-provenance workflow after exact-head CI and is considered canonically closed only after GitHub release readback plus Google Drive synchronization/readback.
 
 ### Phase 9 — CCI Intelligence UX
 - Integrated the Phase 1–8 CCI surfaces into one navigable operator workspace without changing SQLite Schema v18 or backend truth ownership.
