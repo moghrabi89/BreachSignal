@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import threading
 import urllib.error
@@ -443,8 +444,10 @@ def main() -> None:
         if row["observation_type"] == "RETEST_VERDICT_OBSERVED"
     ]
     if not any(
-        row.get("value", {}).get("finding_id") == retest_finding_id
-        and row.get("value", {}).get("new_lifecycle_state") == "CLOSED_VERIFIED"
+        json.loads(str(row.get("value_json") or "{}")).get("finding_id")
+        == retest_finding_id
+        and json.loads(str(row.get("value_json") or "{}")).get("new_lifecycle_state")
+        == "CLOSED_VERIFIED"
         for row in retest_observations
     ):
         raise RuntimeError("E2E retest worker verdict did not persist as typed closure evidence")
@@ -456,8 +459,8 @@ def main() -> None:
         and row.get("collector") == "RfiValidator"
     ]
     if not any(
-        row.get("value", {}).get("parameter") == "file"
-        and row.get("value", {}).get("verdict") == "CONFIRMED"
+        json.loads(str(row.get("value_json") or "{}")).get("parameter") == "file"
+        and json.loads(str(row.get("value_json") or "{}")).get("verdict") == "CONFIRMED"
         for row in rfi_observations
     ):
         raise RuntimeError("True RFI worker evidence did not persist as typed injection evidence")
