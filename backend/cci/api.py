@@ -52,9 +52,9 @@ from backend.cci.contracts import (
     ReferenceSourcePage,
     ScoreState,
     SourceAccessClass,
+    SourceFreshnessState,
     SourceHealthObservationRequest,
     SourceHealthObservationResult,
-    SourceFreshnessState,
     SourceHealthState,
     SourcePolicyDecision,
 )
