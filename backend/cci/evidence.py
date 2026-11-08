@@ -275,11 +275,20 @@ class EvidenceIntakeService:
             raise EvidenceReferenceError("CCI claim not found.")
         return CciClaim.model_validate(row)
 
+    @staticmethod
+    def _evidence_from_row(row: dict[str, Any]) -> CciEvidence:
+        public = {
+            field: row[field]
+            for field in CciEvidence.model_fields
+            if field in row
+        }
+        return CciEvidence.model_validate(public)
+
     def _evidence(self, evidence_id: str) -> CciEvidence:
         row = self.db.get_cci_evidence_with_claim(evidence_id)
         if row is None:
             raise EvidenceReferenceError("CCI evidence not found.")
-        return CciEvidence.model_validate(row)
+        return self._evidence_from_row(row)
 
     @staticmethod
     def _contradiction(row: dict[str, Any]) -> CciContradiction:
@@ -497,7 +506,7 @@ class EvidenceIntakeService:
 
     def get_evidence(self, evidence_id: str) -> CciEvidence | None:
         row = self.db.get_cci_evidence_with_claim(evidence_id)
-        return CciEvidence.model_validate(row) if row else None
+        return self._evidence_from_row(row) if row else None
 
     def list_evidence(
         self,
@@ -518,7 +527,7 @@ class EvidenceIntakeService:
             offset=offset,
         )
         return EvidencePage(
-            items=[CciEvidence.model_validate(row) for row in rows],
+            items=[self._evidence_from_row(row) for row in rows],
             total=total,
             limit=limit,
             offset=offset,

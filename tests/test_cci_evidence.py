@@ -122,10 +122,10 @@ class CciEvidenceModelTests(unittest.TestCase):
         self.assertIn("cci_evidence", tables)
         self.assertIn("cci_contradictions", tables)
         self.assertIn("cci_mappings", tables)
+        self.assertIn("cci_benchmark_definitions", tables)
+        self.assertIn("cci_benchmark_runs", tables)
+        self.assertIn("cci_benchmark_results", tables)
         for future in (
-            "cci_benchmark_definitions",
-            "cci_benchmark_runs",
-            "cci_benchmark_results",
             "cci_scores",
             "cci_snapshots",
             "cci_material_deltas",
