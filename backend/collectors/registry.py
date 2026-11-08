@@ -398,7 +398,7 @@ async def run_adaptive_collector(
             # by the collector signature; this keeps adapters extensible without
             # silently dropping endpoint maps, controlled canaries, or executors.
             for key, value in context.items():
-                if key == "context":
+                if key in {"context", "domain", "target", "settings"}:
                     continue
                 if key in sig.parameters and key not in kwargs:
                     kwargs[key] = value

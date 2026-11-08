@@ -80,7 +80,7 @@ class ForensicBusinessLogicRemediationTests(unittest.TestCase):
         for status in (0, 500, 503, 202):
             with self.subTest(status=status):
                 obs = ApprovalStateValidator(
-                    lambda *args, **kwargs: {"status": status, "text": "not authoritative"}
+                    lambda *args, status=status, **kwargs: {"status": status, "text": "not authoritative"}
                 ).validate_invariant("http://test", invariant)
                 self.assertEqual(obs.verdict, BusinessLogicVerdict.INCONCLUSIVE)
 
@@ -94,7 +94,7 @@ class ForensicBusinessLogicRemediationTests(unittest.TestCase):
         for status in (404, 202):
             with self.subTest(status=status):
                 obs = SequencePrerequisiteValidator(
-                    lambda *args, **kwargs: {"status": status, "text": "not authoritative"}
+                    lambda *args, status=status, **kwargs: {"status": status, "text": "not authoritative"}
                 ).validate_invariant("http://test", invariant)
                 self.assertEqual(obs.verdict, BusinessLogicVerdict.INCONCLUSIVE)
 
