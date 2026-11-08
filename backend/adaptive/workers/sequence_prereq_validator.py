@@ -170,7 +170,7 @@ class SequencePrerequisiteValidator:
             )
 
         contra = (
-            f"Target operation '{target_endpoint}' completed with HTTP {skip_status} before "
+            f"Target operation '{target_endpoint}' succeeded (HTTP {skip_status}) before "
             f"prerequisite '{prereq}', while the positive control also completed after the "
             f"prerequisite (HTTP {prereq_status} -> {control_status})."
         )

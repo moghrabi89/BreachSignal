@@ -115,7 +115,7 @@ class ApprovalStateValidator:
             if status in {200, 201, 204}:
                 contra = (
                     f"Dual-control approval violated on '{target_endpoint}': requester "
-                    f"'{persona_id}' self-approved with HTTP {status}."
+                    f"'{persona_id}' successfully self-approved with HTTP {status}."
                 )
                 return BusinessLogicObservation.create(
                     run_id=run_id,

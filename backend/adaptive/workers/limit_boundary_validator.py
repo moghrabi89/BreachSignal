@@ -107,7 +107,7 @@ class LimitBoundaryValidator:
 
             if 200 <= status < 300:
                 contra = (
-                    f"Endpoint '{target_endpoint}' accepted {probe['test_desc']} "
+                    f"Endpoint '{target_endpoint}' accepted negative value / {probe['test_desc']} "
                     f"for '{param_name}' with HTTP {status}"
                 )
                 return BusinessLogicObservation.create(
