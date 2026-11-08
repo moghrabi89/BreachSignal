@@ -50,6 +50,15 @@ from backend.cci.contracts import (
     ReferenceSource,
     ReferenceSourceCreate,
     ReferenceSourcePage,
+    RoadmapCandidate,
+    RoadmapCandidateDecisionRequest,
+    RoadmapCandidatePage,
+    RoadmapCandidateStatus,
+    RoadmapCandidateSummary,
+    RoadmapDecisionResult,
+    RoadmapGenerationRequest,
+    RoadmapGenerationResult,
+    RoadmapPolicyState,
     ScoreState,
     SourceAccessClass,
     SourceFreshnessState,
@@ -82,6 +91,12 @@ from backend.cci.registry import (
     SourceConflictError,
     SourcePolicyBlockedError,
     SourceRegistryService,
+)
+from backend.cci.roadmap import (
+    RoadmapCandidateService,
+    RoadmapConflictError,
+    RoadmapPolicyError,
+    RoadmapReferenceError,
 )
 from backend.cci.scoring import (
     ComparativeScoringService,
@@ -634,6 +649,92 @@ def build_cci_router(db: Database) -> APIRouter:
                 f"evidence_updates={result.evidence_updates}; "
                 f"material_deltas={result.created_material_deltas}; "
                 f"saturation={result.saturation_state.value}"
+            ),
+            analyst_id=actor,
+        )
+        return result
+
+
+    roadmap_service = RoadmapCandidateService(db)
+
+    @router.get("/roadmap-candidates/summary", response_model=RoadmapCandidateSummary)
+    async def cci_roadmap_summary() -> RoadmapCandidateSummary:
+        return roadmap_service.summary()
+
+    @router.get("/roadmap-candidates", response_model=RoadmapCandidatePage)
+    async def list_cci_roadmap_candidates(
+        candidate_status: RoadmapCandidateStatus | None = Query(
+            default=None, alias="status"
+        ),
+        policy_state: RoadmapPolicyState | None = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> RoadmapCandidatePage:
+        return roadmap_service.list(
+            status=candidate_status,
+            policy_state=policy_state,
+            limit=limit,
+            offset=offset,
+        )
+
+    @router.get("/roadmap-candidates/{candidate_id}", response_model=RoadmapCandidate)
+    async def get_cci_roadmap_candidate(candidate_id: str) -> RoadmapCandidate:
+        candidate = roadmap_service.get(candidate_id)
+        if candidate is None:
+            raise HTTPException(status_code=404, detail="CCI roadmap candidate not found")
+        return candidate
+
+    @router.post(
+        "/roadmap-candidates/generate",
+        response_model=RoadmapGenerationResult,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def generate_cci_roadmap_candidates(
+        payload: RoadmapGenerationRequest,
+    ) -> RoadmapGenerationResult:
+        actor = audit_actor()
+        try:
+            result = roadmap_service.generate(payload, actor=actor)
+        except RoadmapReferenceError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RoadmapPolicyError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        db.add_audit_log(
+            event_type="CCI_ROADMAP_GENERATION_COMPLETED",
+            target_id="cci-phase8-roadmap",
+            action_details=(
+                f"generated={result.generated}; deduplicated={result.deduplicated}; "
+                f"stale_closed={result.stale_closed}; implementation_authorized=0"
+            ),
+            analyst_id=actor,
+        )
+        return result
+
+    @router.post(
+        "/roadmap-candidates/{candidate_id}/decision",
+        response_model=RoadmapDecisionResult,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def decide_cci_roadmap_candidate(
+        candidate_id: str,
+        payload: RoadmapCandidateDecisionRequest,
+    ) -> RoadmapDecisionResult:
+        actor = audit_actor()
+        try:
+            result = roadmap_service.decide(candidate_id, payload, actor=actor)
+        except RoadmapReferenceError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RoadmapConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except RoadmapPolicyError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        db.add_audit_log(
+            event_type="CCI_ROADMAP_CANDIDATE_DECISION",
+            target_id=candidate_id,
+            action_details=(
+                f"decision={result.decision.decision.value}; "
+                f"status={result.candidate.status.value}; "
+                "implementation_authorized=0"
             ),
             analyst_id=actor,
         )

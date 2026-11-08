@@ -54,6 +54,7 @@ LIMIT_BOUNDARY_VALIDATOR_COLLECTOR = "limit_boundary_validator"
 APPROVAL_STATE_VALIDATOR_COLLECTOR = "approval_state_validator"
 EXPLOITABILITY_PROVER_COLLECTOR = "controlled_exploitability_prover"
 RETEST_EXECUTOR_COLLECTOR = "targeted_retest_executor"
+CCI_ROADMAP_WORKER = "CciRoadmapCandidateWorker"
 
 
 def _now() -> str:
@@ -166,6 +167,12 @@ class RuleRegistry:
         "CCI_REQUIRE_REPRODUCIBLE_BENCHMARK",
         "CCI_REFRESH_SOURCE",
         "CCI_RECALCULATE_SCORE",
+        "CCI_CREATE_ROADMAP_CANDIDATE",
+        "CCI_CLOSE_STALE_CANDIDATE",
+    )
+    CCI_ROADMAP_RULE_IDS = (
+        "CCI_CREATE_ROADMAP_CANDIDATE",
+        "CCI_CLOSE_STALE_CANDIDATE",
     )
     DNS_FAILURES = {"TIMEOUT", "QUERY_FAILED", "MALFORMED_RESPONSE"}
 
@@ -1504,6 +1511,18 @@ class PolicyGate:
         candidate: RuleCandidate,
         policy: dict[str, Any],
     ) -> tuple[bool, str]:
+        if (
+            candidate.policy_class == "ANALYSIS_ONLY"
+            and candidate.collector_name == CCI_ROADMAP_WORKER
+            and candidate.rule_id in RuleRegistry.CCI_ROADMAP_RULE_IDS
+            and candidate.action_type == candidate.rule_id
+        ):
+            return (
+                True,
+                "CCI roadmap action is analysis-only; PolicyGate permits proposal/closure "
+                "metadata but grants no engineering execution authority.",
+            )
+
         if candidate.action_type == "SATURATION_REVIEW" and candidate.collector_name == "INTERNAL":
             return True, "Internal saturation review is non-executing and LOCAL_SAFE."
 

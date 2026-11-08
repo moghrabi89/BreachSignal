@@ -25,7 +25,7 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -1029,6 +1029,102 @@ _CCI_V17_STATEMENTS = (
 )
 
 
+_CCI_V18_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS cci_roadmap_candidates (
+        id TEXT PRIMARY KEY,
+        natural_key TEXT NOT NULL UNIQUE,
+        subject_key TEXT NOT NULL,
+        reference_capability_id TEXT NOT NULL,
+        breachsignal_capability_ids_json TEXT NOT NULL,
+        mapping_id TEXT NOT NULL,
+        score_id TEXT,
+        material_delta_ids_json TEXT NOT NULL DEFAULT '[]',
+        evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+        benchmark_run_ids_json TEXT NOT NULL DEFAULT '[]',
+        verdict TEXT NOT NULL CHECK (verdict IN ('GAP','PARTIAL')),
+        impact_score REAL NOT NULL CHECK (impact_score >= 0.0 AND impact_score <= 100.0),
+        confidence REAL NOT NULL CHECK (confidence >= 0.0 AND confidence <= 1.0),
+        confidence_band TEXT NOT NULL CHECK (
+            confidence_band IN ('LOW','MODERATE','HIGH','VERY_HIGH')
+        ),
+        reproducibility_state TEXT NOT NULL CHECK (
+            reproducibility_state IN (
+                'REPRODUCED_BENCHMARK','REPRODUCED_EVIDENCE',
+                'SINGLE_RUN','NOT_TESTED'
+            )
+        ),
+        estimated_cost_score REAL NOT NULL CHECK (
+            estimated_cost_score >= 0.0 AND estimated_cost_score <= 100.0
+        ),
+        risk_score REAL NOT NULL CHECK (risk_score >= 0.0 AND risk_score <= 100.0),
+        priority_score REAL NOT NULL CHECK (
+            priority_score >= 0.0 AND priority_score <= 100.0
+        ),
+        policy_state TEXT NOT NULL CHECK (policy_state IN ('PASS','BLOCKED')),
+        policy_reasons_json TEXT NOT NULL DEFAULT '[]',
+        planner_rule_id TEXT NOT NULL,
+        planner_trace_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (
+            status IN (
+                'PENDING_REVIEW','POLICY_BLOCKED','APPROVED_FOR_ROADMAP',
+                'REJECTED','DEFERRED','CLOSED_STALE'
+            )
+        ),
+        implementation_authorized INTEGER NOT NULL DEFAULT 0 CHECK (
+            implementation_authorized = 0
+        ),
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (reference_capability_id)
+            REFERENCES cci_capabilities(id) ON DELETE RESTRICT,
+        FOREIGN KEY (mapping_id)
+            REFERENCES cci_mappings(id) ON DELETE RESTRICT,
+        FOREIGN KEY (score_id)
+            REFERENCES cci_scores(id) ON DELETE RESTRICT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS cci_candidate_decisions (
+        id TEXT PRIMARY KEY,
+        candidate_id TEXT NOT NULL,
+        sequence_no INTEGER NOT NULL CHECK (sequence_no >= 1),
+        decision TEXT NOT NULL CHECK (
+            decision IN ('APPROVE_ROADMAP','REJECT','DEFER','CLOSE_STALE')
+        ),
+        resulting_status TEXT NOT NULL CHECK (
+            resulting_status IN (
+                'PENDING_REVIEW','POLICY_BLOCKED','APPROVED_FOR_ROADMAP',
+                'REJECTED','DEFERRED','CLOSED_STALE'
+            )
+        ),
+        rationale TEXT NOT NULL,
+        implementation_authorized INTEGER NOT NULL DEFAULT 0 CHECK (
+            implementation_authorized = 0
+        ),
+        decided_by TEXT NOT NULL,
+        decided_at TEXT NOT NULL,
+        FOREIGN KEY (candidate_id)
+            REFERENCES cci_roadmap_candidates(id) ON DELETE RESTRICT,
+        UNIQUE (candidate_id, sequence_no)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_roadmap_status_priority
+        ON cci_roadmap_candidates(status, priority_score DESC, created_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_roadmap_subject
+        ON cci_roadmap_candidates(subject_key, created_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_candidate_decisions_candidate
+        ON cci_candidate_decisions(candidate_id, sequence_no)
+    """,
+)
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -1460,6 +1556,26 @@ class Database:
                 current,
             )
             current = 17
+
+
+        if current < 18:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for statement in _CCI_V18_STATEMENTS:
+                    conn.execute(statement)
+                conn.execute("PRAGMA user_version=18")
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            logger.info(
+                "database schema migrated from %s to 18 (CCI roadmap candidates)",
+                current,
+            )
+            current = 18
 
         if current < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

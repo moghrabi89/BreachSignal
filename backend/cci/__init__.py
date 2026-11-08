@@ -58,6 +58,18 @@ from backend.cci.contracts import (
     ReferenceSource,
     ReferenceSourceCreate,
     ReferenceSourcePage,
+    RoadmapCandidate,
+    RoadmapCandidateDecision,
+    RoadmapCandidateDecisionRequest,
+    RoadmapCandidatePage,
+    RoadmapCandidateStatus,
+    RoadmapCandidateSummary,
+    RoadmapDecisionResult,
+    RoadmapGenerationRequest,
+    RoadmapGenerationResult,
+    RoadmapPolicyState,
+    RoadmapReproducibilityState,
+    CandidateDecisionType,
     ScoreDimensionResult,
     ScoreDimensionStatus,
     ScoreRegressionState,
@@ -76,6 +88,7 @@ from backend.cci.freshness import FreshnessDeltaService
 from backend.cci.mapper import CapabilityMappingService
 from backend.cci.ontology import CapabilityOntologyService
 from backend.cci.registry import SourceRegistryService
+from backend.cci.roadmap import RoadmapCandidateService
 from backend.cci.scoring import ComparativeScoringService
 
 __all__ = [
@@ -141,6 +154,19 @@ __all__ = [
     "ReferenceSource",
     "ReferenceSourceCreate",
     "ReferenceSourcePage",
+    "RoadmapCandidate",
+    "RoadmapCandidateDecision",
+    "RoadmapCandidateDecisionRequest",
+    "RoadmapCandidatePage",
+    "RoadmapCandidateService",
+    "RoadmapCandidateStatus",
+    "RoadmapCandidateSummary",
+    "RoadmapDecisionResult",
+    "RoadmapGenerationRequest",
+    "RoadmapGenerationResult",
+    "RoadmapPolicyState",
+    "RoadmapReproducibilityState",
+    "CandidateDecisionType",
     "SourceAccessClass",
     "SourceFreshnessState",
     "SourceHealthObservationRequest",

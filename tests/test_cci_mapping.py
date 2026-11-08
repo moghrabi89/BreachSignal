@@ -235,7 +235,7 @@ class CciCapabilityMappingTests(unittest.TestCase):
             "cci_roadmap_candidates",
             "cci_candidate_decisions",
         ):
-            self.assertNotIn(future, tables)
+            self.assertIn(future, tables)
 
     def test_strong_current_equivalence_yields_parity(self) -> None:
         db = self._db()

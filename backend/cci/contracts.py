@@ -887,3 +887,131 @@ class FreshnessSweepResult(BaseModel):
     deltas: list[MaterialDelta]
     schema_version: int = Field(ge=1)
 
+
+
+
+class RoadmapPolicyState(StrEnum):
+    PASS = "PASS"
+    BLOCKED = "BLOCKED"
+
+
+class RoadmapReproducibilityState(StrEnum):
+    REPRODUCED_BENCHMARK = "REPRODUCED_BENCHMARK"
+    REPRODUCED_EVIDENCE = "REPRODUCED_EVIDENCE"
+    SINGLE_RUN = "SINGLE_RUN"
+    NOT_TESTED = "NOT_TESTED"
+
+
+class RoadmapCandidateStatus(StrEnum):
+    PENDING_REVIEW = "PENDING_REVIEW"
+    POLICY_BLOCKED = "POLICY_BLOCKED"
+    APPROVED_FOR_ROADMAP = "APPROVED_FOR_ROADMAP"
+    REJECTED = "REJECTED"
+    DEFERRED = "DEFERRED"
+    CLOSED_STALE = "CLOSED_STALE"
+
+
+class CandidateDecisionType(StrEnum):
+    APPROVE_ROADMAP = "APPROVE_ROADMAP"
+    REJECT = "REJECT"
+    DEFER = "DEFER"
+    CLOSE_STALE = "CLOSE_STALE"
+
+
+class RoadmapGenerationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    mapping_id: str | None = Field(default=None, max_length=64)
+    limit: int = Field(default=100, ge=1, le=100)
+
+
+class RoadmapCandidateDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    decision: CandidateDecisionType
+    rationale: str = Field(min_length=3, max_length=2000)
+
+
+class RoadmapCandidateDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    candidate_id: str
+    sequence_no: int = Field(ge=1)
+    decision: CandidateDecisionType
+    resulting_status: RoadmapCandidateStatus
+    rationale: str
+    implementation_authorized: bool = False
+    decided_by: str
+    decided_at: datetime
+
+
+class RoadmapCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    natural_key: str
+    subject_key: str
+    reference_capability_id: str
+    breachsignal_capability_ids: list[str]
+    mapping_id: str
+    score_id: str | None = None
+    material_delta_ids: list[str]
+    evidence_ids: list[str]
+    benchmark_run_ids: list[str]
+    verdict: ComparisonVerdict
+    impact_score: float = Field(ge=0.0, le=100.0)
+    confidence: float = Field(ge=0.0, le=1.0)
+    confidence_band: ConfidenceBand
+    reproducibility_state: RoadmapReproducibilityState
+    estimated_cost_score: float = Field(ge=0.0, le=100.0)
+    risk_score: float = Field(ge=0.0, le=100.0)
+    priority_score: float = Field(ge=0.0, le=100.0)
+    policy_state: RoadmapPolicyState
+    policy_reasons: list[str]
+    planner_rule_id: str
+    planner_trace: dict[str, object]
+    status: RoadmapCandidateStatus
+    implementation_authorized: bool = False
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+    decisions: list[RoadmapCandidateDecision] = Field(default_factory=list)
+
+
+class RoadmapCandidatePage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[RoadmapCandidate]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=200)
+    offset: int = Field(ge=0)
+
+
+class RoadmapCandidateSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total_candidates: int = Field(ge=0)
+    approved_for_roadmap: int = Field(ge=0)
+    policy_blocked: int = Field(ge=0)
+    implementation_authorized_count: int = Field(ge=0)
+    by_status: dict[str, int]
+    by_policy_state: dict[str, int]
+    schema_version: int = Field(ge=1)
+
+
+class RoadmapGenerationResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    generated: int = Field(ge=0)
+    deduplicated: int = Field(ge=0)
+    stale_closed: int = Field(ge=0)
+    candidates: list[RoadmapCandidate]
+    schema_version: int = Field(ge=1)
+
+
+class RoadmapDecisionResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candidate: RoadmapCandidate
+    decision: RoadmapCandidateDecision

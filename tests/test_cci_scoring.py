@@ -192,7 +192,7 @@ class CciScoringTests(unittest.TestCase):
             "cci_roadmap_candidates",
             "cci_candidate_decisions",
         ):
-            self.assertNotIn(future, tables)
+            self.assertIn(future, tables)
 
     def test_complete_parity_score_is_50_with_full_coverage(self) -> None:
         db = self._db()

@@ -137,7 +137,7 @@ class CciFreshnessTests(unittest.TestCase):
             60,
         )
 
-    def test_schema_v16_to_v17_adds_only_delta_ledger(self) -> None:
+    def test_schema_v16_to_current_preserves_delta_and_adds_phase8(self) -> None:
         conn = sqlite3.connect(self.db_path)
         conn.executescript(
             """
@@ -160,12 +160,12 @@ class CciFreshnessTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(SCHEMA_VERSION, 17)
-        self.assertEqual(version, 17)
+        self.assertEqual(SCHEMA_VERSION, 18)
+        self.assertEqual(version, 18)
         self.assertEqual(str(marker[0]), "preserve-me")
         self.assertIn("cci_material_deltas", tables)
-        self.assertNotIn("cci_roadmap_candidates", tables)
-        self.assertNotIn("cci_candidate_decisions", tables)
+        self.assertIn("cci_roadmap_candidates", tables)
+        self.assertIn("cci_candidate_decisions", tables)
 
     def test_unavailable_source_downgrades_evidence_without_false_gap(self) -> None:
         db = self._db()

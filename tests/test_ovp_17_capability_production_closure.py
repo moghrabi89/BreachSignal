@@ -543,7 +543,7 @@ class TestOvp17CapabilityProductionClosure(unittest.TestCase):
         # Assert restored DB matches original table counts exactly
         with sqlite3.connect(str(backup_file)) as restored:
             user_ver = restored.execute("PRAGMA user_version").fetchone()[0]
-            self.assertEqual(user_ver, 17)
+            self.assertEqual(user_ver, 18)
             restored_obs = restored.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
             self.assertTrue(restored_obs >= 5)
 

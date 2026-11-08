@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "fixture_version": 1,
+  "fixture_id": "CCI-FIX-011",
+  "name": "Phase 8 evidence-backed roadmap candidate",
+  "mapping_verdict": "GAP",
+  "mapping_freshness": "CURRENT",
+  "confidence": 0.92,
+  "reproducibility": "REPRODUCED_EVIDENCE",
+  "expected_policy_state": "PASS",
+  "expected_status": "PENDING_REVIEW",
+  "implementation_authorized": false,
+  "truth_rule": "Roadmap candidate != implementation approval"
+}
