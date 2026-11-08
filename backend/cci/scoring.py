@@ -272,11 +272,12 @@ class ComparativeScoringService:
         if blockers or verified_weight <= 0.0:
             return ScoreState.BLOCKED_UNVERIFIED, None, coverage, blockers
 
-        aggregate = round(
-            sum(item.weight * float(item.score) for item in verified)
-            / verified_weight,
-            4,
-        )
+        weighted_total = 0.0
+        for item in verified:
+            if item.score is None:
+                continue
+            weighted_total += item.weight * item.score
+        aggregate = round(weighted_total / verified_weight, 4)
         state = (
             ScoreState.COMPLETE
             if abs(coverage - 1.0) <= 0.000001
