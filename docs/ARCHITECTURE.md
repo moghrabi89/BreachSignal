@@ -51,11 +51,11 @@ Request
 
 ## Persistence
 
-SQLite schema version **14** is the source of truth. Important tables include
+SQLite schema version **15** is the source of truth. Important tables include
 `assets`, `threats`, `stealers`, `iab_listings`, `scan_jobs`,
 `admin_users`, `sessions`, `login_attempts`, `api_keys`,
 `rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`, `dlq_tasks`, and
-`webhook_replay`, `provider_deliveries`, `cci_sources`, `cci_source_revisions`, `cci_capabilities`, `cci_capability_aliases`, `cci_claims`, `cci_evidence`, and `cci_contradictions`. Schema v11 preserves the active Adaptive Intelligence
+`webhook_replay`, `provider_deliveries`, `cci_sources`, `cci_source_revisions`, `cci_capabilities`, `cci_capability_aliases`, `cci_claims`, `cci_evidence`, `cci_contradictions`, `cci_mappings`, `cci_benchmark_definitions`, `cci_benchmark_runs`, and `cci_benchmark_results`. Schema v11 preserves the active Adaptive Intelligence
 v1 state: `adaptive_runs`, `entities`, `relationships`, `observations`,
 `evidence_links`, `hypotheses`, `hypothesis_evidence`, `execution_policies`,
 `planner_candidates`, `planner_decisions`, and `planner_traces`. Provider delivery idempotency/readback is durable in the same SQLite SSOT.

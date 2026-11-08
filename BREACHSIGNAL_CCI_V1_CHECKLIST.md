@@ -742,7 +742,7 @@ Canonical Google Drive synchronization and post-write readback must record the f
 
 ## 19. Phase 5 — Benchmark Registry and Reproducible Fixtures
 
-**Execution status:** IMPLEMENTED — CLOSURE PENDING VERIFICATION / DRIVE READBACK  
+**Execution status:** CLOSED / PASS — FULL CI + BROWSER / CONTAINER VERIFIED  
 **Entry HEAD:** `dbb286f410f9caf7f429e4b67ca7c7ffaa86f7d5`  
 **Core implementation commit:** `5d7cd456147a73b57c569fa51528534c8b7b4a30`  
 **Target schema:** SQLite v15  
@@ -794,5 +794,50 @@ immutable definition
 → CLOSED / PASS
 ```
 
-Current closure state: PENDING compatible verification and canonical Drive readback.
+### Phase 5 closure evidence — 2026-11-08
+
+Implementation verification HEAD: `75258c7bf748275eb031cbd86edf29280c6705c8`.
+
+Verification:
+
+- Exact implementation-head CI: `42476511768` — **8/8 PASS**.
+- Python 3.11 / 3.12 / 3.13: PASS.
+- Compile, Ruff and MyPy: PASS.
+- Full unit/integration regression: **494/494 PASS**.
+- Coverage: **85%** — 13,724 statements / 2,016 missed.
+- Security gates (pip-audit + Bandit + secret check): PASS.
+- SBOM generation: PASS.
+- Provider profiles (live Pwned + ntfy + immudb): PASS.
+- Container build: PASS.
+- Chromium Browser E2E: PASS, including CCI desktop-width regression.
+- SQLite v14 → v15 migration preserves prior state and creates exactly the three Phase 5 benchmark tables: PASS.
+- Fixture ID/version immutability and changed-content conflict: PASS.
+- Run idempotency: PASS; a repeated idempotency key does not manufacture reproducibility.
+- Distinct rerun with identical semantic result hash sets `reproducible=true`: PASS.
+- `EXPECTATION_MISMATCH` remains explicit and cannot promote a mapping: PASS.
+- Backup/verify/restore preserves definitions and benchmark run hashes: PASS.
+- Reproduced, current, contradiction-free benchmark evidence can promote only the matching material dimension to fixture-scoped `SUPERIOR`: PASS.
+- Phase 6+ scoring/delta/candidate tables remain absent: PASS.
+- Historical Phase 3 evidence readback defect exposed by the full suite was repaired without weakening `extra="forbid"`: PASS.
+- Historical schema assertions were advanced to v15; OVP 17/17 semantics remain unchanged: PASS.
+
+Environment-incompatible tests:
+
+- NONE. All canonical CI jobs required for this phase executed successfully.
+
+Data note:
+
+- Current database content is experimental/test data by user instruction. No production provenance claim is made for existing rows; benchmark identity, determinism, migration, security, audit, backup and verdict gates remain production-strength.
+
+Closure judgment:
+
+```text
+BreachSignal CCI v1 — Phase 5 Benchmark Registry and Reproducible Fixtures = CLOSED / PASS
+Schema = v15
+OVP 17/17 closure = PRESERVED
+Next authorized action = Phase 6 — Comparative Scoring
+Phase 6 implementation status = NOT STARTED
+```
+
+Canonical Google Drive synchronization and post-write readback must record the final Phase 5 closure HEAD, exact-head CI, 494/494 tests, 85% coverage, Schema v15, experimental-data note, preserved OVP 17/17 state, and Phase 6 as the next authorized state.
 

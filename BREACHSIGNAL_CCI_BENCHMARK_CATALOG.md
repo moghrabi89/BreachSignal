@@ -6,7 +6,7 @@
 
 ## 1. Benchmark contract
 
-A future `BenchmarkDefinition` must bind stable benchmark ID, fixture ID/version, capability IDs, dimensions, bounded config, expected invariants/tolerances, allowed execution class, evidence/output schema, timeout/resource limits, and reproducibility metadata.
+Each active `BenchmarkDefinition` binds a stable benchmark ID, fixture ID/version, capability IDs, dimension, bounded config, expected invariants/tolerance, local execution class, evidence/output schema, resource bounds, and reproducibility metadata.
 
 Same fixture/version/config must produce the same semantic verdict within documented tolerance.
 
@@ -39,9 +39,8 @@ No external target, live vendor environment, or third-party service is executed 
 
 ## 5. Phase promotion
 
-- Phase 1: persist benchmark definitions only if schema/readback is proven.
-- Phase 3/4: evidence and mapping fixtures become executable against CCI services.
-- Phase 5: bounded benchmark runner + reproducibility gate.
+- Phase 1–4: source, ontology, evidence and mapping foundations are closed.
+- Phase 5: bounded benchmark runner + reproducibility gate is CLOSED / PASS.
 - Phase 6: dimension-level scoring consumes persisted benchmark evidence.
 - Phase 10: benchmark catalog/version bindings become release evidence.
 

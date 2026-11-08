@@ -679,7 +679,7 @@ Uses `AUDIT_ANCHOR_PROVIDER`. The default `local_hashchain` response is explicit
 
 Routes: `GET /api/cci/mappings/summary`, `GET /api/cci/mappings`, `POST /api/cci/mappings` (Admin), and `GET /api/cci/mappings/{mapping_id}`.
 
-The request does not accept a verdict, confidence, freshness, benchmark result, or executable action. The server derives verdicts from persisted evidence and dimension states. PARITY requires all material active dimensions EQUIVALENT, CURRENT, >=0.75 and no contradiction. GAP requires verified absence/insufficiency; UNKNOWN/STALE never becomes GAP. SUPERIOR is vocabulary/schema-reserved but cannot be emitted before Phase 5 reproducible benchmarks. Enrichment plans are `ANALYSIS_ONLY` with `execution_authorized=false`.
+The request does not accept a verdict, confidence, freshness, benchmark result, or executable action. The server derives verdicts from persisted evidence and dimension states. PARITY requires all material active dimensions EQUIVALENT, CURRENT, >=0.75 and no contradiction. GAP requires verified absence/insufficiency; UNKNOWN/STALE never becomes GAP. SUPERIOR is emitted only when Phase 5 reproduced benchmark evidence satisfies the exact capability-pair/dimension gate plus current strong evidence and no material contradiction; it remains fixture-scoped. Enrichment plans are `ANALYSIS_ONLY` with `execution_authorized=false`.
 
 ## CCI Phase 5 — Benchmark Registry and Reproducible Fixtures
 
