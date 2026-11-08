@@ -2,6 +2,29 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [Unreleased] — Forensic Executable-Truth Remediation — 2026-11-08
+
+### Remediated audit counterexamples
+- Continuous Retest now fails closed: transport failure, HTTP 5xx, unsupported generic status probes, or missing finding-specific endpoint context cannot become `VERIFIED_FIXED` / `CLOSED_VERIFIED`.
+- Retest dispatch preserves the finding-specific endpoint and emits typed `RETEST_VERDICT_OBSERVED` / regression evidence through Normalizer → SQLite.
+- Lifecycle reconstruction preserves persisted state rather than recreating closed records as `OPEN`.
+- Controlled exploitability cleanup now requires post-cleanup **state equivalence**; matching HTTP status alone cannot certify rollback.
+- Replay/idempotency now requires resource/effect identity evidence; duplicate successful status codes are insufficient.
+- Boundary validation preserves observed status codes and distinguishes explicit validation rejection from transport/server failure.
+- Approval/role/state validation distinguishes policy rejection from `0/5xx/202` ambiguity.
+- Sequence/prerequisite validation uses an explicit prerequisite plus positive control; `404` and asynchronous `202` are not proof.
+- Targeted retest blocks cross-origin redirects so evidence cannot silently leave the authorized origin.
+- Authorized runtime credentials and RFI canary material are accepted as memory-only `runtime_context`; Pydantic serialization excludes the secret-bearing structure.
+- Added independent `RfiValidator` with an operator-controlled second-origin canary, negative control, exact marker proof, policy/context gating, typed persistence, and Browser E2E readback.
+- Browser E2E no longer seeds the closure verdict: a real `TargetedRetestExecutor` result must persist as typed evidence before the UI assertion can pass.
+- Removed coverage source omissions so the coverage report now measures the complete `backend` package rather than silently excluding selected collectors.
+
+### Verification posture
+- Remediation implementation baseline: `e58d979211b48182c30a1f5656e3765ac544c2e2`.
+- CI `42510283291`: **8/8 PASS**, including Python 3.11/3.12/3.13, security, SBOM, container, provider profiles and Chromium.
+- Python suite at the remediation baseline: **534 tests**.
+- The historical `17/17 CLOSED / PASS` claim remains **superseded**. Remediation completion is not equivalent to independent 17/17 re-certification.
+
 ## [1.11.0] — 2026-11-08
 
 ### Phase 10 — Hardening, Release, and Canonical Closure

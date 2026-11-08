@@ -1,5 +1,8 @@
 # BreachSignal — Internal OVP Functional Parity Review
 
+> [!CAUTION]
+> **HISTORICAL CLOSURE RECORD — SUPERSEDED 2026-11-08.** The v1.9.1 17/17 closure claim below is preserved for forensic lineage only. A later independent audit disproved the composite claim through executable counterexamples. The counterexamples have been remediated on current `main`, but canonical 17/17 closure remains **INDEPENDENT RE-CERTIFICATION PENDING** until a fresh post-remediation forensic review closes every capability under the current executable baseline.
+
 ## Final Canonical Closure — v1.9.1 / 17 of 17 Capability Classes
 
 **Executable release:** `v1.9.1`  

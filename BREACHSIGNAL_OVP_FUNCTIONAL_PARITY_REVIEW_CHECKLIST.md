@@ -1,5 +1,8 @@
 # BreachSignal — Full OVP Functional Parity Review & Final Verification Checklist
 
+> [!CAUTION]
+> **CURRENT FORENSIC STATUS — 2026-11-08:** The v1.8.0 / 17-of-17 closure assertions retained below are **HISTORICAL AND SUPERSEDED**. Independent forensic review found material counterexamples in capabilities 12–17. The identified defects have now been remediated on `main`, with implementation verification at `e58d979211b48182c30a1f5656e3765ac544c2e2` / CI `42510283291` (**8/8 PASS**). This remediation does **not** automatically reinstate canonical 17/17 closure. Current canonical state is **REMEDIATION IMPLEMENTED / INDEPENDENT RE-CERTIFICATION PENDING**. See `BREACHSIGNAL_FORENSIC_REMEDIATION_DEPENDENCY_MAP.md`.
+
 **Release:** v1.8.0  
 **Canonical executable closure SHA:** `515f7733668d3d9538ffdc81a679c8280b9a59b1`  
 **Canonical CI:** `42422434814` — **7/7 PASS**  

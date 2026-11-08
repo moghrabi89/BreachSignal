@@ -43,7 +43,6 @@ ignore = ["E501"]
 
 [tool.coverage.run]
 source = ["backend"]
-omit = ["backend/asgi.py", "backend/collectors/surface_osint.py", "backend/collectors/cert_transparency.py", "backend/collectors/dns_hygiene.py", "backend/collectors/github_live.py", "backend/collectors/urlscan.py"]
 
 [tool.coverage.report]
 exclude_lines = ["pragma: no cover", "if __name__ == .__main__.:"]

@@ -9,6 +9,9 @@
 
 ---
 
+> [!CAUTION]
+> **Forensic closure status (2026-11-08):** the historical `17/17 CLOSED / PASS` claim is superseded. Current `main` contains remediation for the independently reproduced counterexamples, including true controlled RFI and real retest-to-browser evidence flow. Canonical 17/17 status remains **independent re-certification pending**; green CI is necessary but is not treated as sufficient proof by itself.
+
 ## Local/OSS Provider Architecture (v1.10.1)
 
 BreachSignal is **local-first / OSS-first**. Paid/global services are optional enrichers rather than mandatory runtime dependencies.
@@ -56,7 +59,7 @@ Designed for security operations centers, sovereign enterprises, and critical in
  ├──────────────────────────────────────┬──────────────────────────────────────┤
  │  SOVEREIGN CTI & ATTACK SURFACE      │  CONTINUOUS RETEST & VERIFIED CLOSURE│
  │  • Surface OSINT (DNS/TLS/HTTP)      │  • Authoritative Targeted Retesting  │
- │  • DNS Hygiene (SPF/DMARC/MX/CAA)    │  • Zero False Closure Guarantees     │
+ │  • DNS Hygiene (SPF/DMARC/MX/CAA)    │  • Fail-Closed Retest Evidence Semantics     │
  │  • Certificate Transparency (crt.sh) │  • Automated Regression Detection    │
  │  • HIBP Credential Breach Auditing   │  • Immutable Finding Audit History   │
  │  • STIX 2.1 & TAXII 2.1 Exports      │  • Saturation Bounded Freshness      │
@@ -163,10 +166,11 @@ All validation candidates must declare an immutable `PayloadSafetyClass`. High-r
 #### 3. Bounded Injection Validators
 - **SQL Injection (`sqli_validator.py`):** Bounded error signature detection across SQLite, PostgreSQL, MySQL, MSSQL, and Oracle, paired with non-destructive boolean differential testing.
 - **Targeted XSS (`xss_validator.py`):** Context-aware validation differentiating raw reflection from executable DOM/HTML context (`Reflection != Vulnerability`). Enforces delimiter breakout verification and entity encoding checks.
-- **SSTI, SSRF & LFI/RFI (`ssti_ssrf_lfi_validators.py`):**
+- **SSTI, SSRF, LFI & controlled RFI (`ssti_ssrf_lfi_validators.py`):**
   - *SSTI:* Benign mathematical evaluation expressions (`{{7*7}} -> 49`) ensuring syntax reflection is not mistaken for template evaluation.
   - *SSRF:* Bounded local loopback callbacks avoiding external network traversal or cloud metadata endpoints.
-  - *LFI/RFI:* Controlled directory traversal targeted strictly against known seeded test fixtures without accessing sensitive OS files.
+  - *LFI:* Controlled directory traversal targeted strictly against known seeded test fixtures without accessing sensitive OS files.
+  - *RFI:* A distinct `RfiValidator` that requires an operator-controlled remote canary URL plus exact marker, performs a negative control, requires a second origin, and persists only evidence produced through the bounded authorized validation path.
 - **Command Injection & GraphQL (`command_api_validators.py`):** Deterministic token echo validation, 422 vs 500 error boundary mapping, and GraphQL argument type constraint validation.
 
 #### 4. Frontend DAST Intelligence UI (`frontend/adaptive.js`)
@@ -378,7 +382,7 @@ CCI Phase 9 keeps SQLite at Schema v18 and adds no backend truth fields. The exi
 ## Version Release History
 
 - **v1.11.0 — Competitive Capability Intelligence (CCI) v1 Canonical Closure (Current):** Evidence-backed source registry, capability ontology, provenance-preserving evidence intake, deterministic mapping, reproducible local benchmarks, explainable comparative scoring, freshness/material-delta tracking, policy-gated roadmap candidates, integrated Intelligence UX, and immutable release provenance over SQLite Schema v18. Unknown/stale/contradicted state remains fail-honest, and roadmap approval never grants implementation authority.
-- **v1.8.0 — Continuous Retest, Verified Closure & 17/17 OVP Canonical Closure:** Authoritative targeted retesting against reported remediation claims, zero false closure guarantees (`CLOSED_VERIFIED`), multi-run regression detection (`REGRESSED` -> `REOPENED`), immutable lifecycle audit trail, full typed execution context propagation, advanced policy profile reachability, and complete 17/17 internal OVP capability parity.
+- **v1.8.0 — Continuous Retest historical milestone:** Introduced targeted retesting, lifecycle transitions and regression detection. The historical 17/17 closure claim attached to this lineage was later superseded by the 2026-11-08 independent forensic audit; current `main` contains the resulting remediation, while canonical 17/17 re-certification remains pending.
 - **v1.7.0 — Controlled Exploitability Proof v1:** Bounded, non-destructive, state-preserving exploitability proof plans (`EXPLOITABILITY_PROOF_PLAN`), mandatory automated rollback and cleanup guarantees, multi-stage attack path correlation, and `CONTROLLED_EXPLOITABILITY` policy profile.
 - **v1.6.0 — Business Logic Intelligence & Validation v1:** Evidence-driven workflow and business-rule validation, invariant extraction from application states and input surfaces, bounded sequence & prerequisite validator, replay & idempotency validator, limit & quantity boundary validator, role/state/approval-chain dual-control validator, `BUSINESS_LOGIC_VALIDATION` policy profile, and dedicated Chromium E2E assertions.
 - **v1.5.0 — DAST & Injection Validation v1:** Evidence-driven targeted DAST engine, payload safety governance (`OBSERVATIONAL`, `NON_MUTATING`, `LOW_IMPACT_PROBE`), bounded SQLi, XSS, SSTI, SSRF, LFI, and Command Injection validators with negative control verification, `DAST_INJECTION_VALIDATION` policy profile, and Chromium E2E assertions.
