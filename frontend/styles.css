@@ -1381,6 +1381,24 @@ body {
   min-width: 0;
 }
 
+.integrations-grid .integration-icon-title > div {
+  min-width: 0;
+}
+
+.integrations-grid .integration-icon-title h3,
+.integrations-grid .integration-icon-title p,
+.integrations-grid .sm-label,
+.integrations-grid .sm-val {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.integrations-grid .status-metric-row {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 0.4rem 0.8rem;
+}
+
 .integrations-grid .table-scroll {
   width: 100%;
   max-width: 100%;
