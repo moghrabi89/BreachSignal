@@ -464,12 +464,12 @@ class FreshnessDeltaService:
             ).fetchone()
             if previous is None:
                 continue
-            before: dict[str, Any] = {
+            score_before: dict[str, Any] = {
                 "aggregate_score": previous["aggregate_score"],
                 "coverage_ratio": float(previous["coverage_ratio"]),
                 "score_state": str(previous["score_state"]),
             }
-            after: dict[str, Any] = {
+            score_after: dict[str, Any] = {
                 "aggregate_score": item["aggregate_score"],
                 "coverage_ratio": float(item["coverage_ratio"]),
                 "score_state": str(item["score_state"]),
@@ -484,8 +484,8 @@ class FreshnessDeltaService:
                 mapping_id=str(item["mapping_id"]),
                 score_id=str(item["score_id"]),
                 snapshot_id=str(item["id"]),
-                before_state=before,
-                after_state=after,
+                before_state=score_before,
+                after_state=score_after,
                 reason=(
                     "Comparative score snapshot changed materially; "
                     f"regression={item['regression_state']}."
@@ -605,12 +605,12 @@ class FreshnessDeltaService:
                     and abs(confidence - float(row["confidence"])) <= 0.000001
                 ):
                     continue
-                before: dict[str, Any] = {
+                evidence_before: dict[str, Any] = {
                     "freshness_state": str(row["freshness_state"]),
                     "confidence": float(row["confidence"]),
                     "confidence_band": str(row["confidence_band"]),
                 }
-                after: dict[str, Any] = {
+                evidence_after: dict[str, Any] = {
                     "freshness_state": freshness.value,
                     "confidence": confidence,
                     "confidence_band": band.value,
@@ -638,8 +638,8 @@ class FreshnessDeltaService:
                     created_at=stamp,
                     source_id=str(row["source_id"]),
                     evidence_id=str(row["id"]),
-                    before_state=before,
-                    after_state=after,
+                    before_state=evidence_before,
+                    after_state=evidence_after,
                     reason=(
                         "Evidence freshness/confidence changed under frozen TTL/source-health "
                         "policy; this is not capability absence."
