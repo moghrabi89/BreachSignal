@@ -492,3 +492,22 @@ The legacy HIBP, urlscan and GitHub collectors remain available as optional prov
 ## CCI Phase 4 — Capability Mapping and Gap Analysis
 
 Schema v14 adds only `cci_mappings`. The mapper validates capability/evidence identity, derives confidence/freshness/verdicts conservatively, preserves contradictions, and stores immutable mapping snapshots with explicit supersession. CCI analysis rule IDs are registered in the existing adaptive RuleRegistry; Phase 4 emits analysis-only recommendations and creates no parallel execution path. SUPERIOR remains blocked until Phase 5.
+
+## CCI Phase 5 — Benchmark Registry and Reproducible Fixtures
+
+Schema v15 adds only `cci_benchmark_definitions`, `cci_benchmark_runs`, and `cci_benchmark_results`; Phase 6+ tables remain deferred.
+
+```text
+Immutable numeric fixture
+→ fixture/config SHA-256
+→ deterministic arithmetic-mean runner
+→ direction + tolerance
+→ expected-outcome check
+→ semantic result SHA-256
+→ distinct rerun
+→ reproducibility link
+→ SQLite/API/UI readback
+```
+
+No command runner, network request, provider call, external product execution, or target mutation exists in Phase 5. Reproduced results may support `SUPERIOR` only for the exact capability pair, dimension, fixture/version/config and current evidence state.
+

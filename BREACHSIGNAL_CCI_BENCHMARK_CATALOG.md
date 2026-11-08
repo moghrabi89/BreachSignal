@@ -1,8 +1,8 @@
 # BreachSignal — CCI Benchmark Catalog
 ## Phase 0 Deterministic Fixture Registry
 
-**Catalog status:** FROZEN — Phase 0  
-**Runtime benchmark runner:** NOT IMPLEMENTED
+**Catalog status:** ACTIVE — Phase 5  
+**Runtime benchmark runner:** IMPLEMENTED — LOCAL / DETERMINISTIC / BOUNDED
 
 ## 1. Benchmark contract
 
@@ -47,3 +47,28 @@ No external target, live vendor environment, or third-party service is executed 
 
 
 | CCI-FIX-007 | `mapping_verdicts_v1.json` | deterministic Phase 4 verdict gates | PARITY/PARTIAL/GAP/UNVERIFIED fail-honest cases |
+
+## 6. Phase 5 executable profile
+
+```text
+fixture_id + fixture_version
+→ immutable fixture SHA-256
+→ capability pair + dimension
+→ arithmetic mean
+→ direction + tolerance
+→ expected-outcome check
+→ semantic result SHA-256
+→ distinct rerun
+→ reproduced_against_run_id
+```
+
+Execution is local-data-only: no shell, subprocess, network, live vendor target, provider, randomness, or clock dependency enters semantic result calculation. A first run is evidence but not reproducibility proof; reusing the same idempotency key returns the original run. A distinct run with the same semantic result hash is `reproducible=true`. Expectation mismatch is persisted and cannot qualify `SUPERIOR`.
+
+| ID | Fixture | Purpose | Expected semantic outcome |
+|---|---|---|---|
+| CCI-FIX-008 | `benchmark_reproducible_v1.json` | deterministic Phase 5 rerun | `BREACHSIGNAL_SUPERIOR` within synthetic fixture scope |
+
+## 7. SUPERIOR gate
+
+A benchmark qualifies only when it matches the mapping capability pair and material dimension, is `COMPLETED`, expectation-matching, reproduced, and yields `BREACHSIGNAL_SUPERIOR`. Mapping evidence must also be CURRENT, contradiction-free and >=0.85 confidence. This is fixture-scoped evidence, never a universal market-superiority claim.
+

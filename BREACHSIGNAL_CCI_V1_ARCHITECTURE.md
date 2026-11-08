@@ -194,3 +194,12 @@ Phase 4 activates only `backend/cci/mapper.py`, mapping/dimension/verdict contra
 The mapper validates evidence IDs against persisted capability identity before deriving a verdict. Confidence is conservative across material dimensions and never increases by evidence count. Phase 4 reuses the adaptive `RuleRegistry` for bounded CCI analysis-rule IDs; all resulting actions remain advisory with `execution_authorized=false`.
 
 No benchmark execution, score aggregation, material-delta scheduler, or roadmap candidate workflow is activated. `SUPERIOR` remains blocked until Phase 5.
+
+## 13. Phase 5 implementation addendum
+
+Phase 5 advances persistence to SQLite Schema v15 and activates only `backend/cci/benchmarks.py`, strict benchmark contracts, `cci_benchmark_definitions`, `cci_benchmark_runs`, `cci_benchmark_results`, authenticated benchmark readback, Admin-only definition/run mutations, the pure-DOM Benchmark Console, and mapping consumption of reproduced run IDs for a fixture-scoped `SUPERIOR` gate.
+
+The runner is not a generic execution engine. It consumes only immutable bounded numeric fixtures, performs deterministic arithmetic-mean comparison, applies persisted direction/tolerance, and hashes the semantic result. It has no network, command, provider or target-execution path.
+
+Phase 5 preserves ACRIP evidence-first and contradiction/negative-space rules: benchmark evidence cannot erase stale/unknown/contradicted dimensions; idempotency cannot fabricate reproducibility; source/benchmark count does not create confidence; and a reproduced result remains scoped to its fixture/version/config. Phase 6 scoring, Phase 7 delta scheduling and Phase 8 candidates remain unimplemented.
+

@@ -737,3 +737,62 @@ Next authorized action = Phase 5 — Benchmark Registry and Reproducible Fixture
 ```
 
 Canonical Google Drive synchronization and post-write readback must record the final Phase 4 closure HEAD, Schema v14, environment-limited test note, experimental-data note, preserved OVP 17/17 state, and Phase 5 as the next authorized state.
+
+---
+
+## 19. Phase 5 — Benchmark Registry and Reproducible Fixtures
+
+**Execution status:** IMPLEMENTED — CLOSURE PENDING VERIFICATION / DRIVE READBACK  
+**Entry HEAD:** `dbb286f410f9caf7f429e4b67ca7c7ffaa86f7d5`  
+**Core implementation commit:** `5d7cd456147a73b57c569fa51528534c8b7b4a30`  
+**Target schema:** SQLite v15  
+**Data note:** current database content is experimental/test data; benchmark governance remains fail-honest.  
+**Scope discipline:** deterministic local fixtures only; no Phase 6 scoring and no uncontrolled third-party execution.
+
+### Implemented deliverables
+
+- Immutable benchmark identity over capability pair, dimension, fixture SHA and config SHA.
+- Fixture ID/version immutability; changed content requires a new version.
+- Bounded paired numeric samples with finite/range validation and strict contracts.
+- Local arithmetic-mean runner only; no network, shell, subprocess, provider or target execution.
+- Direction/tolerance outcomes and explicit `EXPECTATION_MISMATCH`.
+- Idempotent requests; same key returns original run.
+- Semantic result SHA-256 independent of run ID/timestamp/idempotency key.
+- Distinct rerun reproducibility via `reproduced_against_run_id`.
+- SQLite v15 additive transaction with exactly three Phase 5 tables.
+- Authenticated read APIs, Admin-only mutations and audit events.
+- Pure-DOM Benchmark Console.
+- Conservative mapping benchmark binding and fixture-scoped `SUPERIOR`.
+- Deterministic `CCI-FIX-008` and migration/service/API/backup/restore regressions.
+
+### Truth invariants
+
+```text
+first run != reproducibility proof
+same idempotency key != independent rerun
+expectation mismatch != successful benchmark
+benchmark result != universal superiority
+fixture scope != market-wide scope
+benchmark count != confidence
+stale/unknown/contradicted evidence != SUPERIOR
+experimental DB content != production provenance
+```
+
+### Exit gate
+
+```text
+immutable definition
+→ bounded local fixture
+→ deterministic run
+→ persisted semantic result hash
+→ distinct rerun
+→ identical result hash/readback
+→ optional fixture-scoped mapping evidence
+→ restart + backup/restore
+→ API/UI readback
+→ docs/Drive readback
+→ CLOSED / PASS
+```
+
+Current closure state: PENDING compatible verification and canonical Drive readback.
+

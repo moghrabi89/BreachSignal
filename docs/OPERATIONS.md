@@ -401,3 +401,9 @@ For the Compose ntfy service, set `NTFY_URL=http://ntfy`, `NTFY_TOPIC=breachsign
 
 The BreachSignal image includes a pinned `immuclient`. For the `full-oss` profile, set `AUDIT_ANCHOR_PROVIDER=immudb` and a non-default `IMMUCLIENT_PASSWORD` in production. The adapter passes the password through the child environment, writes with `safeset`, and requires a matching `safeget` readback before persisting a successful receipt. Rekor anchoring requires `rekor-cli`, a signature file, and public key; BreachSignal does not fabricate signatures.
 
+### CCI Phase 5 benchmark migration and operations
+
+Schema v15 adds the three benchmark tables transactionally over v14. Rollback remains restore-from-verified-backup; benchmark history is append-preserving and no delete endpoint is exposed.
+
+Fixtures are immutable by `fixture_id + fixture_version`; changed content requires a new version. The runner is synchronous, local, numeric, deterministic and bounded to 64 paired samples. It uses no shell, subprocess, network, external target, provider, randomness, or system-clock input in semantic result calculation. Reproducibility requires a distinct persisted run with the same semantic result SHA-256. `EXPECTATION_MISMATCH` is retained and cannot promote a mapping. Experimental database rows do not relax migration, integrity, audit, backup or fail-honest verdict controls.
+

@@ -251,6 +251,88 @@
     });
   }
 
+  function renderBenchmarks(summary, definitions, runs) {
+    const definitionBody = byId("cci-benchmark-definition-body");
+    const runBody = byId("cci-benchmark-run-body");
+    const state = byId("cci-benchmark-state");
+    if (!definitionBody || !runBody || !state) return;
+    definitionBody.replaceChildren();
+    runBody.replaceChildren();
+
+    setText("cci-benchmark-definition-count", (summary && summary.total_definitions) || 0);
+    setText("cci-benchmark-run-count", (summary && summary.total_runs) || 0);
+    setText("cci-benchmark-reproducible-count", (summary && summary.reproducible_runs) || 0);
+    setText("cci-benchmark-mismatch-count", (summary && summary.expectation_mismatches) || 0);
+
+    const definitionItems = definitions && Array.isArray(definitions.items)
+      ? definitions.items : [];
+    definitionItems.forEach((item) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(cell(item.name));
+      tr.appendChild(cell(item.dimension));
+      tr.appendChild(cell(item.fixture_id + "@" + item.fixture_version));
+      tr.appendChild(cell(item.direction));
+      tr.appendChild(cell(String(item.tolerance) + " " + (item.unit || "")));
+      tr.appendChild(cell(item.expected_outcome));
+      tr.appendChild(cell(String(item.fixture_sha256 || "").slice(0, 16) + "…"));
+      definitionBody.appendChild(tr);
+    });
+
+    const runItems = runs && Array.isArray(runs.items) ? runs.items : [];
+    runItems.forEach((item) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(cell(item.id));
+      tr.appendChild(cell(item.benchmark_id));
+      const outcome = document.createElement("td");
+      outcome.appendChild(badge(item.result && item.result.outcome));
+      tr.appendChild(outcome);
+      tr.appendChild(cell(
+        String(item.result.reference_value) + " → " + String(item.result.breachsignal_value)
+      ));
+      tr.appendChild(cell(item.reproducible ? "REPRODUCED" : "FIRST_RUN"));
+      tr.appendChild(cell(item.status));
+      tr.appendChild(cell(String(item.result_sha256 || "").slice(0, 16) + "…"));
+      runBody.appendChild(tr);
+    });
+
+    state.textContent = definitionItems.length || runItems.length
+      ? "Benchmark Registry readback من SQLite ناجح."
+      : "لا توجد benchmark definitions/runs بعد.";
+    state.className = definitionItems.length || runItems.length
+      ? "form-note text-emerald" : "form-note";
+
+    replaceOptions(
+      "cci-benchmark-run-definition",
+      definitionItems,
+      (item) => item.id,
+      (item) => item.name + " · " + item.fixture_id + "@" + item.fixture_version
+    );
+  }
+
+  function populateBenchmarkCapabilities(capabilities) {
+    const items = capabilities && Array.isArray(capabilities.items)
+      ? capabilities.items : [];
+    replaceOptions(
+      "cci-benchmark-reference-capability",
+      items.filter((item) => !item.immutable_ovp_root),
+      (item) => item.id,
+      (item) => item.id + " · " + item.canonical_name
+    );
+    replaceOptions(
+      "cci-benchmark-breachsignal-capability",
+      items.filter((item) => item.immutable_ovp_root),
+      (item) => item.id,
+      (item) => item.id + " · " + item.canonical_name
+    );
+  }
+
+  function parseSamples(id) {
+    return byId(id).value
+      .split(",")
+      .map((value) => Number(value.trim()))
+      .filter((value) => Number.isFinite(value));
+  }
+
   function renderSummary(summary) {
     setText("cci-total-sources", summary.total_sources || 0);
     setText("cci-current-sources", (summary.by_freshness_state || {}).CURRENT || 0);
@@ -281,6 +363,9 @@
         graph,
         mappingSummary,
         mappings,
+        benchmarkSummary,
+        benchmarkDefinitions,
+        benchmarkRuns,
         me,
       ] = await Promise.all([
         api("/api/cci/summary"),
@@ -292,6 +377,9 @@
         api("/api/cci/evidence/graph?limit=200"),
         api("/api/cci/mappings/summary"),
         api(mappingPath()),
+        api("/api/cci/benchmarks/summary"),
+        api("/api/cci/benchmarks?limit=100&offset=0"),
+        api("/api/cci/benchmarks/runs?limit=100&offset=0"),
         api("/api/me"),
       ]);
       renderSummary(summary);
@@ -299,7 +387,9 @@
       renderCapabilities(filteredCapabilities);
       renderEvidence(evidence, graph);
       renderMappings(mappingSummary, mappings);
+      renderBenchmarks(benchmarkSummary, benchmarkDefinitions, benchmarkRuns);
       populateEvidenceSelectors(sources, allCapabilities);
+      populateBenchmarkCapabilities(allCapabilities);
       setText("cci-root-count", String(roots.total || 0) + " OVP roots");
 
       const admin = Boolean(me && me.capabilities && me.capabilities.admin);
@@ -307,8 +397,13 @@
       const sourceHint = byId("cci-admin-hint");
       const evidenceForm = byId("cci-evidence-form");
       const evidenceHint = byId("cci-evidence-admin-hint");
+      const benchmarkDefinitionForm = byId("cci-benchmark-definition-form");
+      const benchmarkRunForm = byId("cci-benchmark-run-form");
+      const benchmarkHint = byId("cci-benchmark-admin-hint");
       if (sourceForm) sourceForm.hidden = !admin;
       if (evidenceForm) evidenceForm.hidden = !admin;
+      if (benchmarkDefinitionForm) benchmarkDefinitionForm.hidden = !admin;
+      if (benchmarkRunForm) benchmarkRunForm.hidden = !admin;
       if (sourceHint) {
         sourceHint.textContent = admin
           ? "التسجيل Admin-only؛ التسجيل لا يعني أن المصدر تم التحقق منه."
@@ -318,6 +413,11 @@
         evidenceHint.textContent = admin
           ? "الاستيراد Admin-only؛ confidence/freshness يُحسبان من الخادم ولا يقبلهما الطلب."
           : "Evidence Inspector للقراءة؛ الاستيراد يتطلب صلاحية Admin.";
+      }
+      if (benchmarkHint) {
+        benchmarkHint.textContent = admin
+          ? "التعريف والتشغيل Admin-only؛ runner محلي deterministic بلا شبكة أو shell."
+          : "Benchmark Console للقراءة؛ التعريف والتشغيل يتطلبان صلاحية Admin.";
       }
     } catch (error) {
       const message = String(error.message || error);
@@ -415,6 +515,79 @@
     }
   }
 
+  async function submitBenchmarkDefinition(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!window.confirm(
+      "تسجيل benchmark fixture ثابت؟ تغيير المحتوى لاحقاً يتطلب fixture version جديد."
+    )) return;
+
+    const payload = {
+      name: byId("cci-benchmark-name").value,
+      reference_capability_id: byId("cci-benchmark-reference-capability").value,
+      breachsignal_capability_id: byId("cci-benchmark-breachsignal-capability").value,
+      dimension: byId("cci-benchmark-dimension").value,
+      direction: byId("cci-benchmark-direction").value,
+      tolerance: Number(byId("cci-benchmark-tolerance").value || "0"),
+      expected_outcome: byId("cci-benchmark-expected").value,
+      fixture: {
+        fixture_id: byId("cci-benchmark-fixture-id").value,
+        fixture_version: Number(byId("cci-benchmark-fixture-version").value || "1"),
+        reference_samples: parseSamples("cci-benchmark-reference-samples"),
+        breachsignal_samples: parseSamples("cci-benchmark-breachsignal-samples"),
+        unit: byId("cci-benchmark-unit").value,
+      },
+      scope_note: byId("cci-benchmark-scope").value,
+    };
+    const state = byId("cci-benchmark-state");
+    try {
+      await api("/api/cci/benchmarks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      form.reset();
+      if (state) {
+        state.textContent = "تم تسجيل benchmark definition والـfixture hash.";
+        state.className = "form-note text-emerald";
+      }
+      await load();
+    } catch (error) {
+      if (state) {
+        state.textContent = "فشل تسجيل benchmark: " + String(error.message || error);
+        state.className = "form-error";
+      }
+    }
+  }
+
+  async function submitBenchmarkRun(event) {
+    event.preventDefault();
+    const definitionId = byId("cci-benchmark-run-definition").value;
+    const state = byId("cci-benchmark-state");
+    try {
+      await api(
+        "/api/cci/benchmarks/" + encodeURIComponent(definitionId) + "/runs",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            idempotency_key: byId("cci-benchmark-idempotency").value,
+          }),
+        }
+      );
+      if (state) {
+        state.textContent = "تم تشغيل fixture محلياً وحفظ result hash/readback.";
+        state.className = "form-note text-emerald";
+      }
+      await load();
+    } catch (error) {
+      if (state) {
+        state.textContent = "فشل تشغيل benchmark: " + String(error.message || error);
+        state.className = "form-error";
+      }
+    }
+  }
+
   function bind() {
     const tab = byId("tab-btn-cci");
     if (tab) tab.addEventListener("click", () => void load());
@@ -428,6 +601,12 @@
     if (ontologyFilter) ontologyFilter.addEventListener("change", () => void load());
     const mappingFilter = byId("cci-mapping-filter");
     if (mappingFilter) mappingFilter.addEventListener("change", () => void load());
+    const benchmarkDefinitionForm = byId("cci-benchmark-definition-form");
+    if (benchmarkDefinitionForm) {
+      benchmarkDefinitionForm.addEventListener("submit", submitBenchmarkDefinition);
+    }
+    const benchmarkRunForm = byId("cci-benchmark-run-form");
+    if (benchmarkRunForm) benchmarkRunForm.addEventListener("submit", submitBenchmarkRun);
   }
 
   if (document.readyState === "loading") {

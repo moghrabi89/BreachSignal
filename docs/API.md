@@ -680,3 +680,14 @@ Uses `AUDIT_ANCHOR_PROVIDER`. The default `local_hashchain` response is explicit
 Routes: `GET /api/cci/mappings/summary`, `GET /api/cci/mappings`, `POST /api/cci/mappings` (Admin), and `GET /api/cci/mappings/{mapping_id}`.
 
 The request does not accept a verdict, confidence, freshness, benchmark result, or executable action. The server derives verdicts from persisted evidence and dimension states. PARITY requires all material active dimensions EQUIVALENT, CURRENT, >=0.75 and no contradiction. GAP requires verified absence/insufficiency; UNKNOWN/STALE never becomes GAP. SUPERIOR is vocabulary/schema-reserved but cannot be emitted before Phase 5 reproducible benchmarks. Enrichment plans are `ANALYSIS_ONLY` with `execution_authorized=false`.
+
+## CCI Phase 5 — Benchmark Registry and Reproducible Fixtures
+
+Routes: `GET /api/cci/benchmarks/summary`, `GET /api/cci/benchmarks`, `POST /api/cci/benchmarks` (Admin), `GET /api/cci/benchmarks/{benchmark_id}`, `GET /api/cci/benchmarks/runs`, `GET /api/cci/benchmarks/runs/{run_id}`, and `POST /api/cci/benchmarks/{benchmark_id}/runs` (Admin).
+
+Definitions bind immutable fixture ID/version/hash, a capability pair, one comparison dimension, direction, tolerance, expected outcome, and fixture scope. The runner executes only persisted bounded numeric fixtures using arithmetic mean; it never invokes a shell, network target, third-party product, or provider.
+
+Run requests use idempotency keys. Reusing a key returns the same run and does not create reproducibility. A distinct second run with the same semantic result SHA-256 is marked `reproducible=true`. Expectation mismatches persist as `EXPECTATION_MISMATCH`.
+
+`CapabilityMappingCreate.benchmark_run_ids` may unlock `SUPERIOR` only when each material superior dimension has a reproduced `COMPLETED`, expectation-matching `BREACHSIGNAL_SUPERIOR` run for the same capability pair/dimension, while evidence is CURRENT, contradiction-free and confidence >=0.85. The verdict is fixture-scoped, not universal superiority.
+

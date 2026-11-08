@@ -107,3 +107,10 @@ SQLite Schema v14 persists immutable `cci_mappings` snapshots. Canonical dimensi
 Dimension states are `EQUIVALENT`, `PARTIAL`, `ABSENT_VERIFIED`, `UNKNOWN`, `NOT_APPLICABLE`, and `BREACHSIGNAL_SUPERIOR` (candidate state only).
 
 Runtime laws: caller never submits the final verdict; every persisted mapping resolves to persisted evidence; evidence capability identity must match the mapping side; supporting/contradicting IDs are disjoint; UNKNOWN/non-current/material contradiction force `UNVERIFIED`; PARITY requires equivalent+CURRENT+>=0.75; GAP requires verified absence+CURRENT+>=0.75; mixed overlap may yield PARTIAL; SUPERIOR cannot emit before Phase 5; supersession preserves history and may not fork.
+
+## 10. Phase 5 benchmark semantics
+
+`BREACHSIGNAL_SUPERIOR` remains a dimension candidate until a Phase 5 run qualifies it. Qualification requires a distinct reproduced run, exact capability-pair/dimension binding, `COMPLETED` status, expected-outcome match, `BREACHSIGNAL_SUPERIOR` result, CURRENT evidence, no material contradiction, and mapping confidence >=0.85.
+
+The resulting mapping verdict means only that BreachSignal is materially better for that governed dimension under that persisted fixture/version/config; it is not a universal or market-wide superiority statement.
+

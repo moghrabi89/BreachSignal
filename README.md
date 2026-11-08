@@ -320,7 +320,7 @@ BreachSignal/
 │   │       └── boundary_validator.py         # Session & CSRF boundary validator
 │   ├── auth.py                # Sessions, Argon2id, CSRF & single-admin logic
 │   ├── config.py              # Environment settings, validation & production guards
-│   ├── database.py            # SQLite WAL Schema v14, migrations & online backup
+│   ├── database.py            # SQLite WAL Schema v15, migrations & online backup
 │   ├── main.py                # FastAPI application factory, routes & TAXII endpoints
 │   ├── models.py              # Strict Pydantic domain models
 │   ├── security.py            # SSRF protection, HMAC signing & security headers
@@ -354,6 +354,10 @@ CCI Phase 3 adds bounded structured evidence intake, immutable classified claims
 ## CCI Capability Mapping (Unreleased Phase 4)
 
 CCI Phase 4 adds deterministic evidence-backed capability mapping and gap analysis, SQLite Schema v14 (`cci_mappings` only), immutable mapping supersession, contradiction-first analysis plans, authenticated mapping APIs, and a pure-DOM Capability Matrix. UNKNOWN/STALE/contradicted evidence cannot become false GAP/PARITY, and SUPERIOR is blocked until Phase 5 reproducible benchmarks exist.
+
+## CCI Benchmark Registry (Unreleased Phase 5)
+
+CCI Phase 5 adds SQLite Schema v15 with a deterministic local benchmark registry and fixture runner. Definitions bind immutable fixture ID/version/hash, capabilities, dimension, direction, tolerance, expected outcome and scope. Runs are idempotent and persist a semantic result hash; a distinct second run with the same fixture/config/result proves reproducibility. No benchmark invokes a network target or shell command. `SUPERIOR` requires current, contradiction-free strong evidence plus a reproduced expectation-matching benchmark and remains fixture-scoped.
 
 ## Version Release History
 

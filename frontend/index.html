@@ -794,7 +794,8 @@
               </div>
               <p class="report-note">
                 الحكم مشتق من الأدلة المحفوظة والأبعاد المادية؛ UNKNOWN/STALE/contradiction
-                لا يتحول إلى GAP أو PARITY. SUPERIOR يبقى محجوباً حتى Phase 5 benchmark.
+                لا يتحول إلى GAP أو PARITY. SUPERIOR يتطلب benchmark معاد الإنتاج
+                ويبقى محصوراً في fixture/version/config.
               </p>
               <div class="report-grid">
                 <div class="report-card metric-card">
@@ -834,6 +835,111 @@
                   <tbody id="cci-mapping-body"></tbody>
                 </table>
               </div>
+            </div>
+
+            <div class="cyber-panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <span class="panel-tag">CCI_PHASE_5</span>
+                  <h3>Benchmark Console</h3>
+                </div>
+                <span class="badge badge-cyan">LOCAL_DETERMINISTIC</span>
+              </div>
+              <p class="report-note">
+                Runner محلي فقط: fixture رقمية ثابتة + arithmetic mean + tolerance.
+                لا شبكة ولا shell ولا target خارجي؛ النتيجة دليل fixture-scoped فقط.
+              </p>
+              <div class="report-grid">
+                <div class="report-card metric-card"><h4>Definitions</h4>
+                  <div class="metric-val text-cyan" id="cci-benchmark-definition-count">0</div></div>
+                <div class="report-card metric-card"><h4>Runs</h4>
+                  <div class="metric-val text-cyan" id="cci-benchmark-run-count">0</div></div>
+                <div class="report-card metric-card"><h4>Reproduced</h4>
+                  <div class="metric-val text-emerald" id="cci-benchmark-reproducible-count">0</div></div>
+                <div class="report-card metric-card"><h4>Mismatches</h4>
+                  <div class="metric-val text-amber" id="cci-benchmark-mismatch-count">0</div></div>
+              </div>
+              <p id="cci-benchmark-admin-hint" class="form-note">
+                تعريف وتشغيل benchmark يتطلبان صلاحية Admin.
+              </p>
+              <div class="assets-management-layout">
+                <form class="asset-add-form" id="cci-benchmark-definition-form" hidden>
+                  <h4>تعريف fixture</h4>
+                  <div class="form-row">
+                    <div class="form-field"><label for="cci-benchmark-name">الاسم</label>
+                      <input id="cci-benchmark-name" class="cyber-input" required minlength="3" maxlength="200"></div>
+                    <div class="form-field"><label for="cci-benchmark-fixture-id">Fixture ID</label>
+                      <input id="cci-benchmark-fixture-id" class="cyber-input" required value="CCI-FIX-008" maxlength="80"></div>
+                    <div class="form-field"><label for="cci-benchmark-fixture-version">Version</label>
+                      <input id="cci-benchmark-fixture-version" class="cyber-input" type="number" min="1" value="1" required></div>
+                  </div>
+                  <div class="form-row">
+                    <div class="form-field"><label for="cci-benchmark-reference-capability">Reference capability</label>
+                      <select id="cci-benchmark-reference-capability" class="cyber-input" required></select></div>
+                    <div class="form-field"><label for="cci-benchmark-breachsignal-capability">BreachSignal capability</label>
+                      <select id="cci-benchmark-breachsignal-capability" class="cyber-input" required></select></div>
+                  </div>
+                  <div class="form-row">
+                    <div class="form-field"><label for="cci-benchmark-dimension">Dimension</label>
+                      <select id="cci-benchmark-dimension" class="cyber-input">
+                        <option value="TRIGGER">TRIGGER</option><option value="INPUTS">INPUTS</option>
+                        <option value="STATE_MEMORY">STATE_MEMORY</option><option value="DECISION_LOGIC">DECISION_LOGIC</option>
+                        <option value="EXECUTION_MECHANISM">EXECUTION_MECHANISM</option><option value="EVIDENCE_OUTPUT">EVIDENCE_OUTPUT</option>
+                        <option value="SAFETY_GOVERNANCE">SAFETY_GOVERNANCE</option><option value="STOP_CONDITION">STOP_CONDITION</option>
+                        <option value="RETEST_BEHAVIOR">RETEST_BEHAVIOR</option><option value="OPERATOR_VISIBILITY">OPERATOR_VISIBILITY</option>
+                        <option value="PERFORMANCE_RESOURCES">PERFORMANCE_RESOURCES</option>
+                      </select></div>
+                    <div class="form-field"><label for="cci-benchmark-direction">Direction</label>
+                      <select id="cci-benchmark-direction" class="cyber-input">
+                        <option value="HIGHER_IS_BETTER">HIGHER_IS_BETTER</option>
+                        <option value="LOWER_IS_BETTER">LOWER_IS_BETTER</option>
+                      </select></div>
+                    <div class="form-field"><label for="cci-benchmark-expected">Expected</label>
+                      <select id="cci-benchmark-expected" class="cyber-input">
+                        <option value="EQUIVALENT">EQUIVALENT</option>
+                        <option value="BREACHSIGNAL_SUPERIOR">BREACHSIGNAL_SUPERIOR</option>
+                        <option value="REFERENCE_SUPERIOR">REFERENCE_SUPERIOR</option>
+                      </select></div>
+                    <div class="form-field"><label for="cci-benchmark-tolerance">Tolerance</label>
+                      <input id="cci-benchmark-tolerance" class="cyber-input" type="number" min="0" step="any" value="0"></div>
+                  </div>
+                  <div class="form-row">
+                    <div class="form-field"><label for="cci-benchmark-reference-samples">Reference samples CSV</label>
+                      <input id="cci-benchmark-reference-samples" class="cyber-input" required placeholder="100,100,100"></div>
+                    <div class="form-field"><label for="cci-benchmark-breachsignal-samples">BreachSignal samples CSV</label>
+                      <input id="cci-benchmark-breachsignal-samples" class="cyber-input" required placeholder="120,120,120"></div>
+                    <div class="form-field"><label for="cci-benchmark-unit">Unit</label>
+                      <input id="cci-benchmark-unit" class="cyber-input" maxlength="64" placeholder="score"></div>
+                  </div>
+                  <div class="form-field"><label for="cci-benchmark-scope">Scope note</label>
+                    <input id="cci-benchmark-scope" class="cyber-input" required minlength="3" maxlength="1000"
+                      value="Deterministic local fixture; conclusion is fixture-scoped only."></div>
+                  <button class="btn-cyber-primary" type="submit">تسجيل benchmark</button>
+                </form>
+
+                <form class="asset-add-form" id="cci-benchmark-run-form" hidden>
+                  <h4>تشغيل fixture</h4>
+                  <div class="form-field"><label for="cci-benchmark-run-definition">Benchmark</label>
+                    <select id="cci-benchmark-run-definition" class="cyber-input" required></select></div>
+                  <div class="form-field"><label for="cci-benchmark-idempotency">Idempotency key</label>
+                    <input id="cci-benchmark-idempotency" class="cyber-input" required minlength="8" maxlength="120"
+                      value="manual-run-001"></div>
+                  <button class="btn-cyber-primary" type="submit">تشغيل محلي</button>
+                </form>
+              </div>
+              <p id="cci-benchmark-state" class="form-note" role="status">
+                لم يتم تحميل Benchmark Console بعد.
+              </p>
+              <div class="mitre-table-wrapper"><table class="cyber-table">
+                <thead><tr><th>Name</th><th>Dimension</th><th>Fixture</th><th>Direction</th>
+                  <th>Tolerance</th><th>Expected</th><th>Fixture SHA</th></tr></thead>
+                <tbody id="cci-benchmark-definition-body"></tbody>
+              </table></div>
+              <div class="mitre-table-wrapper"><table class="cyber-table">
+                <thead><tr><th>Run ID</th><th>Benchmark</th><th>Outcome</th><th>Mean values</th>
+                  <th>Reproducibility</th><th>Status</th><th>Result SHA</th></tr></thead>
+                <tbody id="cci-benchmark-run-body"></tbody>
+              </table></div>
             </div>
           </div>
         </section>

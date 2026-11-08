@@ -4,6 +4,15 @@ All notable changes to BreachSignal are documented here.
 
 ## [Unreleased] — Competitive Capability Intelligence (CCI) v1
 
+### Phase 5 — Benchmark Registry and Reproducible Fixtures
+- Added SQLite Schema v15 with benchmark definitions, runs and results only.
+- Added immutable fixture/version hashing, bounded deterministic local execution, idempotency and semantic result hashing.
+- Added independent rerun reproducibility links and explicit expectation-mismatch state.
+- Added authenticated benchmark read APIs, Admin-only mutations, audit events and a pure-DOM Benchmark Console.
+- `SUPERIOR` is permitted only with current strong evidence plus a reproduced expectation-matching fixture benchmark; the claim remains fixture-scoped.
+- Phase 6+ scoring/delta/candidate tables remain deferred.
+
+
 ### Phase 4 — Capability Mapping and Gap Analysis
 - Added SQLite Schema v14 with `cci_mappings` only; Phase 5+ tables remain deferred.
 - Added deterministic dimension mapping with server-derived PARITY/PARTIAL/GAP/UNVERIFIED/NOT_APPLICABLE gates.
