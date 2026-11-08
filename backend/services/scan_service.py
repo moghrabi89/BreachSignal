@@ -400,12 +400,16 @@ async def run_scan(
         "adaptive_run": adaptive_run,
         "errors": errors,
     }
+    notification_provider = str(
+        getattr(settings, "notification_provider", "none") or "none"
+    )
+    notification_on_scan = bool(getattr(settings, "notification_on_scan", False))
     notification_result: dict[str, Any] = {
         "status": "DISABLED",
-        "provider": settings.notification_provider,
+        "provider": notification_provider,
         "delivered": False,
     }
-    if settings.notification_on_scan and settings.notification_provider != "none":
+    if notification_on_scan and notification_provider != "none":
         try:
             notification_result = await asyncio.to_thread(
                 send_provider_notification,
@@ -429,7 +433,7 @@ async def run_scan(
                 event_type="PROVIDER_NOTIFICATION_RESULT",
                 target_id=scan_id,
                 action_details=(
-                    f"provider={settings.notification_provider}; "
+                    f"provider={notification_provider}; "
                     f"status={notification_result.get('status')}"
                 ),
                 analyst_id=executed_by,
@@ -441,7 +445,7 @@ async def run_scan(
             )
             notification_result = {
                 "status": "FAILED",
-                "provider": settings.notification_provider,
+                "provider": notification_provider,
                 "delivered": False,
                 "error": type(exc).__name__,
             }

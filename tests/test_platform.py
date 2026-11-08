@@ -361,6 +361,7 @@ class AuditAnchorTests(unittest.TestCase):
                 "backend.providers.audit.safe_webhook_post",
                 return_value={
                     "status_code": 202,
+                    "delivered": True,
                     "ip": "203.0.113.10",
                     "response_preview": "accepted",
                 },

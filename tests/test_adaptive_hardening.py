@@ -114,7 +114,7 @@ class AdaptiveReleaseHardeningTests(unittest.TestCase):
         after = reopened.adaptive_readback("run-backup")
         self.assertEqual(after["counts"], before["counts"])
         self.assertEqual(after["foreign_key_issues"], [])
-        self.assertEqual(after["schema_version"], 9)
+        self.assertEqual(after["schema_version"], 10)
 
     def test_planner_persistence_never_copies_untrusted_evidence_text(self) -> None:
         secret = "phase8-super-secret-token"

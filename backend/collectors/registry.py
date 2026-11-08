@@ -199,9 +199,13 @@ async def run_collectors(
         manifest.append(_skipped(dns_hygiene.NAME, 1, "Disabled by deep_scan_surface=false"))
         manifest.append(_skipped(cert_transparency.NAME, 2, "Disabled by deep_scan_surface=false"))
 
+    # Demo mode is deliberately evidence-isolated: provider adapters are live
+    # evidence paths and therefore never run inside a simulated demo scan.
+    providers_enabled = not settings.demo_mode
+
     # Layer 3: provider-routed web/repository intelligence. External urlscan
     # and GitHub are optional enrichers; local/OSS adapters form the baseline.
-    if request.deep_scan_code:
+    if providers_enabled and request.deep_scan_code:
         tasks.append(
             _run_safely(
                 collect_repository_intelligence,
@@ -220,7 +224,7 @@ async def run_collectors(
             )
         )
 
-    if request.deep_scan_surface or request.urlscan_enabled:
+    if providers_enabled and (request.deep_scan_surface or request.urlscan_enabled):
         tasks.append(
             _run_safely(
                 collect_web_intelligence,
@@ -263,19 +267,28 @@ async def run_collectors(
             _skipped("Code & Paste Recon (simulated)", 3, "Disabled by request")
         )
 
-    # Layer 4: local/OSS breach intelligence is always available as a coverage
-    # baseline. hibp_enabled now controls only the optional HIBP enrichment.
-    tasks.append(
-        _run_safely(
-            collect_breach_intelligence,
-            PROVIDER_BREACH_NAME,
-            4,
-            domain,
-            settings,
-            request,
-            db,
+    # Layer 4: local/OSS breach intelligence is the normal coverage baseline.
+    # Demo mode skips every live provider to preserve SIMULATED/NONE isolation.
+    if providers_enabled:
+        tasks.append(
+            _run_safely(
+                collect_breach_intelligence,
+                PROVIDER_BREACH_NAME,
+                4,
+                domain,
+                settings,
+                request,
+                db,
+            )
         )
-    )
+    else:
+        manifest.append(
+            _skipped(
+                PROVIDER_BREACH_NAME,
+                4,
+                "Disabled in demo mode to preserve simulated evidence isolation",
+            )
+        )
 
     # Stealer log monitor (simulated) remains controlled by deep_scan_stealers.
     if request.deep_scan_stealers:
