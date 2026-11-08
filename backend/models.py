@@ -8,7 +8,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 _DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 _RESERVED_SUFFIXES = (".local", ".internal", ".localhost", ".home.arpa", ".onion")
@@ -210,6 +210,54 @@ class AdaptiveExecutionGrantCreate(BaseModel):
     def _domain(cls, value: str) -> str:
         return normalize_domain(value)
 
+RuntimeCredentialType = Literal["SESSION_COOKIE", "BEARER_TOKEN", "API_KEY"]
+
+
+class RuntimeAuthPersonaRequest(BaseModel):
+    """Ephemeral target-application credential supplied only for one authorized scan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=120)
+    credential_type: RuntimeCredentialType
+    credential: SecretStr = Field(repr=False)
+    persona_role: Literal[
+        "STANDARD_USER",
+        "PRIVILEGED_USER",
+        "ADMINISTRATOR",
+        "CUSTOM",
+    ] = "STANDARD_USER"
+    role_hint: str = Field(default="standard", min_length=1, max_length=80)
+    header_name: str = Field(default="Authorization", min_length=1, max_length=120)
+    cookie_name: str = Field(default="session", min_length=1, max_length=120)
+    expires_at: str | None = Field(default=None, max_length=64)
+
+
+class AdaptiveRuntimeContextRequest(BaseModel):
+    """Memory-only execution material. This object is excluded from ScanRequest serialization."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    owner_context: RuntimeAuthPersonaRequest | None = None
+    challenger_contexts: list[RuntimeAuthPersonaRequest] = Field(default_factory=list, max_length=8)
+    unauthorized_contexts: list[RuntimeAuthPersonaRequest] = Field(default_factory=list, max_length=8)
+    rfi_probe_url: str | None = Field(default=None, max_length=2048)
+    rfi_canary_marker: SecretStr | None = Field(default=None, repr=False)
+
+    @model_validator(mode="after")
+    def _rfi_pair(self) -> AdaptiveRuntimeContextRequest:
+        has_url = bool((self.rfi_probe_url or "").strip())
+        has_marker = bool(
+            self.rfi_canary_marker
+            and self.rfi_canary_marker.get_secret_value().strip()
+        )
+        if has_url != has_marker:
+            raise ValueError("rfi_probe_url and rfi_canary_marker must be supplied together")
+        if has_url and not str(self.rfi_probe_url).startswith(("http://", "https://")):
+            raise ValueError("rfi_probe_url must use http:// or https://")
+        return self
+
+
 class ScanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -230,6 +278,11 @@ class ScanRequest(BaseModel):
     scope_preset: AdaptivePolicyProfile | None = None
     policy_profile: AdaptivePolicyProfile | None = None
     execution_grant_id: str | None = Field(default=None, max_length=120)
+    runtime_context: AdaptiveRuntimeContextRequest | None = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+    )
 
     @model_validator(mode="after")
     def _consistent_policy_profile(self) -> ScanRequest:

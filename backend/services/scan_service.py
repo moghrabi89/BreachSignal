@@ -23,6 +23,13 @@ from backend.adaptive import (
     ObservationNormalizer,
     stable_adaptive_id,
 )
+from backend.adaptive.auth_context import (
+    AuthContext,
+    PersonaRole,
+    create_api_key_context,
+    create_bearer_context,
+    create_cookie_context,
+)
 from backend.collectors.registry import run_collectors
 from backend.collectors.surface_osint import NAME as SURFACE_OSINT_NAME
 from backend.config import Settings
@@ -61,6 +68,69 @@ def _hours_since(timestamp: Any) -> float:
 def _is_executive(username: str) -> bool:
     lowered = (username or "").lower()
     return any(token in lowered for token in ("ceo", "cfo", "cto", "ciso", "admin", "director"))
+
+
+def _build_ephemeral_runtime_context(request: ScanRequest) -> dict[str, Any]:
+    """Convert API-supplied one-scan credentials into in-memory AuthContext objects.
+
+    The source request field is excluded from Pydantic serialization, and AuthContext
+    itself redacts credentials. Nothing returned here is written to SQLite directly.
+    """
+    bundle = request.runtime_context
+    if bundle is None:
+        return {}
+
+    def build_persona(persona: Any) -> AuthContext:
+        role = PersonaRole(str(persona.persona_role))
+        secret = persona.credential.get_secret_value()
+        common = {
+            "name": persona.name,
+            "target_domain": request.domain,
+            "role_hint": persona.role_hint,
+            "persona_role": role,
+            "expires_at": persona.expires_at,
+            "source": "AUTHORIZED_RUNTIME_INPUT",
+        }
+        if persona.credential_type == "SESSION_COOKIE":
+            return create_cookie_context(
+                cookie_value=secret,
+                cookie_name=persona.cookie_name,
+                **common,
+            )
+        if persona.credential_type == "API_KEY":
+            return create_api_key_context(
+                api_key=secret,
+                header_name=persona.header_name,
+                **common,
+            )
+        return create_bearer_context(
+            token=secret,
+            header_name=persona.header_name,
+            **common,
+        )
+
+    owner = build_persona(bundle.owner_context) if bundle.owner_context else None
+    challengers = [build_persona(item) for item in bundle.challenger_contexts]
+    unauthorized = [build_persona(item) for item in bundle.unauthorized_contexts]
+    all_contexts = [item for item in [owner, *challengers, *unauthorized] if item is not None]
+
+    runtime: dict[str, Any] = {}
+    if owner is not None:
+        runtime["owner_context"] = owner
+        runtime["auth_context"] = owner
+    if challengers:
+        runtime["challenger_contexts"] = challengers
+    if unauthorized:
+        runtime["unauthorized_contexts"] = unauthorized
+    if all_contexts:
+        runtime["auth_contexts"] = all_contexts
+        runtime["personas"] = all_contexts
+
+    if bundle.rfi_probe_url and bundle.rfi_canary_marker:
+        runtime["rfi_probe_url"] = bundle.rfi_probe_url
+        runtime["rfi_canary_marker"] = bundle.rfi_canary_marker.get_secret_value()
+
+    return runtime
 
 
 def _enrich(finding: dict[str, Any], request: ScanRequest) -> dict[str, Any]:
@@ -268,6 +338,7 @@ async def run_scan(
         material_delta = graph.material_delta_since_prior_run(domain, adaptive_run_id)
         if bool(getattr(settings, "adaptive_execution_enabled", False)):
             req_profile = requested_profile
+            ephemeral_runtime_context = _build_ephemeral_runtime_context(scan_request)
             adaptive_run = await AdaptiveRunService(
                 db,
                 settings,
@@ -280,6 +351,7 @@ async def run_scan(
                 execution_grant_id=(
                     str(execution_grant["id"]) if execution_grant else None
                 ),
+                runtime_context=ephemeral_runtime_context,
             ).continue_run(
                 run_id=adaptive_run_id,
                 target=domain,
