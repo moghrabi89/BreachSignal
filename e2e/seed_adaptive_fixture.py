@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import sys
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -19,12 +26,16 @@ from backend.adaptive.auth_context import (  # noqa: E402
     build_auth_context_observation,
     create_bearer_context,
 )
+from backend.adaptive.input_surface import InputLocation, InputParameter  # noqa: E402
 from backend.adaptive.retest_contracts import (  # noqa: E402
     FindingLifecycleRecord,
     FindingLifecycleState,
     RemediationClaim,
 )
 from backend.adaptive.workers.retest_executor import TargetedRetestExecutor  # noqa: E402
+from backend.adaptive.workers.ssti_ssrf_lfi_validators import (  # noqa: E402
+    collect_rfi_validation,
+)
 from backend.collectors.base import CollectorOutcome  # noqa: E402
 from backend.collectors.surface_osint import NAME as SURFACE_COLLECTOR  # noqa: E402
 from backend.collectors.urlscan import NAME as URLSCAN_COLLECTOR  # noqa: E402
@@ -80,6 +91,100 @@ def main() -> None:
         endpoints_map={retest_finding_id: "/api/v1/items"},
         run_id=run_id,
     )
+
+    # True RFI closed loop for Browser E2E: a local authorized target performs a
+    # server-side fetch from a second local origin that acts as the operator canary.
+    # The exact worker-produced finding is then normalized/persisted and rendered.
+    rfi_marker = "BS_RFI_BROWSER_E2E_CANARY_73A1"
+
+    class QuietHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            del format, args
+
+    class CanaryHandler(QuietHandler):
+        def do_GET(self) -> None:
+            body = rfi_marker.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    canary_httpd = ThreadingHTTPServer(("127.0.0.1", 0), CanaryHandler)
+    canary_thread = threading.Thread(target=canary_httpd.serve_forever, daemon=True)
+    canary_thread.start()
+    canary_host, canary_port = canary_httpd.server_address
+    canary_base = f"http://{canary_host}:{canary_port}"
+    rfi_probe_url = f"{canary_base}/browser-rfi-canary.txt"
+
+    class IncludeTargetHandler(QuietHandler):
+        def do_GET(self) -> None:
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            include_url = (query.get("file") or [""])[0]
+            if include_url.startswith(canary_base):
+                with urllib.request.urlopen(include_url, timeout=2) as response:  # nosec B310
+                    included = response.read()
+                body = b"target-rendered-remote-include:" + included
+                self.send_response(200)
+            else:
+                body = b"remote include rejected"
+                self.send_response(404)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    target_httpd = ThreadingHTTPServer(("127.0.0.1", 0), IncludeTargetHandler)
+    target_thread = threading.Thread(target=target_httpd.serve_forever, daemon=True)
+    target_thread.start()
+    target_host, target_port = target_httpd.server_address
+    target_base = f"http://{target_host}:{target_port}"
+    target_endpoint = f"{target_base}/include"
+
+    def rfi_http_executor(
+        url: str,
+        method: str = "GET",
+        headers: dict[str, str] | None = None,
+        **kwargs: Any,
+    ) -> tuple[int, dict[str, str], str, float]:
+        del kwargs
+        request = urllib.request.Request(url, method=method, headers=headers or {})
+        try:
+            with urllib.request.urlopen(request, timeout=2) as response:  # nosec B310
+                return (
+                    int(response.status),
+                    dict(response.headers),
+                    response.read().decode(),
+                    1.0,
+                )
+        except urllib.error.HTTPError as exc:
+            return int(exc.code), dict(exc.headers), exc.read().decode(), 1.0
+
+    try:
+        rfi_parameter = InputParameter.create(
+            target_endpoint,
+            "file",
+            InputLocation.QUERY,
+        )
+        rfi_outcome = asyncio.run(
+            collect_rfi_validation(
+                target_endpoint,
+                parameters=[rfi_parameter],
+                request_executor=rfi_http_executor,
+                rfi_probe_url=rfi_probe_url,
+                rfi_canary_marker=rfi_marker,
+            )
+        )
+    finally:
+        target_httpd.shutdown()
+        target_httpd.server_close()
+        target_thread.join(timeout=2)
+        canary_httpd.shutdown()
+        canary_httpd.server_close()
+        canary_thread.join(timeout=2)
+
+    if len(rfi_outcome.findings) != 1:
+        raise RuntimeError("Browser E2E RFI closed loop did not produce one confirmed finding")
 
     outcomes = [
         CollectorOutcome(
@@ -260,6 +365,7 @@ def main() -> None:
                 "findings_count": 1,
             },
         ),
+        rfi_outcome,
         CollectorOutcome(
             name="sequence_prereq_validator",
             layer=9,
@@ -342,6 +448,19 @@ def main() -> None:
         for row in retest_observations
     ):
         raise RuntimeError("E2E retest worker verdict did not persist as typed closure evidence")
+
+    rfi_observations = [
+        row
+        for row in snapshot["observations"]
+        if row["observation_type"] == "INJECTION_SIGNAL_OBSERVED"
+        and row.get("collector") == "RfiValidator"
+    ]
+    if not any(
+        row.get("value", {}).get("parameter") == "file"
+        and row.get("value", {}).get("verdict") == "CONFIRMED"
+        for row in rfi_observations
+    ):
+        raise RuntimeError("True RFI worker evidence did not persist as typed injection evidence")
 
     delta = graph.material_delta_since_prior_run("example.com", run_id)
     HypothesisEngine(db, actor="e2e-phase7").generate_for_run(

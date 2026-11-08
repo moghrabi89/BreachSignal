@@ -795,6 +795,8 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   assert.match(dastIntelContent, /item_id/);
   assert.match(dastIntelContent, /CONFIRMED/);
   assert.match(dastIntelContent, /Controlled boolean differential confirmed on item_id/);
+  assert.match(dastIntelContent, /RFI in parameter 'file'/);
+  assert.match(dastIntelContent, /Remote File Inclusion confirmed/);
   assert.match(dastIntelContent, /حوكمة سلامة الحمولات والحدود الوقائية/);
 
   // === Business Logic Intelligence UI Assertions (Phase A9) ===
