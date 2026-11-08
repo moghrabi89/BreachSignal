@@ -12,7 +12,7 @@ import secrets
 import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from importlib.metadata import PackageNotFoundError, version as package_version
+from importlib import metadata
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -31,8 +31,8 @@ def _default_app_version() -> str:
         pass
 
     try:
-        return package_version("breachsignal-cti")
-    except PackageNotFoundError:
+        return metadata.version("breachsignal-cti")
+    except metadata.PackageNotFoundError:
         return "0+unknown"
 
 
