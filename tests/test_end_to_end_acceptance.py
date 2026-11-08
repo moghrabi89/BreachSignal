@@ -310,10 +310,14 @@ class TestEndToEndAcceptance(unittest.TestCase):
             anchor_list = server.request("/api/admin/audit/anchors")
             self.assertEqual(anchor_list.status, 200)
 
-            # POST without configured AUDIT_ANCHOR_URL returns honest 400
+            # Local-first audit anchoring is available without a paid/external
+            # notary and is labelled honestly as a local partial assurance.
             anchor_res = server.request("/api/admin/audit/anchor", method="POST")
-            self.assertEqual(anchor_res.status, 400)
-            self.assertIn("AUDIT_ANCHOR_URL", anchor_res.json()["detail"])
+            self.assertEqual(anchor_res.status, 200, anchor_res.text)
+            self.assertEqual(anchor_res.json()["status"], "ANCHORED_LOCAL")
+            self.assertFalse(
+                anchor_res.json()["anchor"]["receipt"]["independent_notary"]
+            )
 
             # 11. Readback & Restart Integrity
             stats_before = server.request("/api/stats").json()

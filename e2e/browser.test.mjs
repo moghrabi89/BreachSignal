@@ -203,6 +203,19 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
 
   // --- Integrations Controls ---
   await page.click('[data-target="tab-integrations"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#provider-status-body tr").length > 5,
+    null,
+    { timeout: 10_000 }
+  );
+  assert.match(
+    await page.textContent("#provider-architecture-panel"),
+    /provider-v1/
+  );
+  assert.match(
+    await page.textContent("#provider-architecture-panel"),
+    /local-evidence/
+  );
   await page.click('[data-action="test-webhook"][data-integration="SIEM"]');
   await page.waitForSelector(".toast.critical", { timeout: 5_000 });
   await page.click('[data-action="test-webhook"][data-integration="Slack"]');

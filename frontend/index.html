@@ -459,6 +459,38 @@
 
         <section class="tab-pane" id="tab-integrations">
           <div class="integrations-grid">
+            <div class="cyber-panel glow-border" id="provider-architecture-panel">
+              <div class="integration-icon-title">
+                <div class="integ-logo stix">OSS</div>
+                <div>
+                  <h3>Provider Architecture — Local/OSS First</h3>
+                  <p>الحالة الفعلية للمزودات. <code>UNAVAILABLE</code> و<code>PARTIAL_COVERAGE</code> لا تعنيان CLEAN.</p>
+                </div>
+              </div>
+              <div class="status-metric-row">
+                <span class="sm-label">المعمارية:</span>
+                <span class="sm-val text-cyan" id="provider-architecture-label">provider-v1</span>
+              </div>
+              <div class="status-metric-row">
+                <span class="sm-label">READY:</span>
+                <span class="sm-val text-emerald" id="provider-ready-count">0</span>
+                <span class="sm-label">UNAVAILABLE:</span>
+                <span class="sm-val text-amber" id="provider-unavailable-count">0</span>
+                <span class="sm-label">DISABLED:</span>
+                <span class="sm-val" id="provider-disabled-count">0</span>
+              </div>
+              <div class="table-scroll">
+                <table class="cyber-table" id="provider-status-table">
+                  <thead>
+                    <tr>
+                      <th>Provider</th><th>Kind</th><th>Status</th><th>Origin</th>
+                      <th>Selection</th><th>Capabilities</th>
+                    </tr>
+                  </thead>
+                  <tbody id="provider-status-body"></tbody>
+                </table>
+              </div>
+            </div>
             <div class="cyber-panel glow-border">
               <div class="integration-icon-title">
                 <div class="integ-logo siem">SIEM / SOAR</div>

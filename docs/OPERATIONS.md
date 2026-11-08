@@ -341,3 +341,37 @@ Release verification for Adaptive Intelligence v1 includes:
 
 The repository has no PWA manifest or service worker, so PWA validation is
 not applicable to this release.
+
+
+## Local/OSS provider operations — v1.10.0
+
+Provider defaults:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BREACH_PROVIDER` | `auto` | local evidence + configured MISP/OpenCTI + optional HIBP |
+| `WEB_INTEL_PROVIDER` | `auto` | enabled local tools + explicitly requested urlscan enrichment |
+| `REPOSITORY_PROVIDER` | `auto` | owned local repositories + optional GitHub enrichment |
+| `AUDIT_ANCHOR_PROVIDER` | `local_hashchain` | honest local tamper-evident snapshot |
+| `NOTIFICATION_PROVIDER` | `none` | no outbound notification unless explicitly configured |
+
+Self-hosted MISP/OpenCTI/ntfy/Gotify hosts must be listed in `PROVIDER_ALLOWED_HOSTS`. Plain HTTP is rejected unless `PROVIDER_ALLOW_INSECURE_HTTP=true`, intended only for a controlled private Docker/network environment.
+
+Local command providers are capability-discovered at runtime. Missing binaries return `UNAVAILABLE`; install only the tools you intend to use. Nuclei, ZAP and gowitness are disabled by default. Nuclei is constrained to technology/exposure/misconfiguration templates with intrusive/fuzz/DoS/bruteforce tags excluded. The ZAP adapter invokes baseline/passive scanning only.
+
+Compose profiles:
+
+```bash
+# Minimal: API only
+docker compose up -d
+
+# Add local notification server
+docker compose --profile local-intelligence up -d
+
+# Add ntfy + immudb service
+docker compose --profile full-oss up -d
+```
+
+For the Compose ntfy service, set `NTFY_URL=http://ntfy`, `NTFY_TOPIC=breachsignal`, add `ntfy` to `PROVIDER_ALLOWED_HOSTS`, and explicitly enable insecure provider HTTP because traffic stays on the controlled Compose network.
+
+The immudb adapter uses `immuclient safeset`; the CLI must be installed/configured in the BreachSignal runtime or operator execution environment. Rekor anchoring requires `rekor-cli`, a signature file, and public key; BreachSignal does not fabricate signatures.

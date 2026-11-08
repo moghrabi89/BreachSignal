@@ -269,6 +269,20 @@ class RemediationRequest(BaseModel):
     dry_run: bool = True
 
 
+class PwnedPasswordHashRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sha1_hash: str = Field(pattern=r"^[A-Fa-f0-9]{40}$")
+
+
+class ProviderNotificationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=120)
+    message: str = Field(min_length=1, max_length=2000)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
 class WebhookTestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

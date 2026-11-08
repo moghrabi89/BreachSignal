@@ -116,6 +116,22 @@ class ObservationNormalizer:
                 evidence_links=evidence_links,
             )
 
+            if outcome.name in {
+                "Breach Intelligence Providers",
+                "Local Web Intelligence Providers",
+                "Repository Intelligence Providers",
+            }:
+                self._normalize_provider_results(
+                    target=target,
+                    run_id=run_id,
+                    root=root,
+                    outcome=outcome,
+                    entities=entities,
+                    relationships=relationships,
+                    observations=observations,
+                    evidence_links=evidence_links,
+                )
+
             if outcome.name.startswith("Live Surface OSINT"):
                 self._normalize_surface(
                     target, run_id, root, outcome, entities, relationships, observations,
@@ -367,6 +383,108 @@ class ObservationNormalizer:
             observations=list(observations.values()),
             evidence_links=list(evidence_links.values()),
         )
+
+    def _normalize_provider_results(
+        self,
+        *,
+        target: str,
+        run_id: str,
+        root: dict[str, Any],
+        outcome: CollectorOutcome,
+        entities: dict[tuple[str, str], dict[str, Any]],
+        relationships: dict[str, dict[str, Any]],
+        observations: dict[str, dict[str, Any]],
+        evidence_links: dict[str, dict[str, Any]],
+    ) -> None:
+        provider_results = outcome.details.get("provider_results", [])
+        if not isinstance(provider_results, list):
+            return
+
+        legacy_names = {
+            "urlscan": "urlscan.io (provider enrichment)",
+            "hibp": "Have I Been Pwned (provider enrichment)",
+            "github": "GitHub Code Search (provider enrichment)",
+        }
+        for item in provider_results:
+            if not isinstance(item, dict):
+                continue
+            provider = str(item.get("provider") or "unknown")
+            collector_name = f"provider:{provider}"
+            provider_status = str(item.get("status") or "UNAVAILABLE")
+            coverage = str(item.get("coverage") or "UNVERIFIED")
+            origin = str(item.get("origin") or "LOCAL")
+            provenance = {
+                "normalizer": self.VERSION,
+                "collector": collector_name,
+                "provider": provider,
+                "provider_status": provider_status,
+                "coverage_state": coverage,
+                "evidence_origin": origin,
+            }
+            observation = self._add_observation(
+                observations,
+                run_id=run_id,
+                entity_id=root["id"],
+                collector=collector_name,
+                observation_type="PROVIDER_COVERAGE",
+                natural_key=f"provider-coverage:{provider}",
+                value={
+                    "provider": provider,
+                    "status": provider_status,
+                    "coverage": coverage,
+                    "origin": origin,
+                    "authoritative": bool(item.get("authoritative", False)),
+                    "notes": str(item.get("notes") or "")[:1000],
+                },
+                confidence=1.0,
+                provenance=provenance,
+                observed_at=_now(),
+            )
+            self._add_evidence(
+                evidence_links,
+                run_id=run_id,
+                observation_id=observation["id"],
+                entity_id=root["id"],
+                evidence_type="PROVIDER_COVERAGE",
+                artifact_ref=f"provider:{provider}",
+                provenance=provenance,
+            )
+
+            embedded_findings: list[dict[str, Any]] = []
+            evidence_rows = item.get("evidence", [])
+            if isinstance(evidence_rows, list):
+                for evidence in evidence_rows:
+                    if not isinstance(evidence, dict):
+                        continue
+                    rows = evidence.get("findings")
+                    if isinstance(rows, list):
+                        embedded_findings.extend(
+                            row for row in rows if isinstance(row, dict)
+                        )
+            if embedded_findings:
+                nested = CollectorOutcome(
+                    name=legacy_names.get(provider, collector_name),
+                    layer=outcome.layer,
+                    status="ok",
+                    data_origin=outcome.data_origin,
+                    findings=embedded_findings,
+                    notes=f"Provider evidence expanded from {provider}.",
+                    details={
+                        "provider": provider,
+                        "coverage_state": coverage,
+                        "data_origin": origin,
+                    },
+                )
+                self._normalize_findings(
+                    target=target,
+                    run_id=run_id,
+                    root=root,
+                    outcome=nested,
+                    entities=entities,
+                    relationships=relationships,
+                    observations=observations,
+                    evidence_links=evidence_links,
+                )
 
     def _normalize_findings(
         self,

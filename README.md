@@ -1,13 +1,48 @@
-# BreachSignal v1.9.2
+# BreachSignal v1.10.0
 
 > **Sovereign Cyber Threat Intelligence, Business Logic Intelligence, Controlled Exploitability & Continuous Retest Platform**
 
 [![Python 3.11 | 3.12 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
-[![Release v1.9.2](https://img.shields.io/badge/release-v1.9.2-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.9.2)
+[![Release v1.10.0](https://img.shields.io/badge/release-v1.10.0-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.10.0)
 [![CI Pipeline](https://img.shields.io/badge/CI%20Pipeline-7%2F7%20PASS-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
+
+## Local/OSS Provider Architecture (v1.10.0)
+
+BreachSignal is **local-first / OSS-first**. Paid/global services are optional enrichers rather than mandatory runtime dependencies.
+
+```text
+Capability
+  -> Provider Router / Policy
+  -> Local/OSS | External Free | Optional Global | Manual Evidence
+  -> Coverage Contract
+  -> Normalized Evidence
+  -> Evidence Graph / SQLite
+  -> API + UI readback
+```
+
+Coverage is intentionally conservative: `UNAVAILABLE`, `UNVERIFIED`, and `PARTIAL_COVERAGE` are never translated into a false `CLEAN` result.
+
+- **Breach intelligence:** company-owned evidence + optional MISP/OpenCTI + optional HIBP. Pwned Passwords accepts **SHA-1 hashes only** through the k-anonymity range API; raw passwords are rejected.
+- **Web intelligence:** local Playwright/httpx baseline plus opt-in Nuclei, OWASP ZAP baseline, and gowitness. urlscan.io remains an optional global/historical enrichment.
+- **Repository intelligence:** owned local Git paths with optional Gitleaks, TruffleHog and Semgrep; GitHub API remains optional.
+- **Audit anchoring:** local tamper-evident hash-chain snapshots by default; optional immudb, Rekor, or the legacy signed webhook notary.
+- **Notifications:** ntfy, Gotify, Apprise, or generic webhook with retry and SQLite-backed idempotency.
+
+Provider health and capability discovery are available through authenticated `GET /api/providers` and the Integrations UI. Missing binaries/services are reported as `UNAVAILABLE`, not silently ignored.
+
+Docker Compose keeps the basic installation small:
+
+```bash
+docker compose up -d
+docker compose --profile local-intelligence up -d
+docker compose --profile full-oss up -d
+```
+
+The default command runs BreachSignal only. `local-intelligence` adds ntfy, while `full-oss` also adds immudb. Heavy web/repository binaries remain explicit operator opt-ins.
+
 
 ## Executive Overview
 
@@ -17,7 +52,7 @@ Designed for security operations centers, sovereign enterprises, and critical in
 
 ```text
  ┌─────────────────────────────────────────────────────────────────────────────┐
- │                         BREACHSIGNAL v1.9.2 PLATFORM                        │
+ │                         BREACHSIGNAL v1.10.0 PLATFORM                       │
  ├──────────────────────────────────────┬──────────────────────────────────────┤
  │  SOVEREIGN CTI & ATTACK SURFACE      │  CONTINUOUS RETEST & VERIFIED CLOSURE│
  │  • Surface OSINT (DNS/TLS/HTTP)      │  • Authoritative Targeted Retesting  │

@@ -86,12 +86,18 @@ from backend.models import (
     AssetCreate,
     IABImportRequest,
     Paginated,
+    ProviderNotificationRequest,
+    PwnedPasswordHashRequest,
     RemediationRequest,
     ScanRequest,
     StealerIngestRequest,
     WebhookTestRequest,
     normalize_domain,
 )
+from backend.providers import ProviderRegistry
+from backend.providers.audit import anchor as anchor_audit_provider
+from backend.providers.breach import check_pwned_password_sha1
+from backend.providers.notifications import send as send_provider_notification
 from backend.security import (
     BodySizeLimitMiddleware,
     RateLimiter,
@@ -301,6 +307,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.db = control_db
     app.state.control_db = control_db
     app.state.bus = DatabaseEventBus(db)
+    app.state.provider_registry = ProviderRegistry(settings, db)
     app.state.started_at = time.time()
 
     limiter = RateLimiter(settings.rate_limit_per_minute)
@@ -663,6 +670,64 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         prefix="/api",
         dependencies=[Depends(auth), Depends(rate_limit)],
     )
+
+    @api.get("/providers")
+    async def provider_status():
+        """Read-only provider capability/health snapshot with no secret values."""
+        return app.state.provider_registry.snapshot()
+
+    @api.post(
+        "/providers/pwned-passwords/check",
+        dependencies=[Depends(require_role(ROLE_ADMIN, ROLE_ANALYST))],
+    )
+    async def pwned_password_hash_check(payload: PwnedPasswordHashRequest):
+        result = await asyncio.to_thread(
+            check_pwned_password_sha1,
+            payload.sha1_hash,
+            settings,
+        )
+        db.add_audit_log(
+            event_type="PWNED_PASSWORD_HASH_CHECKED",
+            target_id=payload.sha1_hash[:5].upper(),
+            action_details=(
+                f"provider={result.provider}; status={result.status.value}; "
+                f"coverage={result.coverage.value}; raw password not accepted"
+            ),
+            analyst_id=audit_actor(),
+        )
+        return result.to_dict()
+
+    @api.post(
+        "/providers/notifications/test",
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def provider_notification_test(payload: ProviderNotificationRequest):
+        result = await asyncio.to_thread(
+            send_provider_notification,
+            db,
+            settings,
+            title=payload.title,
+            message=payload.message,
+            metadata=payload.metadata,
+        )
+        db.add_audit_log(
+            event_type="PROVIDER_NOTIFICATION_TEST",
+            target_id=settings.notification_provider,
+            action_details=f"status={result.get('status')}",
+            analyst_id=audit_actor(),
+        )
+        return result
+
+    @api.get(
+        "/providers/deliveries",
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def provider_deliveries(
+        limit: int = Query(default=100, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ):
+        items, total = db.list_provider_deliveries(limit=limit, offset=offset)
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
 
     @api.get("/stats")
     async def stats():
@@ -1884,104 +1949,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @admin_api.post("/audit/anchor")
     async def anchor_audit_chain():
-        """
-        Send the current tenant audit-chain head to an external anchoring
-        service. This is external notarisation, not a WORM store; the remote
-        service must provide immutability/retention guarantees.
-        """
-        if not settings.audit_anchor_url or not settings.audit_anchor_secret:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "AUDIT_ANCHOR_URL and AUDIT_ANCHOR_SECRET must be configured "
-                    "to anchor the audit chain externally."
-                ),
-            )
-        tenant = "default"
-        head = db.audit_chain_head()
-        payload = {
-            "event": "breachsignal.audit.anchor",
-            "tenant_id": tenant,
-            "audit_head": head["head"],
-            "entry_count": head["entry_count"],
-            "last_entry_id": head["last_entry_id"],
-            "anchored_at": _now(),
-        }
-        _, headers = _signed_webhook_headers(settings.audit_anchor_secret, payload)
+        """Anchor the current audit-chain head using the configured provider."""
         try:
             result = await asyncio.to_thread(
-                safe_webhook_post,
-                settings.audit_anchor_url,
-                payload,
+                anchor_audit_provider,
+                db,
                 settings,
-                headers,
-                settings.audit_anchor_timeout_seconds,
+                audit_actor(),
             )
-        except Exception as exc:
+        except (ValueError, RuntimeError) as exc:
+            head = db.audit_chain_head()
             dlq_id = db.push_to_dlq(
                 "audit.anchor",
                 {
-                    "url": settings.audit_anchor_url,
-                    "body": payload,
-                    "headers": headers,
+                    "provider": settings.audit_anchor_provider,
                     "audit_head": head["head"],
                 },
                 str(exc),
             )
-            return JSONResponse(
-                status_code=502,
-                content={
-                    "status": "ANCHOR_FAILED",
-                    "error": str(exc),
-                    "dlq_id": dlq_id,
-                    "audit_head": head["head"],
-                },
-            )
-        if not _delivery_ok(result):
-            failure = f"Anchor service returned non-2xx HTTP {result.get('status_code')}"
-            dlq_id = db.push_to_dlq(
-                "audit.anchor",
-                {
-                    "url": settings.audit_anchor_url,
-                    "body": payload,
-                    "headers": headers,
-                    "audit_head": head["head"],
-                },
-                failure,
-            )
             db.add_audit_log(
                 event_type="AUDIT_ANCHOR_FAILED",
                 target_id=head["head"],
-                action_details=failure,
+                action_details=(
+                    f"provider={settings.audit_anchor_provider}; "
+                    f"error={type(exc).__name__}"
+                ),
                 analyst_id=audit_actor(),
             )
             return JSONResponse(
                 status_code=502,
                 content={
                     "status": "ANCHOR_FAILED",
-                    "error": failure,
+                    "provider": settings.audit_anchor_provider,
+                    "error": str(exc),
                     "dlq_id": dlq_id,
-                    "remote": result,
                     "audit_head": head["head"],
                 },
             )
-        anchor = db.record_audit_anchor(
-            audit_head=head["head"],
-            entry_count=head["entry_count"],
-            remote_status=result.get("status_code"),
-            remote_ip=result.get("ip", ""),
-            receipt={"response_preview": result.get("response_preview", "")},
-        )
-        db.add_audit_log(
-            event_type="AUDIT_ANCHOR_CREATED",
-            target_id=anchor["id"],
-            action_details=(
-                f"External audit anchor accepted with HTTP {result.get('status_code')} "
-                f"for head {head['head'][:16]}..."
-            ),
-            analyst_id=audit_actor(),
-        )
-        return {"status": "ANCHORED", "anchor": anchor, "remote": result}
+        return result
 
     app.include_router(admin_api)
 

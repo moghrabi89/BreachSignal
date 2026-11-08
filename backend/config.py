@@ -183,7 +183,57 @@ class Settings:
     audit_anchor_timeout_seconds: float = 10.0
     audit_retention_days: int = 0
 
-    # Optional live integrations (disabled unless configured)
+    # Provider architecture (v1.10): local/OSS-first with optional enrichers.
+    provider_timeout_seconds: float = 8.0
+    provider_command_timeout_seconds: float = 90.0
+    provider_allowed_hosts: tuple[str, ...] = ()
+    provider_allow_insecure_http: bool = False
+
+    breach_provider: str = "auto"
+    web_intel_provider: str = "auto"
+    repository_provider: str = "auto"
+    audit_anchor_provider: str = "local_hashchain"
+    notification_provider: str = "none"
+
+    pwned_passwords_enabled: bool = True
+    pwned_passwords_url: str = "https://api.pwnedpasswords.com/range"
+    misp_url: str | None = None
+    misp_api_key: str | None = None
+    opencti_url: str | None = None
+    opencti_token: str | None = None
+
+    repository_paths: tuple[str, ...] = ()
+    gitleaks_enabled: bool = True
+    trufflehog_enabled: bool = False
+    semgrep_enabled: bool = False
+    semgrep_config: str | None = None
+
+    httpx_enabled: bool = True
+    nuclei_enabled: bool = False
+    zap_enabled: bool = False
+    gowitness_enabled: bool = False
+    playwright_enabled: bool = True
+
+    immuclient_bin: str = "immuclient"
+    rekor_cli_bin: str = "rekor-cli"
+    rekor_url: str = "https://rekor.sigstore.dev"
+    rekor_signature_path: str | None = None
+    rekor_public_key_path: str | None = None
+    rekor_pki_format: str | None = None
+
+    notification_on_scan: bool = False
+    notification_retry_attempts: int = 3
+    notification_timeout_seconds: float = 8.0
+    ntfy_url: str | None = None
+    ntfy_topic: str | None = None
+    ntfy_token: str | None = None
+    gotify_url: str | None = None
+    gotify_token: str | None = None
+    apprise_config_path: str | None = None
+    notification_webhook_url: str | None = None
+
+    # Optional legacy/global enrichers. They remain optional and never define
+    # local coverage by themselves.
     github_token: str | None = None
     hibp_api_key: str | None = None
     urlscan_api_key: str | None = None
@@ -213,13 +263,22 @@ class Settings:
             "max_body_bytes": self.max_body_bytes,
             "target_verification_required": self.require_target_verification,
             "allow_unverified_targets": self.allow_unverified_targets,
+            "provider_architecture": "provider-v1",
+            "provider_defaults": {
+                "breach": self.breach_provider,
+                "web_intelligence": self.web_intel_provider,
+                "repository": self.repository_provider,
+                "audit_anchor": self.audit_anchor_provider,
+                "notification": self.notification_provider,
+            },
             "live_sources": [
                 "Surface DNS/TLS/HTTP",
                 "Certificate Transparency",
                 "DNS email/CAA hygiene",
-                "urlscan.io",
+                "Local/OSS provider layer",
                 *(["GitHub Code Search"] if self.github_token else []),
                 *(["Have I Been Pwned"] if self.hibp_api_key else []),
+                *(["urlscan.io"] if self.urlscan_api_key else []),
             ],
         }
 
@@ -331,6 +390,73 @@ def load_settings(overrides: dict[str, object] | None = None) -> Settings:
         audit_anchor_secret=_env("AUDIT_ANCHOR_SECRET"),
         audit_anchor_timeout_seconds=_as_float("AUDIT_ANCHOR_TIMEOUT_SECONDS", 10.0, 1.0),
         audit_retention_days=_as_int("AUDIT_RETENTION_DAYS", 0, 0),
+        provider_timeout_seconds=_as_float("PROVIDER_TIMEOUT_SECONDS", 8.0, 1.0),
+        provider_command_timeout_seconds=_as_float(
+            "PROVIDER_COMMAND_TIMEOUT_SECONDS", 90.0, 1.0
+        ),
+        provider_allowed_hosts=tuple(
+            host.lower() for host in _as_list("PROVIDER_ALLOWED_HOSTS")
+        ),
+        provider_allow_insecure_http=_as_bool(
+            "PROVIDER_ALLOW_INSECURE_HTTP", False
+        ),
+        breach_provider=(_env("BREACH_PROVIDER", "auto") or "auto").lower(),
+        web_intel_provider=(_env("WEB_INTEL_PROVIDER", "auto") or "auto").lower(),
+        repository_provider=(
+            _env("REPOSITORY_PROVIDER", "auto") or "auto"
+        ).lower(),
+        audit_anchor_provider=(
+            _env("AUDIT_ANCHOR_PROVIDER", "local_hashchain")
+            or "local_hashchain"
+        ).lower(),
+        notification_provider=(
+            _env("NOTIFICATION_PROVIDER", "none") or "none"
+        ).lower(),
+        pwned_passwords_enabled=_as_bool("PWNED_PASSWORDS_ENABLED", True),
+        pwned_passwords_url=(
+            _env(
+                "PWNED_PASSWORDS_URL",
+                "https://api.pwnedpasswords.com/range",
+            )
+            or "https://api.pwnedpasswords.com/range"
+        ),
+        misp_url=_env("MISP_URL"),
+        misp_api_key=_env("MISP_API_KEY"),
+        opencti_url=_env("OPENCTI_URL"),
+        opencti_token=_env("OPENCTI_TOKEN"),
+        repository_paths=_as_list("REPOSITORY_PATHS"),
+        gitleaks_enabled=_as_bool("GITLEAKS_ENABLED", True),
+        trufflehog_enabled=_as_bool("TRUFFLEHOG_ENABLED", False),
+        semgrep_enabled=_as_bool("SEMGREP_ENABLED", False),
+        semgrep_config=_env("SEMGREP_CONFIG"),
+        httpx_enabled=_as_bool("HTTPX_ENABLED", True),
+        nuclei_enabled=_as_bool("NUCLEI_ENABLED", False),
+        zap_enabled=_as_bool("ZAP_ENABLED", False),
+        gowitness_enabled=_as_bool("GOWITNESS_ENABLED", False),
+        playwright_enabled=_as_bool("PLAYWRIGHT_ENABLED", True),
+        immuclient_bin=_env("IMMUCLIENT_BIN", "immuclient") or "immuclient",
+        rekor_cli_bin=_env("REKOR_CLI_BIN", "rekor-cli") or "rekor-cli",
+        rekor_url=(
+            _env("REKOR_URL", "https://rekor.sigstore.dev")
+            or "https://rekor.sigstore.dev"
+        ),
+        rekor_signature_path=_env("REKOR_SIGNATURE_PATH"),
+        rekor_public_key_path=_env("REKOR_PUBLIC_KEY_PATH"),
+        rekor_pki_format=_env("REKOR_PKI_FORMAT"),
+        notification_on_scan=_as_bool("NOTIFICATION_ON_SCAN", False),
+        notification_retry_attempts=_as_int(
+            "NOTIFICATION_RETRY_ATTEMPTS", 3, 1
+        ),
+        notification_timeout_seconds=_as_float(
+            "NOTIFICATION_TIMEOUT_SECONDS", 8.0, 1.0
+        ),
+        ntfy_url=_env("NTFY_URL"),
+        ntfy_topic=_env("NTFY_TOPIC"),
+        ntfy_token=_env("NTFY_TOKEN"),
+        gotify_url=_env("GOTIFY_URL"),
+        gotify_token=_env("GOTIFY_TOKEN"),
+        apprise_config_path=_env("APPRISE_CONFIG_PATH"),
+        notification_webhook_url=_env("NOTIFICATION_WEBHOOK_URL"),
         github_token=_env("GITHUB_TOKEN"),
         hibp_api_key=_env("HIBP_API_KEY"),
         urlscan_api_key=_env("URLSCAN_API_KEY"),
@@ -342,6 +468,64 @@ def load_settings(overrides: dict[str, object] | None = None) -> Settings:
 
     if settings.audit_anchor_url and not settings.audit_anchor_secret:
         raise ConfigError("AUDIT_ANCHOR_SECRET is required when AUDIT_ANCHOR_URL is configured")
+
+    provider_choices = {
+        "BREACH_PROVIDER": (
+            settings.breach_provider,
+            {"auto", "local", "hibp", "hybrid"},
+        ),
+        "WEB_INTEL_PROVIDER": (
+            settings.web_intel_provider,
+            {"auto", "local", "urlscan", "hybrid"},
+        ),
+        "REPOSITORY_PROVIDER": (
+            settings.repository_provider,
+            {"auto", "local", "github", "hybrid"},
+        ),
+        "AUDIT_ANCHOR_PROVIDER": (
+            settings.audit_anchor_provider,
+            {"local_hashchain", "webhook", "immudb", "rekor"},
+        ),
+        "NOTIFICATION_PROVIDER": (
+            settings.notification_provider,
+            {"none", "ntfy", "gotify", "apprise", "webhook"},
+        ),
+    }
+    for name, (value, allowed) in provider_choices.items():
+        if value not in allowed:
+            raise ConfigError(
+                f"{name} must be one of: {', '.join(sorted(allowed))}"
+            )
+    if settings.audit_anchor_provider == "webhook" and (
+        not settings.audit_anchor_url or not settings.audit_anchor_secret
+    ):
+        raise ConfigError(
+            "AUDIT_ANCHOR_URL and AUDIT_ANCHOR_SECRET are required "
+            "when AUDIT_ANCHOR_PROVIDER=webhook"
+        )
+    if settings.notification_provider == "ntfy" and (
+        not settings.ntfy_url or not settings.ntfy_topic
+    ):
+        raise ConfigError(
+            "NTFY_URL and NTFY_TOPIC are required when NOTIFICATION_PROVIDER=ntfy"
+        )
+    if settings.notification_provider == "gotify" and (
+        not settings.gotify_url or not settings.gotify_token
+    ):
+        raise ConfigError(
+            "GOTIFY_URL and GOTIFY_TOKEN are required when NOTIFICATION_PROVIDER=gotify"
+        )
+    if settings.notification_provider == "apprise" and not settings.apprise_config_path:
+        raise ConfigError(
+            "APPRISE_CONFIG_PATH is required when NOTIFICATION_PROVIDER=apprise"
+        )
+    if (
+        settings.notification_provider == "webhook"
+        and not settings.notification_webhook_url
+    ):
+        raise ConfigError(
+            "NOTIFICATION_WEBHOOK_URL is required when NOTIFICATION_PROVIDER=webhook"
+        )
 
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     settings.audit_log_path.parent.mkdir(parents=True, exist_ok=True)

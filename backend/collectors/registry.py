@@ -117,6 +117,14 @@ from backend.collectors import (
     urlscan,
 )
 from backend.collectors.base import CollectorOutcome
+from backend.collectors.provider_intelligence import (
+    BREACH_NAME as PROVIDER_BREACH_NAME,
+    REPOSITORY_NAME as PROVIDER_REPOSITORY_NAME,
+    WEB_NAME as PROVIDER_WEB_NAME,
+    collect_breach_intelligence,
+    collect_repository_intelligence,
+    collect_web_intelligence,
+)
 from backend.config import Settings
 from backend.models import ScanRequest
 
@@ -165,7 +173,10 @@ async def _run_safely(
 
 
 async def run_collectors(
-    domain: str, settings: Settings, request: ScanRequest
+    domain: str,
+    settings: Settings,
+    request: ScanRequest,
+    db: Any | None = None,
 ) -> list[CollectorOutcome]:
     """Run enabled collectors in parallel and always return a layer manifest."""
     tasks: list[Awaitable[CollectorOutcome]] = []
@@ -183,32 +194,83 @@ async def run_collectors(
         manifest.append(_skipped(dns_hygiene.NAME, 1, "Disabled by deep_scan_surface=false"))
         manifest.append(_skipped(cert_transparency.NAME, 2, "Disabled by deep_scan_surface=false"))
 
-    # Layer 3: code/paste. A live collector runs when configured; demo data is
-    # added only in demo mode and only when explicitly requested.
+    # Layer 3: provider-routed web/repository intelligence. External urlscan
+    # and GitHub are optional enrichers; local/OSS adapters form the baseline.
+    if request.deep_scan_code:
+        tasks.append(
+            _run_safely(
+                collect_repository_intelligence,
+                PROVIDER_REPOSITORY_NAME,
+                3,
+                domain,
+                settings,
+            )
+        )
+    else:
+        manifest.append(
+            _skipped(
+                PROVIDER_REPOSITORY_NAME,
+                3,
+                "Disabled by deep_scan_code=false",
+            )
+        )
+
+    if request.deep_scan_surface or request.urlscan_enabled:
+        tasks.append(
+            _run_safely(
+                collect_web_intelligence,
+                PROVIDER_WEB_NAME,
+                3,
+                domain,
+                settings,
+                request,
+            )
+        )
+    else:
+        manifest.append(
+            _skipped(
+                PROVIDER_WEB_NAME,
+                3,
+                "Disabled by deep_scan_surface=false and urlscan_enabled=false",
+            )
+        )
+
     if request.deep_scan_code or request.deep_scan_paste:
-        tasks.append(_run_safely(github_live.collect, github_live.NAME, 3, domain, settings))
-        tasks.append(_run_safely(urlscan.collect, urlscan.NAME, 3, domain, settings, request))
         if settings.demo_mode and request.include_simulated:
-            tasks.append(_run_demo(demo.code_findings, domain, "Code & Paste Recon (simulated)", 3))
+            tasks.append(
+                _run_demo(
+                    demo.code_findings,
+                    domain,
+                    "Code & Paste Recon (simulated)",
+                    3,
+                )
+            )
         else:
             manifest.append(
-                _skipped("Code & Paste Recon (simulated)", 3, "Simulated collector disabled")
+                _skipped(
+                    "Code & Paste Recon (simulated)",
+                    3,
+                    "Simulated collector disabled",
+                )
             )
     else:
         manifest.append(
-            _skipped(github_live.NAME, 3, "Disabled by deep_scan_code/deep_scan_paste=false")
+            _skipped("Code & Paste Recon (simulated)", 3, "Disabled by request")
         )
-        manifest.append(
-            _skipped(urlscan.NAME, 3, "Disabled by deep_scan_code/deep_scan_paste=false")
-        )
-        manifest.append(_skipped("Code & Paste Recon (simulated)", 3, "Disabled by request"))
 
-    # Layer 4: breach intelligence & stealers.
-    # Live HIBP collector runs independently when hibp_enabled is True.
-    if request.hibp_enabled:
-        tasks.append(_run_safely(hibp.collect, hibp.NAME, 4, domain, settings))
-    else:
-        manifest.append(_skipped(hibp.NAME, 4, "Disabled by hibp_enabled=false"))
+    # Layer 4: local/OSS breach intelligence is always available as a coverage
+    # baseline. hibp_enabled now controls only the optional HIBP enrichment.
+    tasks.append(
+        _run_safely(
+            collect_breach_intelligence,
+            PROVIDER_BREACH_NAME,
+            4,
+            domain,
+            settings,
+            request,
+            db,
+        )
+    )
 
     # Stealer log monitor (simulated) remains controlled by deep_scan_stealers.
     if request.deep_scan_stealers:

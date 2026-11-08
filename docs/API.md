@@ -593,3 +593,34 @@ authorisation and an explicit configuration change.
 - Default maximum JSON body: `1,048,576` bytes; larger bodies return `413`.
 - If `TRUST_PROXY_HEADERS=true`, the client IP is read from the first
   `X-Forwarded-For` value. Enable only behind a proxy that sanitises the header.
+
+
+## Provider APIs — v1.10.0
+
+All provider routes below require normal BreachSignal authentication.
+
+### `GET /api/providers`
+
+Returns provider architecture, selected defaults, per-provider status/origin/capabilities, and aggregate READY/UNAVAILABLE/DISABLED counts. Provider secrets are never returned.
+
+### `POST /api/providers/pwned-passwords/check`
+
+Admin/Analyst. Body:
+
+```json
+{"sha1_hash":"40-hex-character-SHA1"}
+```
+
+Only a precomputed SHA-1 hash is accepted. The server sends only the first five hexadecimal characters to the Pwned Passwords range endpoint and returns the observed count. Raw passwords are not accepted.
+
+### `POST /api/providers/notifications/test`
+
+Admin only. Sends a bounded test through the configured notification provider. SQLite-backed idempotency prevents duplicate delivery of the same provider/title/message/metadata tuple.
+
+### `GET /api/providers/deliveries`
+
+Admin only. Readback of notification delivery state; no provider tokens or raw secrets are stored.
+
+### `POST /api/admin/audit/anchor`
+
+Uses `AUDIT_ANCHOR_PROVIDER`. The default `local_hashchain` response is explicitly labelled `ANCHORED_LOCAL` and its receipt states `independent_notary=false`. External immudb/Rekor/webhook providers fail closed and are dead-lettered on delivery failure.

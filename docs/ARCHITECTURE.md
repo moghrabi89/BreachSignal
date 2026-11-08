@@ -1,4 +1,4 @@
-# Architecture — BreachSignal 1.8.0
+# Architecture — BreachSignal 1.10.0
 
 ## Deployment contract
 
@@ -51,14 +51,14 @@ Request
 
 ## Persistence
 
-SQLite schema version **8** is the source of truth. Important tables include
+SQLite schema version **10** is the source of truth. Important tables include
 `assets`, `threats`, `stealers`, `iab_listings`, `scan_jobs`,
 `admin_users`, `sessions`, `login_attempts`, `api_keys`,
 `rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`, `dlq_tasks`, and
-`webhook_replay`. Schema v8 also contains the active Adaptive Intelligence
+`webhook_replay`, and `provider_deliveries`. Schema v10 also contains the active Adaptive Intelligence
 v1 state: `adaptive_runs`, `entities`, `relationships`, `observations`,
 `evidence_links`, `hypotheses`, `hypothesis_evidence`, `execution_policies`,
-`planner_candidates`, `planner_decisions`, and `planner_traces`.
+`planner_candidates`, `planner_decisions`, and `planner_traces`. Provider delivery idempotency/readback is durable in the same SQLite SSOT.
 
 These additive tables back deterministic normalization, evidence graphs,
 hypotheses, planning, bounded execution, authenticated read models, restart
@@ -391,3 +391,30 @@ Authenticated Application Intelligence UX (Pure DOM, zero secrets, interactive p
 ### 5. Multi-Run Convergence & UX
 - Validated via multi-run lifecycle test `tests/test_auth_app_loop_integration.py` across Run A (discovery), Run B (saturation with zero redundant executions), and Run C (targeted retest).
 - Pure DOM frontend inspection in `frontend/adaptive.js` (`#adaptive-auth-app-intelligence-section`) with full Chromium acceptance tests.
+
+
+## Provider architecture — v1.10.0
+
+The provider boundary separates capability intent from vendor/runtime implementation:
+
+```text
+ScanRequest
+  -> run_collectors
+  -> Provider Router
+       -> breach providers
+       -> web-intelligence providers
+       -> repository providers
+  -> CollectorOutcome with provider_results + coverage_state
+  -> ObservationNormalizer
+       -> COLLECTOR_RAW
+       -> PROVIDER_COVERAGE
+       -> provider-specific FINDING observations
+  -> EvidenceGraphService
+  -> SQLite Schema v10
+```
+
+The router does not equate source absence with target safety. Only an authoritative provider can emit `NO_RESULTS`; unavailable or non-authoritative negative sources aggregate to `PARTIAL_COVERAGE` or `UNVERIFIED`.
+
+Self-hosted HTTP providers use a separate transport boundary and are callable only when their hostname is explicitly present in `PROVIDER_ALLOWED_HOSTS`. Local command providers never invoke a shell and enforce timeout/output bounds.
+
+The legacy HIBP, urlscan and GitHub collectors remain available as optional provider enrichers and adaptive collector compatibility points; they are no longer required for the default local-first architecture.

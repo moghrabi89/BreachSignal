@@ -21,6 +21,7 @@
     stealers: [],
     iab: [],
     assets: [],
+    providers: null,
     radar: null,
     me: null,
     streamAbort: null,
@@ -300,6 +301,48 @@
     renderAssets(state.assets);
   }
 
+  async function loadProviders() {
+    const response = await apiFetch("/api/providers");
+    if (!response.ok) throw new Error(await readError(response));
+    state.providers = await response.json();
+    renderProviders(state.providers);
+  }
+
+  function renderProviders(payload) {
+    const body = $("provider-status-body");
+    if (!body || !payload) return;
+    body.replaceChildren();
+    const items = Array.isArray(payload.items) ? payload.items : [];
+    const sorted = [...items].sort((a, b) => {
+      const selectedDiff = Number(Boolean(b.selected)) - Number(Boolean(a.selected));
+      if (selectedDiff) return selectedDiff;
+      return String(a.kind || "").localeCompare(String(b.kind || ""));
+    });
+    for (const item of sorted) {
+      const row = document.createElement("tr");
+      for (const value of [
+        item.provider || "—",
+        item.kind || "—",
+        item.status || "—",
+        item.origin || "—",
+        item.selected ? "SELECTED" : "AVAILABLE",
+        (item.capabilities || []).join(", ") || "—",
+      ]) {
+        const cell = document.createElement("td");
+        cell.textContent = String(value);
+        row.append(cell);
+      }
+      body.append(row);
+    }
+    setText("provider-ready-count", payload.summary?.ready ?? 0);
+    setText("provider-unavailable-count", payload.summary?.unavailable ?? 0);
+    setText("provider-disabled-count", payload.summary?.disabled ?? 0);
+    setText(
+      "provider-architecture-label",
+      payload.architecture || "provider-v1"
+    );
+  }
+
   async function loadAll() {
     if (state.config && state.config.auth_required && !getApiKey()) {
       return;
@@ -311,6 +354,7 @@
       loadStealers(),
       loadIAB(),
       loadAssets(),
+      loadProviders(),
     ];
     const results = await Promise.allSettled(tasks);
     for (const result of results) {

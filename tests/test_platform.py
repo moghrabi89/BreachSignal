@@ -344,6 +344,7 @@ class RemediationWebhookTests(unittest.TestCase):
 class AuditAnchorTests(unittest.TestCase):
     def test_external_anchor_records_receipt_and_is_admin_only(self) -> None:
         with TestServer(
+            audit_anchor_provider="webhook",
             audit_anchor_url="https://anchor.example.test/ingest",
             audit_anchor_secret="anchor-secret-0123456789abcdef",
         ) as server:
@@ -357,7 +358,7 @@ class AuditAnchorTests(unittest.TestCase):
                 403,
             )
             with mock.patch(
-                "backend.main.safe_webhook_post",
+                "backend.providers.audit.safe_webhook_post",
                 return_value={
                     "status_code": 202,
                     "ip": "203.0.113.10",
@@ -380,11 +381,12 @@ class AuditAnchorTests(unittest.TestCase):
 
     def test_anchor_failure_is_dead_lettered(self) -> None:
         with TestServer(
+            audit_anchor_provider="webhook",
             audit_anchor_url="https://anchor.example.test/ingest",
             audit_anchor_secret="anchor-secret-0123456789abcdef",
         ) as server:
             with mock.patch(
-                "backend.main.safe_webhook_post",
+                "backend.providers.audit.safe_webhook_post",
                 side_effect=RuntimeError("anchor unavailable"),
             ):
                 response = server.request("/api/admin/audit/anchor", method="POST")
@@ -1147,8 +1149,11 @@ class FrontendHygieneTests(unittest.TestCase):
             if key and key.replace("_", "").isalnum() and key.upper() == key:
                 documented.add(key)
 
-        self.assertEqual(len(supported), 48)
+        self.assertGreaterEqual(len(supported), 48)
         self.assertSetEqual(documented, supported)
+        self.assertIn("BREACH_PROVIDER", supported)
+        self.assertIn("PROVIDER_ALLOWED_HOSTS", supported)
+        self.assertIn("NOTIFICATION_PROVIDER", supported)
 
     def test_env_example_has_placeholders_and_no_legacy_secret(self) -> None:
         example = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")

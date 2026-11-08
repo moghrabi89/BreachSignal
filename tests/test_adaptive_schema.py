@@ -179,11 +179,12 @@ class AdaptiveSchemaTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(version, 9)
+        self.assertEqual(version, 10)
         self.assertEqual(dict(row), {"id": "asset-old", "domain": "example.com"})
         self.assertIn("adaptive_runs", tables)
         self.assertIn("planner_traces", tables)
         self.assertIn("adaptive_execution_grants", tables)
+        self.assertIn("provider_deliveries", tables)
 
     def test_execution_grant_is_target_profile_bound_single_use(self) -> None:
         db = self._db()
@@ -395,7 +396,7 @@ class AdaptiveSchemaTests(unittest.TestCase):
     def test_adaptive_readback_is_empty_for_unknown_run(self) -> None:
         db = self._db()
         readback = db.adaptive_readback("missing-run")
-        self.assertEqual(readback["schema_version"], 9)
+        self.assertEqual(readback["schema_version"], 10)
         self.assertIsNone(readback["run"])
         self.assertTrue(all(value == 0 for value in readback["counts"].values()))
         self.assertEqual(readback["foreign_key_issues"], [])

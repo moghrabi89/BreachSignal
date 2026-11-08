@@ -25,7 +25,7 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -140,6 +140,21 @@ CREATE TABLE IF NOT EXISTS audit_anchors (
     remote_ip TEXT NOT NULL DEFAULT '',
     receipt_json TEXT NOT NULL DEFAULT '{}'
 );
+
+CREATE TABLE IF NOT EXISTS provider_deliveries (
+    id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_provider_deliveries_provider_status
+    ON provider_deliveries(provider, status, created_at);
+
 
 CREATE TABLE IF NOT EXISTS api_keys (
     id TEXT PRIMARY KEY,
@@ -3174,6 +3189,87 @@ class Database:
             item["receipt"] = _parse_json(item.pop("receipt_json", "{}"), {})
             result.append(item)
         return result, total
+
+    # ------------------------------------------------------------------
+    # Provider delivery idempotency / readback
+    # ------------------------------------------------------------------
+
+    def reserve_provider_delivery(
+        self,
+        *,
+        provider: str,
+        kind: str,
+        idempotency_key: str,
+        details: dict[str, Any] | None = None,
+    ) -> bool:
+        delivery_id = f"provider-delivery-{uuid.uuid4().hex[:16]}"
+        with self._write() as conn:
+            cursor = conn.execute(
+                """
+                INSERT OR IGNORE INTO provider_deliveries (
+                    id, provider, kind, idempotency_key, status,
+                    details_json, created_at, completed_at
+                ) VALUES (?, ?, ?, ?, 'PENDING', ?, ?, NULL)
+                """,
+                (
+                    delivery_id,
+                    provider,
+                    kind,
+                    idempotency_key,
+                    json.dumps(details or {}, ensure_ascii=False),
+                    _utc_now(),
+                ),
+            )
+        return cursor.rowcount == 1
+
+    def complete_provider_delivery(
+        self,
+        *,
+        idempotency_key: str,
+        status: str,
+        details: dict[str, Any] | None = None,
+    ) -> bool:
+        with self._write() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE provider_deliveries
+                SET status = ?, details_json = ?, completed_at = ?
+                WHERE idempotency_key = ?
+                """,
+                (
+                    status,
+                    json.dumps(details or {}, ensure_ascii=False),
+                    _utc_now(),
+                    idempotency_key,
+                ),
+            )
+        return cursor.rowcount == 1
+
+    def list_provider_deliveries(
+        self, limit: int = 100, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        with self._read() as conn:
+            total = int(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM provider_deliveries"
+                ).fetchone()["c"]
+            )
+            rows = conn.execute(
+                """
+                SELECT * FROM provider_deliveries
+                ORDER BY created_at DESC, id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (limit, offset),
+            ).fetchall()
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            item["details"] = _parse_json(item.pop("details_json", "{}"), {})
+            items.append(item)
+        return items, total
 
     # ------------------------------------------------------------------
     # Dead letter queue

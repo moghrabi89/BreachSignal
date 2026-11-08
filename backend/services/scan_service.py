@@ -8,6 +8,7 @@ No score is pre-baked in this module.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -36,6 +37,8 @@ from backend.models import (
     ThreatFinding,
     ThreatSource,
 )
+
+from backend.providers.notifications import send as send_provider_notification
 
 logger = logging.getLogger("BreachSignal.ScanService")
 
@@ -179,7 +182,7 @@ async def run_scan(
         except (KeyError, ValueError):
             pass
 
-    outcomes = await run_collectors(domain, settings, scan_request)
+    outcomes = await run_collectors(domain, settings, scan_request, db)
 
     findings: list[dict[str, Any]] = []
     stealers: list[dict[str, Any]] = []
@@ -398,6 +401,53 @@ async def run_scan(
         "adaptive_run": adaptive_run,
         "errors": errors,
     }
+    notification_result: dict[str, Any] = {
+        "status": "DISABLED",
+        "provider": settings.notification_provider,
+        "delivered": False,
+    }
+    if settings.notification_on_scan and settings.notification_provider != "none":
+        try:
+            notification_result = await asyncio.to_thread(
+                send_provider_notification,
+                db,
+                settings,
+                title=f"BreachSignal scan completed: {domain}",
+                message=(
+                    f"Scan {scan_id} completed with aggregate risk {aggregate}; "
+                    f"findings={len(findings)} stealers={len(stealers)}."
+                ),
+                metadata={
+                    "scan_id": scan_id,
+                    "target_domain": domain,
+                    "aggregate_risk_score": aggregate,
+                    "findings": len(findings),
+                    "stealers": len(stealers),
+                    "status": result["status"],
+                },
+            )
+            db.add_audit_log(
+                event_type="PROVIDER_NOTIFICATION_RESULT",
+                target_id=scan_id,
+                action_details=(
+                    f"provider={settings.notification_provider}; "
+                    f"status={notification_result.get('status')}"
+                ),
+                analyst_id=executed_by,
+            )
+        except Exception as exc:
+            logger.exception(
+                "provider_notification_failed",
+                extra={"domain": domain, "scan_id": scan_id},
+            )
+            notification_result = {
+                "status": "FAILED",
+                "provider": settings.notification_provider,
+                "delivered": False,
+                "error": type(exc).__name__,
+            }
+    result["notification"] = notification_result
+
     logger.info(
         "scan_completed",
         extra={

@@ -31,5 +31,35 @@ services:
       retries: 3
       start_period: 10s
 
+  ntfy:
+    image: binwiederhier/ntfy:v2.37.2
+    profiles: ["local-intelligence", "full-oss"]
+    command: ["serve", "--cache-file", "/var/cache/ntfy/cache.db"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - ntfy-cache:/var/cache/ntfy
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  immudb:
+    image: codenotary/immudb:1.11.1
+    profiles: ["full-oss"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3322:3322"
+    volumes:
+      - immudb-data:/var/lib/immudb
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   breachsignal-data:
+  ntfy-cache:
+  immudb-data:

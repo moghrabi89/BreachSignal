@@ -2,6 +2,21 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [1.10.0] — 2026-11-08
+
+### Local/OSS Provider Architecture
+- Added typed Provider Core contracts: ProviderStatus, CoverageState, EvidenceOrigin, health/capability discovery, conservative coverage aggregation, bounded command execution, and explicitly allowlisted self-hosted HTTP transport.
+- Replaced the mandatory shape of direct HIBP/urlscan/GitHub scan integrations with provider-routed breach, web, and repository intelligence while preserving optional global enrichers and adaptive compatibility.
+- Added Pwned Passwords SHA-1 k-anonymity checks; raw passwords are rejected by contract.
+- Added MISP and OpenCTI self-hosted adapters; no-result community/self-hosted intelligence is PARTIAL_COVERAGE rather than CLEAN.
+- Added local web adapters for Playwright, httpx, bounded Nuclei templates, OWASP ZAP baseline/passive scanning, and gowitness. Missing binaries are UNAVAILABLE.
+- Added owned-repository adapters for Git grep, Gitleaks, TruffleHog and Semgrep with secret-redacted persisted evidence.
+- Added provider-driven audit anchoring with honest local hash-chain snapshots plus optional immudb, Rekor, and legacy webhook providers.
+- Added ntfy, Gotify, Apprise and generic notification providers with retry, SQLite idempotency/deduplication, and delivery readback.
+- Added SQLite Schema v10 provider_deliveries persistence, authenticated provider-health/readback APIs, and Provider Status UI.
+- Added Docker Compose profiles: default minimal, local-intelligence (ntfy), and full-oss (ntfy + immudb).
+- Added adversarial regression tests proving partial/unavailable coverage never becomes clean, provider hosts require explicit allowlisting, provider secrets are not exposed, raw passwords are rejected, and duplicate notifications are not redelivered.
+
 ## [1.9.2] — 2026-11-08
 
 ### Configuration Parity Hardening
