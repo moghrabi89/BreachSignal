@@ -9,12 +9,34 @@ from __future__ import annotations
 
 import os
 import secrets
+import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FRONTEND_DIR = PROJECT_ROOT / "frontend"
+
+
+def _default_app_version() -> str:
+    """Resolve the runtime default from canonical project/package metadata."""
+    pyproject_path = PROJECT_ROOT / "pyproject.toml"
+    try:
+        with pyproject_path.open("rb") as handle:
+            project_version = tomllib.load(handle).get("project", {}).get("version")
+        if isinstance(project_version, str) and project_version.strip():
+            return project_version.strip()
+    except (OSError, tomllib.TOMLDecodeError):
+        pass
+
+    try:
+        return package_version("breachsignal-cti")
+    except PackageNotFoundError:
+        return "0+unknown"
+
+
+DEFAULT_APP_VERSION = _default_app_version()
 
 
 class ConfigError(RuntimeError):
@@ -86,7 +108,7 @@ def _as_list(name: str, default: Iterable[str] = ()) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "BreachSignal CTI Platform"
-    version: str = "1.8.0"
+    version: str = DEFAULT_APP_VERSION
     environment: str = "development"
     host: str = "127.0.0.1"
     port: int = 8000
@@ -251,7 +273,7 @@ def load_settings(overrides: dict[str, object] | None = None) -> Settings:
 
     settings = Settings(
         app_name=_env("APP_NAME", "BreachSignal CTI Platform") or "BreachSignal CTI Platform",
-        version=_env("APP_VERSION", "1.8.0") or "1.8.0",
+        version=_env("APP_VERSION", DEFAULT_APP_VERSION) or DEFAULT_APP_VERSION,
         environment=environment,
         host=_env("HOST", "127.0.0.1") or "127.0.0.1",
         port=_as_int("PORT", 8000, 1),

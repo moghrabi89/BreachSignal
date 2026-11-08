@@ -9,15 +9,17 @@ every domain is an IANA-reserved documentation name.
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import os
 import time
+import tomllib
 import unittest
 from unittest import mock
 
 from backend.collectors.stealer_ingest import parse_stealer_text
-from backend.config import PROJECT_ROOT, ConfigError, load_settings
+from backend.config import DEFAULT_APP_VERSION, PROJECT_ROOT, ConfigError, Settings, load_settings
 from backend.engine.nlp_extractor import ThreatEntityExtractor
 from backend.engine.risk_scorer import ThreatRiskScorer
 from backend.engine.stix_generator import STIX21BundleGenerator, validate_bundle
@@ -1060,6 +1062,13 @@ class EngineUnitTests(unittest.TestCase):
 
 
 class ConfigurationGuardTests(unittest.TestCase):
+    def test_default_app_version_tracks_pyproject(self) -> None:
+        with (PROJECT_ROOT / "pyproject.toml").open("rb") as handle:
+            project_version = tomllib.load(handle)["project"]["version"]
+
+        self.assertEqual(DEFAULT_APP_VERSION, project_version)
+        self.assertEqual(Settings().version, project_version)
+
     def test_production_requires_api_key(self) -> None:
         environment = {
             "ENVIRONMENT": "production",
@@ -1112,9 +1121,41 @@ class FrontendHygieneTests(unittest.TestCase):
         self.assertIn("example.com", combined)
         self.assertIn("sessionStorage", (frontend / "app.js").read_text(encoding="utf-8"))
 
+    def test_env_example_documents_every_supported_variable(self) -> None:
+        config_source = (PROJECT_ROOT / "backend" / "config.py").read_text(encoding="utf-8")
+        tree = ast.parse(config_source)
+        env_readers = {"_env", "_as_bool", "_as_int", "_as_float", "_as_list"}
+        supported: set[str] = set()
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                continue
+            if node.func.id not in env_readers or not node.args:
+                continue
+            first_arg = node.args[0]
+            if isinstance(first_arg, ast.Constant) and isinstance(first_arg.value, str):
+                supported.add(first_arg.value)
+
+        example = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
+        documented: set[str] = set()
+        for raw_line in example.splitlines():
+            line = raw_line.strip()
+            if line.startswith("#"):
+                line = line[1:].strip()
+            if "=" not in line:
+                continue
+            key = line.split("=", 1)[0].strip()
+            if key and key.replace("_", "").isalnum() and key.upper() == key:
+                documented.add(key)
+
+        self.assertEqual(len(supported), 48)
+        self.assertSetEqual(documented, supported)
+
     def test_env_example_has_placeholders_and_no_legacy_secret(self) -> None:
         example = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
         self.assertIn("replace-with-a-random-32-byte-key", example)
+        self.assertIn("APP_VERSION=", example)
+        self.assertIn("RATE_LIMIT_BACKEND=memory", example)
+        self.assertIn("ADAPTIVE_EXECUTION_ENABLED=true", example)
         self.assertNotIn("bs-dev-", example)
         self.assertNotIn("SecureTorPass", example)
 
