@@ -80,3 +80,21 @@ Future adapters must use existing SSRF/private-IP/redirect protections, explicit
 CCI learns WHAT capability exists, WHY it matters, and HOW behavior can be measured. It does not authorize copying proprietary implementation, confidential material, or protected code outside applicable license rights.
 
 Roadmap candidate != implementation approval.
+
+
+## 11. Phase 3 runtime enforcement
+
+Phase 3 operationalizes this frozen policy without changing its semantics.
+
+- Evidence intake is structured and bounded; no source network retrieval is performed by the import endpoint.
+- Raw imported content is not persisted. The durable record stores a bounded redacted excerpt plus SHA-256 content/provenance identities.
+- Source provenance copied into an evidence snapshot is redacted independently of the content payload.
+- Private-key material and `RESTRICTED` sensitivity are rejected.
+- Confidence and freshness are server-derived; callers cannot submit either value.
+- Confidence uses conservative ceilings by claim class, source access class, extraction method and freshness. Evidence counts are not added together, preventing source-echo inflation.
+- `DOCUMENTATION_CLAIM` is capped below HIGH confidence and cannot become reproduced proof by repetition.
+- `REPRODUCED_BEHAVIOR` requires `AUTHORIZED_OBSERVED_ENV` plus an authorized observation/reproduced-fixture extraction method.
+- Observed/reproduced evidence requires an effective timestamp.
+- Stronger claim supersession is explicit and history-preserving; weaker/equal classes cannot overwrite stronger state.
+- Contradictions are separate durable relationships. An open contradiction caps the affected claim at MODERATE confidence and is retained until CURRENT HIGH/VERY_HIGH evidence on the same capability explicitly resolves it.
+- Phase 3 generates no `PARITY`, `PARTIAL`, `GAP`, `SUPERIOR`, or other comparative mapping verdict.

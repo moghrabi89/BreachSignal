@@ -47,7 +47,7 @@ class TestEndToEndAcceptance(unittest.TestCase):
         # Verify current SQLite schema, WAL mode, foreign keys, and integrity
         with sqlite3.connect(str(self.db_path)) as conn:
             user_ver = conn.execute("PRAGMA user_version").fetchone()[0]
-            self.assertEqual(user_ver, 12, f"Expected Schema Version 12, got {user_ver}")
+            self.assertEqual(user_ver, 13, f"Expected Schema Version 13, got {user_ver}")
 
             journal = conn.execute("PRAGMA journal_mode").fetchone()[0]
             self.assertEqual(journal.lower(), "wal", f"Expected WAL mode, got {journal}")

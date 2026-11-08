@@ -65,8 +65,8 @@ The directory is not created in Phase 0 because runtime implementation is not au
 
 ## 4. Persistence boundary
 
-CCI persistence is staged by phase rather than pre-creating future tables. Schema v11 introduced `cci_sources` and `cci_source_revisions`; Schema v12 introduces only `cci_capabilities` and `cci_capability_aliases`. Future tables remain deferred until their owning phase:
-`cci_claims`, `cci_evidence`, `cci_mappings`, `cci_contradictions`,
+CCI persistence is staged by phase rather than pre-creating future tables. Schema v11 introduced `cci_sources` and `cci_source_revisions`; Schema v12 introduced `cci_capabilities` and `cci_capability_aliases`; Schema v13 introduces only `cci_claims`, `cci_evidence`, and `cci_contradictions`. Future tables remain deferred until their owning phase:
+`cci_mappings`,
 `cci_benchmark_definitions`, `cci_benchmark_runs`, `cci_benchmark_results`,
 `cci_scores`, `cci_snapshots`, `cci_material_deltas`,
 `cci_roadmap_candidates`, `cci_candidate_decisions`.
@@ -158,3 +158,31 @@ Phase 2 activates only:
 The ontology service applies ACRIP identity-before-dedupe: normalized identity is resolved before persistence, collisions fail closed, and no label similarity is allowed to merge different behavior scopes. Parent/child writes are constrained to the parent's OVP class.
 
 No Phase 3 claim/evidence runtime, Phase 4 comparative mapping verdict, or later benchmark/scoring/delta/candidate behavior is activated.
+
+
+## 11. Phase 3 implementation addendum
+
+Phase 3 activates only:
+
+- `backend/cci/evidence.py`;
+- claim/evidence/contradiction contracts and enums;
+- `cci_claims`;
+- `cci_evidence`;
+- `cci_contradictions`;
+- structured evidence import;
+- safe claim/evidence/graph read models;
+- evidence-backed contradiction resolution;
+- the Evidence Inspector UI;
+- deterministic classification/freshness/contradiction/security regressions.
+
+The CCI evidence graph is additive to the existing Adaptive Intelligence Evidence Graph. Phase 3 does not reinterpret existing adaptive observations/hypotheses and does not create Phase 4 comparative mappings.
+
+The evidence graph preserves these relationship semantics:
+
+```text
+SOURCE --PROVIDES--> EVIDENCE --SUPPORTS--> CLAIM --ABOUT--> CAPABILITY
+CLAIM --CONTRADICTS--> CLAIM
+CLAIM --SUPERSEDES--> CLAIM
+```
+
+Raw content is never a graph node and is not persisted. Claims of different classifications remain distinct identities even when their normalized statements match. Contradiction and supersession are explicit relationships, not destructive state replacement.

@@ -4,6 +4,18 @@ All notable changes to BreachSignal are documented here.
 
 ## [Unreleased] — Competitive Capability Intelligence (CCI) v1
 
+### Phase 3 — Evidence Extraction and Confidence Model
+- Added SQLite Schema v13 with `cci_claims`, `cci_evidence`, and `cci_contradictions` only; Phase 4+ mapping/benchmark/scoring/delta/candidate tables remain deferred.
+- Added bounded TEXT/JSON evidence intake with 32 KiB limits, parser isolation, private-key rejection, credential redaction, safe excerpts, SHA-256 content identity, and provenance hashing.
+- Raw imported evidence content is never persisted or returned by CCI APIs/DOM; source provenance snapshots are redacted before evidence persistence.
+- Added immutable claim classification across OBSERVED/DOCUMENTATION/MARKETING/INFERRED/REPRODUCED/CONTRADICTED/UNKNOWN states; different classes cannot collapse into one claim identity.
+- Added server-derived confidence from classification + source authority + extraction method + freshness, with documentation/marketing ceilings and no caller-provided confidence/freshness fields.
+- Added TTL-driven CURRENT/STALE/UNKNOWN evidence state and conservative confidence downgrade; stale evidence never implies capability absence.
+- Added explicit stronger-only claim supersession with history preservation.
+- Added durable contradiction edges, open-contradiction confidence cap, and evidence-backed resolution requiring CURRENT HIGH/VERY_HIGH evidence on the same capability.
+- Added authenticated safe evidence/claim/graph read APIs, admin-only evidence import and contradiction resolution, audit events, and pure-DOM Evidence Inspector.
+- Added deterministic classification/freshness/contradiction regression coverage, secret-redaction tests, duplicate suppression, restart/backup-restore tests, RBAC/API tests, graph traceability tests, and Chromium import/reload assertions.
+
 ### Phase 2 — Capability Ontology
 - Added SQLite Schema v12 with `cci_capabilities` and `cci_capability_aliases` only; no Phase 3+ evidence/mapping tables are created early.
 - Seeded and transactionally verified exactly 17 immutable OVP roots using the Phase 0 frozen canonical names.

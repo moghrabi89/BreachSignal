@@ -514,3 +514,63 @@ Next authorized action = Phase 3 — Evidence Extraction and Confidence Model
 ```
 
 Canonical Google Drive synchronization and post-write readback must record the final Phase 2 closure HEAD, Schema v12, the environment-limited test note, preserved OVP 17/17 state, and Phase 3 as the next authorized state.
+
+
+---
+
+## 17. Phase 3 — Evidence Extraction and Confidence Model
+
+**Execution status:** IMPLEMENTED — CLOSURE PENDING VERIFICATION / DRIVE READBACK  
+**Entry HEAD:** `77654cc49412ebc09e405b378a9806e945c3055e`  
+**Target schema:** SQLite v13  
+**Data note:** current database content may be experimental/test data; evidence/governance invariants remain production-strength.  
+**Scope discipline:** evidence/confidence/contradiction only; no Phase 4 comparative mapping verdicts.
+
+### Implemented deliverables
+
+- Structured bounded TEXT/JSON evidence intake; no autonomous source fetch.
+- Source + capability identity validation before persistence.
+- Frozen claim classification enum with non-collapse identity.
+- SHA-256 content identity and provenance hash.
+- Raw-content non-persistence; redacted safe excerpt only.
+- Credential redaction, private-key rejection, sensitivity gate, parser isolation.
+- Server-derived confidence and confidence bands.
+- TTL/effective-date freshness model with CURRENT/STALE/UNKNOWN.
+- Stronger-only supersession with historical claim retention.
+- Durable contradiction graph with OPEN/RESOLVED state.
+- Open-contradiction confidence cap and high/current evidence resolution gate.
+- Source → evidence → claim → capability graph read model.
+- Authenticated evidence/claim/graph reads; Admin-only import/resolution.
+- Pure-DOM Evidence Inspector and persisted browser reload scenario.
+- SQLite v13 additive transaction: `cci_claims` + `cci_evidence` + `cci_contradictions` only.
+
+### Phase 3 truth invariants
+
+```text
+MARKETING_CLAIM != DOCUMENTATION_CLAIM
+DOCUMENTATION_CLAIM != REPRODUCED_BEHAVIOR
+INFERRED_BEHAVIOR != OBSERVED_FACT
+source count != independent corroboration
+STALE != ABSENT
+contradiction != deletion
+supersession != history rewrite
+evidence import != comparative verdict
+raw content != safe read model
+```
+
+### Exit gate
+
+```text
+bounded import
+→ provenance/hash
+→ classified immutable claim
+→ confidence/freshness
+→ contradiction/supersession graph
+→ safe API readback
+→ restart + backup/restore
+→ Evidence Inspector readback
+→ docs/Drive readback
+→ CLOSED / PASS
+```
+
+Current closure state: PENDING compatible verification and canonical Drive readback.

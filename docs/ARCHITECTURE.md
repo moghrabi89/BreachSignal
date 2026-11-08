@@ -51,11 +51,11 @@ Request
 
 ## Persistence
 
-SQLite schema version **12** is the source of truth. Important tables include
+SQLite schema version **13** is the source of truth. Important tables include
 `assets`, `threats`, `stealers`, `iab_listings`, `scan_jobs`,
 `admin_users`, `sessions`, `login_attempts`, `api_keys`,
 `rate_limit_hits`, `events`, `audit_logs`, `audit_anchors`, `dlq_tasks`, and
-`webhook_replay`, `provider_deliveries`, `cci_sources`, `cci_source_revisions`, `cci_capabilities`, and `cci_capability_aliases`. Schema v11 preserves the active Adaptive Intelligence
+`webhook_replay`, `provider_deliveries`, `cci_sources`, `cci_source_revisions`, `cci_capabilities`, `cci_capability_aliases`, `cci_claims`, `cci_evidence`, and `cci_contradictions`. Schema v11 preserves the active Adaptive Intelligence
 v1 state: `adaptive_runs`, `entities`, `relationships`, `observations`,
 `evidence_links`, `hypotheses`, `hypothesis_evidence`, `execution_policies`,
 `planner_candidates`, `planner_decisions`, and `planner_traces`. Provider delivery idempotency/readback is durable in the same SQLite SSOT.
@@ -111,6 +111,32 @@ taxonomy browser readback
 ```
 
 The runtime rejects cross-OVP parent drift and canonical/alias collisions. There is no update/delete endpoint in Phase 2, so closed OVP roots cannot be mutated through the CCI API. Evidence claims, comparison verdicts, and gap decisions remain outside this phase.
+
+## CCI Phase 3 — Evidence Extraction and Confidence Model
+
+Schema v13 adds only `cci_claims`, `cci_evidence`, and `cci_contradictions`.
+
+```text
+registered source + persisted capability
+        ↓
+bounded untrusted evidence import
+        ↓
+content canonicalization + secret redaction
+        ↓
+SHA-256 content/provenance identity
+        ↓
+immutable classified claim
+        ↓
+server-derived confidence + freshness
+        ↓
+support / contradiction / supersession edges
+        ↓
+safe API read model + Evidence Inspector
+```
+
+Raw evidence content is deliberately not stored. The database keeps a bounded redacted excerpt, content hash, provenance hash, source/access/license snapshot, extraction method, freshness and confidence metadata. JSON parser failure, private-key material, restricted sensitivity, invalid source/capability identity, and prohibited classification/method combinations fail before the write transaction.
+
+Claim identity includes capability, normalized statement, classification, and explicit supersession. Therefore documentation, marketing, inference, observation and reproduced behavior cannot collapse into one truth state. Independent evidence may support the same claim, but confidence aggregation uses the maximum evidence confidence rather than additive source counts, preventing source-echo inflation. Open contradictions remain durable graph edges and cap the affected claim at MODERATE confidence until evidence-backed resolution.
 
 ## Backup and evidence integrity
 

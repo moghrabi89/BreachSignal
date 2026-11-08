@@ -25,7 +25,7 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -605,6 +605,128 @@ _CCI_V12_STATEMENTS = (
 )
 
 
+_CCI_V13_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS cci_claims (
+        id TEXT PRIMARY KEY,
+        natural_key TEXT NOT NULL UNIQUE,
+        capability_id TEXT NOT NULL,
+        statement TEXT NOT NULL,
+        normalized_statement TEXT NOT NULL,
+        classification TEXT NOT NULL CHECK (
+            classification IN (
+                'OBSERVED_FACT', 'DOCUMENTATION_CLAIM', 'MARKETING_CLAIM',
+                'INFERRED_BEHAVIOR', 'REPRODUCED_BEHAVIOR', 'CONTRADICTED',
+                'UNKNOWN_UNVERIFIED'
+            )
+        ),
+        confidence REAL NOT NULL CHECK (confidence >= 0.0 AND confidence <= 1.0),
+        confidence_band TEXT NOT NULL CHECK (
+            confidence_band IN ('LOW', 'MODERATE', 'HIGH', 'VERY_HIGH')
+        ),
+        freshness_state TEXT NOT NULL CHECK (
+            freshness_state IN ('UNKNOWN', 'CURRENT', 'STALE', 'EXPIRED')
+        ),
+        contradiction_state TEXT NOT NULL DEFAULT 'NONE' CHECK (
+            contradiction_state IN ('NONE', 'OPEN', 'RESOLVED')
+        ),
+        supersedes_claim_id TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (capability_id) REFERENCES cci_capabilities(id) ON DELETE RESTRICT,
+        FOREIGN KEY (supersedes_claim_id) REFERENCES cci_claims(id) ON DELETE RESTRICT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS cci_evidence (
+        id TEXT PRIMARY KEY,
+        natural_key TEXT NOT NULL UNIQUE,
+        claim_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        capability_id TEXT NOT NULL,
+        relationship_type TEXT NOT NULL DEFAULT 'SUPPORTS' CHECK (
+            relationship_type = 'SUPPORTS'
+        ),
+        content_sha256 TEXT NOT NULL,
+        provenance_sha256 TEXT NOT NULL,
+        source_reference TEXT NOT NULL,
+        source_access_class TEXT NOT NULL,
+        source_type TEXT NOT NULL,
+        license_identifier TEXT NOT NULL DEFAULT '',
+        source_provenance TEXT NOT NULL,
+        extraction_method TEXT NOT NULL CHECK (
+            extraction_method IN (
+                'MANUAL_IMPORT', 'STRUCTURED_IMPORT',
+                'AUTHORIZED_OBSERVATION', 'REPRODUCED_FIXTURE'
+            )
+        ),
+        content_format TEXT NOT NULL CHECK (
+            content_format IN ('TEXT', 'JSON')
+        ),
+        safe_excerpt TEXT NOT NULL,
+        redaction_count INTEGER NOT NULL DEFAULT 0 CHECK (redaction_count >= 0),
+        sensitivity TEXT NOT NULL CHECK (
+            sensitivity IN ('PUBLIC', 'REDACTED')
+        ),
+        confidence REAL NOT NULL CHECK (confidence >= 0.0 AND confidence <= 1.0),
+        confidence_band TEXT NOT NULL CHECK (
+            confidence_band IN ('LOW', 'MODERATE', 'HIGH', 'VERY_HIGH')
+        ),
+        freshness_state TEXT NOT NULL CHECK (
+            freshness_state IN ('UNKNOWN', 'CURRENT', 'STALE', 'EXPIRED')
+        ),
+        effective_at TEXT,
+        captured_at TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (claim_id) REFERENCES cci_claims(id) ON DELETE RESTRICT,
+        FOREIGN KEY (source_id) REFERENCES cci_sources(id) ON DELETE RESTRICT,
+        FOREIGN KEY (capability_id) REFERENCES cci_capabilities(id) ON DELETE RESTRICT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS cci_contradictions (
+        id TEXT PRIMARY KEY,
+        claim_id TEXT NOT NULL,
+        contradicting_claim_id TEXT NOT NULL,
+        evidence_id TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'OPEN' CHECK (
+            state IN ('OPEN', 'RESOLVED')
+        ),
+        rationale TEXT NOT NULL,
+        resolution_rationale TEXT NOT NULL DEFAULT '',
+        resolved_by_evidence_id TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        resolved_by TEXT,
+        resolved_at TEXT,
+        FOREIGN KEY (claim_id) REFERENCES cci_claims(id) ON DELETE RESTRICT,
+        FOREIGN KEY (contradicting_claim_id) REFERENCES cci_claims(id) ON DELETE RESTRICT,
+        FOREIGN KEY (evidence_id) REFERENCES cci_evidence(id) ON DELETE RESTRICT,
+        FOREIGN KEY (resolved_by_evidence_id) REFERENCES cci_evidence(id) ON DELETE RESTRICT,
+        UNIQUE (claim_id, contradicting_claim_id)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_claims_capability
+        ON cci_claims(capability_id, classification, freshness_state)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_evidence_claim
+        ON cci_evidence(claim_id, captured_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_evidence_source_capability
+        ON cci_evidence(source_id, capability_id, captured_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_contradictions_claim_state
+        ON cci_contradictions(claim_id, state, created_at)
+    """,
+)
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -941,6 +1063,25 @@ class Database:
                 current,
             )
             current = 12
+
+        if current < 13:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for statement in _CCI_V13_STATEMENTS:
+                    conn.execute(statement)
+                conn.execute("PRAGMA user_version=13")
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            logger.info(
+                "database schema migrated from %s to 13 (CCI evidence model)",
+                current,
+            )
+            current = 13
 
         if current < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -4161,6 +4302,388 @@ class Database:
                 (*params, bounded_limit, bounded_offset),
             ).fetchall()
         return [dict(row) for row in rows], int(total_row[0] if total_row else 0)
+
+    # ------------------------------------------------------------------
+    # CCI evidence, confidence and contradiction graph
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _cci_confidence_band_value(value: float) -> str:
+        if value < 0.40:
+            return "LOW"
+        if value < 0.70:
+            return "MODERATE"
+        if value < 0.85:
+            return "HIGH"
+        return "VERY_HIGH"
+
+    def _recompute_cci_claim_conn(
+        self,
+        conn: sqlite3.Connection,
+        claim_id: str,
+    ) -> None:
+        evidence = conn.execute(
+            """
+            SELECT confidence, freshness_state
+            FROM cci_evidence
+            WHERE claim_id = ?
+            ORDER BY captured_at, id
+            """,
+            (claim_id,),
+        ).fetchall()
+        if not evidence:
+            return
+
+        confidence = max(float(row["confidence"]) for row in evidence)
+        freshness_values = {str(row["freshness_state"]) for row in evidence}
+        if "CURRENT" in freshness_values:
+            freshness = "CURRENT"
+        elif "STALE" in freshness_values:
+            freshness = "STALE"
+        elif "EXPIRED" in freshness_values:
+            freshness = "EXPIRED"
+        else:
+            freshness = "UNKNOWN"
+
+        contradiction_rows = conn.execute(
+            "SELECT state FROM cci_contradictions WHERE claim_id = ?",
+            (claim_id,),
+        ).fetchall()
+        open_count = sum(1 for row in contradiction_rows if str(row["state"]) == "OPEN")
+        if open_count:
+            contradiction_state = "OPEN"
+            confidence = min(confidence, 0.69)
+        elif contradiction_rows:
+            contradiction_state = "RESOLVED"
+        else:
+            contradiction_state = "NONE"
+
+        confidence = round(max(0.0, min(confidence, 1.0)), 4)
+        conn.execute(
+            """
+            UPDATE cci_claims
+            SET confidence = ?, confidence_band = ?, freshness_state = ?,
+                contradiction_state = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                confidence,
+                self._cci_confidence_band_value(confidence),
+                freshness,
+                contradiction_state,
+                _utc_now(),
+                claim_id,
+            ),
+        )
+
+    def create_cci_evidence_import(
+        self,
+        *,
+        claim: dict[str, Any],
+        evidence: dict[str, Any],
+        contradictions: list[dict[str, Any]],
+    ) -> dict[str, str]:
+        with self._write() as conn:
+            existing_claim = conn.execute(
+                "SELECT * FROM cci_claims WHERE natural_key = ?",
+                (claim["natural_key"],),
+            ).fetchone()
+            if existing_claim is None:
+                conn.execute(
+                    """
+                    INSERT INTO cci_claims (
+                        id, natural_key, capability_id, statement,
+                        normalized_statement, classification, confidence,
+                        confidence_band, freshness_state, contradiction_state,
+                        supersedes_claim_id, created_by, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        claim["id"],
+                        claim["natural_key"],
+                        claim["capability_id"],
+                        claim["statement"],
+                        claim["normalized_statement"],
+                        claim["classification"],
+                        float(claim["confidence"]),
+                        claim["confidence_band"],
+                        claim["freshness_state"],
+                        claim["contradiction_state"],
+                        claim.get("supersedes_claim_id"),
+                        claim["created_by"],
+                        claim["created_at"],
+                        claim["updated_at"],
+                    ),
+                )
+                claim_id = str(claim["id"])
+            else:
+                claim_id = str(existing_claim["id"])
+
+            conn.execute(
+                """
+                INSERT INTO cci_evidence (
+                    id, natural_key, claim_id, source_id, capability_id,
+                    relationship_type, content_sha256, provenance_sha256,
+                    source_reference, source_access_class, source_type,
+                    license_identifier, source_provenance, extraction_method,
+                    content_format, safe_excerpt, redaction_count, sensitivity,
+                    confidence, confidence_band, freshness_state, effective_at,
+                    captured_at, created_by, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                          ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    evidence["id"],
+                    evidence["natural_key"],
+                    claim_id,
+                    evidence["source_id"],
+                    evidence["capability_id"],
+                    evidence["relationship_type"],
+                    evidence["content_sha256"],
+                    evidence["provenance_sha256"],
+                    evidence["source_reference"],
+                    evidence["source_access_class"],
+                    evidence["source_type"],
+                    evidence.get("license_identifier", ""),
+                    evidence["source_provenance"],
+                    evidence["extraction_method"],
+                    evidence["content_format"],
+                    evidence["safe_excerpt"],
+                    int(evidence.get("redaction_count", 0)),
+                    evidence["sensitivity"],
+                    float(evidence["confidence"]),
+                    evidence["confidence_band"],
+                    evidence["freshness_state"],
+                    evidence.get("effective_at"),
+                    evidence["captured_at"],
+                    evidence["created_by"],
+                    evidence["created_at"],
+                ),
+            )
+
+            target_claim_ids: set[str] = set()
+            for contradiction in contradictions:
+                target_id = str(contradiction["claim_id"])
+                target_claim_ids.add(target_id)
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO cci_contradictions (
+                        id, claim_id, contradicting_claim_id, evidence_id,
+                        state, rationale, created_by, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        contradiction["id"],
+                        target_id,
+                        claim_id,
+                        evidence["id"],
+                        contradiction["state"],
+                        contradiction["rationale"],
+                        contradiction["created_by"],
+                        contradiction["created_at"],
+                    ),
+                )
+
+            self._recompute_cci_claim_conn(conn, claim_id)
+            for target_id in target_claim_ids:
+                self._recompute_cci_claim_conn(conn, target_id)
+
+        return {"claim_id": claim_id, "evidence_id": str(evidence["id"])}
+
+    def get_cci_claim(self, claim_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM cci_claims WHERE id = ?",
+                (claim_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_cci_claim_with_counts(self, claim_id: str) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                """
+                SELECT c.*,
+                    (
+                        SELECT COUNT(*) FROM cci_evidence e
+                        WHERE e.claim_id = c.id
+                    ) AS supporting_evidence_count,
+                    (
+                        SELECT COUNT(*) FROM cci_contradictions x
+                        WHERE x.claim_id = c.id AND x.state = 'OPEN'
+                    ) AS open_contradiction_count
+                FROM cci_claims c
+                WHERE c.id = ?
+                """,
+                (claim_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def _cci_evidence_join_sql(self) -> str:
+        return """
+            SELECT e.*,
+                c.statement AS statement,
+                c.classification AS classification,
+                c.confidence AS claim_confidence,
+                c.confidence_band AS claim_confidence_band,
+                c.freshness_state AS claim_freshness_state,
+                c.contradiction_state AS contradiction_state,
+                c.supersedes_claim_id AS supersedes_claim_id,
+                (
+                    SELECT COUNT(*) FROM cci_evidence e2
+                    WHERE e2.claim_id = c.id
+                ) AS supporting_evidence_count,
+                (
+                    SELECT COUNT(*) FROM cci_contradictions x
+                    WHERE x.claim_id = c.id AND x.state = 'OPEN'
+                ) AS open_contradiction_count
+            FROM cci_evidence e
+            JOIN cci_claims c ON c.id = e.claim_id
+        """
+
+    def get_cci_evidence_with_claim(
+        self,
+        evidence_id: str,
+    ) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                self._cci_evidence_join_sql() + " WHERE e.id = ?",
+                (evidence_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_cci_evidence_with_claims(
+        self,
+        *,
+        source_id: str | None = None,
+        capability_id: str | None = None,
+        classification: str | None = None,
+        freshness_state: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if source_id is not None:
+            clauses.append("e.source_id = ?")
+            params.append(source_id)
+        if capability_id is not None:
+            clauses.append("e.capability_id = ?")
+            params.append(capability_id)
+        if classification is not None:
+            clauses.append("c.classification = ?")
+            params.append(classification)
+        if freshness_state is not None:
+            clauses.append("e.freshness_state = ?")
+            params.append(freshness_state)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        bounded_limit = max(1, min(int(limit), 200))
+        bounded_offset = max(0, int(offset))
+        base = self._cci_evidence_join_sql()
+        with self._read() as conn:
+            total = conn.execute(
+                "SELECT COUNT(*) FROM cci_evidence e "
+                "JOIN cci_claims c ON c.id = e.claim_id" + where,
+                tuple(params),
+            ).fetchone()
+            rows = conn.execute(
+                base
+                + where
+                + " ORDER BY e.captured_at DESC, e.id LIMIT ? OFFSET ?",
+                (*params, bounded_limit, bounded_offset),
+            ).fetchall()
+        return [dict(row) for row in rows], int(total[0] if total else 0)
+
+    def list_cci_contradictions_by_evidence(
+        self,
+        evidence_id: str,
+    ) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM cci_contradictions
+                WHERE evidence_id = ?
+                ORDER BY created_at, id
+                """,
+                (evidence_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_cci_contradictions_for_claim(
+        self,
+        claim_id: str,
+        *,
+        include_as_contradicting: bool = False,
+    ) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            if include_as_contradicting:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM cci_contradictions
+                    WHERE claim_id = ? OR contradicting_claim_id = ?
+                    ORDER BY created_at, id
+                    """,
+                    (claim_id, claim_id),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM cci_contradictions
+                    WHERE claim_id = ?
+                    ORDER BY created_at, id
+                    """,
+                    (claim_id,),
+                ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_cci_contradiction(
+        self,
+        contradiction_id: str,
+    ) -> dict[str, Any] | None:
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT * FROM cci_contradictions WHERE id = ?",
+                (contradiction_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def resolve_cci_contradiction(
+        self,
+        contradiction_id: str,
+        *,
+        resolution_evidence_id: str,
+        rationale: str,
+        actor: str,
+        resolved_at: str,
+    ) -> dict[str, Any]:
+        with self._write() as conn:
+            current = conn.execute(
+                "SELECT * FROM cci_contradictions WHERE id = ?",
+                (contradiction_id,),
+            ).fetchone()
+            if current is None:
+                return {}
+            cursor = conn.execute(
+                """
+                UPDATE cci_contradictions
+                SET state = 'RESOLVED', resolution_rationale = ?,
+                    resolved_by_evidence_id = ?, resolved_by = ?, resolved_at = ?
+                WHERE id = ? AND state = 'OPEN'
+                """,
+                (
+                    rationale,
+                    resolution_evidence_id,
+                    actor,
+                    resolved_at,
+                    contradiction_id,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Contradiction could not be resolved atomically.")
+            self._recompute_cci_claim_conn(conn, str(current["claim_id"]))
+            row = conn.execute(
+                "SELECT * FROM cci_contradictions WHERE id = ?",
+                (contradiction_id,),
+            ).fetchone()
+        return dict(row) if row else {}
 
     # ------------------------------------------------------------------
     # SQLite integrity check

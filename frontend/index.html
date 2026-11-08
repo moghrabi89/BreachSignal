@@ -634,6 +634,143 @@
                 </table>
               </div>
             </div>
+
+            <div class="cyber-panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <span class="panel-tag">CCI_PHASE_3</span>
+                  <h3>Evidence Inspector</h3>
+                </div>
+                <span class="badge badge-cyan" id="cci-evidence-total">0 evidence</span>
+              </div>
+              <p class="report-note">
+                الدليل المستورد يُعامل كبيانات غير موثوقة. تُحسب الثقة والـfreshness
+                من الخادم، ولا يُحفظ المحتوى الخام: SHA-256 + excerpt منقّح فقط.
+              </p>
+
+              <div class="report-grid">
+                <div class="report-card metric-card">
+                  <h4>Evidence</h4>
+                  <div class="metric-val text-cyan" id="cci-evidence-count">0</div>
+                </div>
+                <div class="report-card metric-card">
+                  <h4>Redacted</h4>
+                  <div class="metric-val text-amber" id="cci-redacted-count">0</div>
+                </div>
+                <div class="report-card metric-card">
+                  <h4>Stale</h4>
+                  <div class="metric-val text-amber" id="cci-evidence-stale-count">0</div>
+                </div>
+                <div class="report-card metric-card">
+                  <h4>Graph edges</h4>
+                  <div class="metric-val text-emerald" id="cci-evidence-edge-count">0</div>
+                </div>
+              </div>
+
+              <p id="cci-evidence-admin-hint" class="form-note">
+                استيراد الأدلة يتطلب صلاحية Admin.
+              </p>
+              <form class="asset-add-form" id="cci-evidence-form" hidden>
+                <div class="form-row">
+                  <div class="form-field">
+                    <label for="cci-evidence-source">Reference source</label>
+                    <select id="cci-evidence-source" class="cyber-input" required></select>
+                  </div>
+                  <div class="form-field">
+                    <label for="cci-evidence-capability">Capability</label>
+                    <select id="cci-evidence-capability" class="cyber-input" required></select>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div class="form-field">
+                    <label for="cci-evidence-classification">Claim classification</label>
+                    <select id="cci-evidence-classification" class="cyber-input">
+                      <option value="UNKNOWN_UNVERIFIED">UNKNOWN_UNVERIFIED</option>
+                      <option value="MARKETING_CLAIM">MARKETING_CLAIM</option>
+                      <option value="INFERRED_BEHAVIOR">INFERRED_BEHAVIOR</option>
+                      <option value="DOCUMENTATION_CLAIM">DOCUMENTATION_CLAIM</option>
+                      <option value="OBSERVED_FACT">OBSERVED_FACT</option>
+                      <option value="REPRODUCED_BEHAVIOR">REPRODUCED_BEHAVIOR</option>
+                      <option value="CONTRADICTED">CONTRADICTED</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="cci-evidence-method">Extraction method</label>
+                    <select id="cci-evidence-method" class="cyber-input">
+                      <option value="MANUAL_IMPORT">MANUAL_IMPORT</option>
+                      <option value="STRUCTURED_IMPORT">STRUCTURED_IMPORT</option>
+                      <option value="AUTHORIZED_OBSERVATION">AUTHORIZED_OBSERVATION</option>
+                      <option value="REPRODUCED_FIXTURE">REPRODUCED_FIXTURE</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="cci-evidence-format">Content format</label>
+                    <select id="cci-evidence-format" class="cyber-input">
+                      <option value="TEXT">TEXT</option>
+                      <option value="JSON">JSON</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="cci-evidence-sensitivity">Sensitivity</label>
+                    <select id="cci-evidence-sensitivity" class="cyber-input">
+                      <option value="PUBLIC">PUBLIC</option>
+                      <option value="REDACTED">REDACTED</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label for="cci-evidence-statement">Claim statement</label>
+                  <textarea id="cci-evidence-statement" class="cyber-input" required maxlength="4000" rows="2"></textarea>
+                </div>
+                <div class="form-field">
+                  <label for="cci-evidence-content">Evidence content (لن يُحفظ خاماً)</label>
+                  <textarea id="cci-evidence-content" class="cyber-input" required maxlength="32768" rows="5"></textarea>
+                </div>
+                <div class="form-row">
+                  <div class="form-field">
+                    <label for="cci-evidence-effective-at">Effective / observed at</label>
+                    <input id="cci-evidence-effective-at" class="cyber-input" type="datetime-local">
+                  </div>
+                  <div class="form-field">
+                    <label for="cci-evidence-supersedes">Supersedes claim ID (اختياري)</label>
+                    <input id="cci-evidence-supersedes" class="cyber-input" maxlength="64" autocomplete="off">
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div class="form-field">
+                    <label for="cci-evidence-contradicts">Contradicts claim IDs (comma-separated)</label>
+                    <input id="cci-evidence-contradicts" class="cyber-input" maxlength="1700" autocomplete="off">
+                  </div>
+                  <div class="form-field">
+                    <label for="cci-evidence-contradiction-rationale">Contradiction rationale</label>
+                    <input id="cci-evidence-contradiction-rationale" class="cyber-input" maxlength="2000" autocomplete="off">
+                  </div>
+                </div>
+                <button class="btn-cyber-primary" type="submit">استيراد الدليل</button>
+              </form>
+              <p id="cci-evidence-state" class="form-note" role="status">
+                لم يتم تحميل Evidence Inspector بعد.
+              </p>
+
+              <div class="mitre-table-wrapper">
+                <table class="cyber-table">
+                  <thead>
+                    <tr>
+                      <th>Evidence ID</th>
+                      <th>Classification</th>
+                      <th>Capability</th>
+                      <th>Source</th>
+                      <th>Confidence</th>
+                      <th>Freshness</th>
+                      <th>Contradiction</th>
+                      <th>Safe excerpt</th>
+                      <th>SHA-256</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cci-evidence-body"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </section>
 

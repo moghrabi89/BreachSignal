@@ -253,6 +253,34 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   assert.match(await page.textContent("#cci-source-body"), /E2E Public Reference/);
   assert.match(await page.textContent("#cci-source-body"), /UNKNOWN/);
 
+  // --- CCI Phase 3 Evidence Inspector: safe import -> persisted readback ---
+  await page.waitForSelector("#cci-evidence-form:not([hidden])", { timeout: 10_000 });
+  await page.selectOption("#cci-evidence-source", {
+    label: "E2E Public Reference · PUBLIC_PRIMARY",
+  });
+  await page.selectOption("#cci-evidence-capability", {
+    label: "OVP-05 · Application Surface Mapping",
+  });
+  await page.selectOption("#cci-evidence-classification", "MARKETING_CLAIM");
+  await page.fill("#cci-evidence-statement", "E2E marketing capability claim");
+  await page.fill(
+    "#cci-evidence-content",
+    "api_key=e2e-phase3-secret public marketing statement"
+  );
+  page.once("dialog", async (dialog) => {
+    await dialog.accept();
+  });
+  await page.click('#cci-evidence-form button[type="submit"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-evidence-body tr").length === 1,
+    null,
+    { timeout: 10_000 }
+  );
+  const evidenceText = await page.textContent("#cci-evidence-body");
+  assert.match(evidenceText, /MARKETING_CLAIM/);
+  assert.match(evidenceText, /\[REDACTED\]/);
+  assert.doesNotMatch(evidenceText, /e2e-phase3-secret/);
+
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector("#identity-box:not([hidden])", { timeout: 15_000 });
   await page.click('[data-target="tab-cci"]');
@@ -266,7 +294,15 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
     null,
     { timeout: 10_000 }
   );
+  await page.waitForFunction(
+    () => document.querySelectorAll("#cci-evidence-body tr").length === 1,
+    null,
+    { timeout: 10_000 }
+  );
   assert.match(await page.textContent("#cci-source-body"), /E2E Public Reference/);
+  const persistedEvidenceText = await page.textContent("#cci-evidence-body");
+  assert.match(persistedEvidenceText, /MARKETING_CLAIM/);
+  assert.doesNotMatch(persistedEvidenceText, /e2e-phase3-secret/);
 
   // --- Reports Controls ---
   await page.click('[data-target="tab-reports"]');

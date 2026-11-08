@@ -114,6 +114,82 @@
     return "/api/cci/capabilities" + query;
   }
 
+  function replaceOptions(selectId, items, valueOf, labelOf) {
+    const select = byId(selectId);
+    if (!select) return;
+    const current = select.value;
+    select.replaceChildren();
+    items.forEach((item) => {
+      const option = document.createElement("option");
+      option.value = String(valueOf(item));
+      option.textContent = String(labelOf(item));
+      select.appendChild(option);
+    });
+    if (current && Array.from(select.options).some((option) => option.value === current)) {
+      select.value = current;
+    }
+  }
+
+  function populateEvidenceSelectors(sources, capabilities) {
+    replaceOptions(
+      "cci-evidence-source",
+      sources.items || [],
+      (item) => item.id,
+      (item) => item.name + " · " + item.access_class
+    );
+    replaceOptions(
+      "cci-evidence-capability",
+      capabilities.items || [],
+      (item) => item.id,
+      (item) => item.id + " · " + item.canonical_name
+    );
+  }
+
+  function renderEvidence(payload, graph) {
+    const body = byId("cci-evidence-body");
+    const state = byId("cci-evidence-state");
+    if (!body || !state) return;
+    body.replaceChildren();
+    const items = payload && Array.isArray(payload.items) ? payload.items : [];
+    setText("cci-evidence-total", String(payload.total || 0) + " evidence");
+    setText("cci-evidence-count", payload.total || 0);
+    setText(
+      "cci-redacted-count",
+      items.filter((item) => Number(item.redaction_count || 0) > 0).length
+    );
+    setText(
+      "cci-evidence-stale-count",
+      items.filter((item) => item.freshness_state === "STALE").length
+    );
+    setText(
+      "cci-evidence-edge-count",
+      graph && Array.isArray(graph.edges) ? graph.edges.length : 0
+    );
+
+    if (!items.length) {
+      state.textContent = "لا توجد أدلة CCI مستوردة بعد.";
+      state.className = "form-note";
+      return;
+    }
+    state.textContent = "Evidence readback من SQLite: " + String(items.length) + " عنصر.";
+    state.className = "form-note text-emerald";
+    items.forEach((item) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(cell(item.id));
+      tr.appendChild(cell(item.classification));
+      tr.appendChild(cell(item.capability_id));
+      tr.appendChild(cell(item.source_reference));
+      tr.appendChild(cell(String(item.confidence) + " / " + item.confidence_band));
+      tr.appendChild(cell(item.freshness_state));
+      const contradiction = document.createElement("td");
+      contradiction.appendChild(badge(item.contradiction_state));
+      tr.appendChild(contradiction);
+      tr.appendChild(cell(item.safe_excerpt));
+      tr.appendChild(cell(String(item.content_sha256 || "").slice(0, 16) + "…"));
+      body.appendChild(tr);
+    });
+  }
+
   function renderSummary(summary) {
     setText("cci-total-sources", summary.total_sources || 0);
     setText("cci-current-sources", (summary.by_freshness_state || {}).CURRENT || 0);
@@ -123,41 +199,74 @@
   }
 
   async function load() {
-    const state = byId("cci-source-state");
-    if (state) {
-      state.textContent = "جارٍ تحميل سجل المصادر...";
-      state.className = "form-note";
+    const sourceState = byId("cci-source-state");
+    const evidenceState = byId("cci-evidence-state");
+    if (sourceState) {
+      sourceState.textContent = "جارٍ تحميل سجل المصادر...";
+      sourceState.className = "form-note";
+    }
+    if (evidenceState) {
+      evidenceState.textContent = "جارٍ تحميل Evidence Inspector...";
+      evidenceState.className = "form-note";
     }
     try {
-      const [summary, sources, capabilities, roots, me] = await Promise.all([
+      const [
+        summary,
+        sources,
+        filteredCapabilities,
+        allCapabilities,
+        roots,
+        evidence,
+        graph,
+        me,
+      ] = await Promise.all([
         api("/api/cci/summary"),
         api("/api/cci/sources?limit=100&offset=0"),
         api(capabilityPath()),
+        api("/api/cci/capabilities?limit=200&offset=0"),
         api("/api/cci/capabilities?roots_only=true&limit=100"),
+        api("/api/cci/evidence?limit=100&offset=0"),
+        api("/api/cci/evidence/graph?limit=200"),
         api("/api/me"),
       ]);
       renderSummary(summary);
       renderSources(sources);
-      renderCapabilities(capabilities);
+      renderCapabilities(filteredCapabilities);
+      renderEvidence(evidence, graph);
+      populateEvidenceSelectors(sources, allCapabilities);
       setText("cci-root-count", String(roots.total || 0) + " OVP roots");
-      const form = byId("cci-source-form");
-      const hint = byId("cci-admin-hint");
+
       const admin = Boolean(me && me.capabilities && me.capabilities.admin);
-      if (form) form.hidden = !admin;
-      if (hint) {
-        hint.textContent = admin
+      const sourceForm = byId("cci-source-form");
+      const sourceHint = byId("cci-admin-hint");
+      const evidenceForm = byId("cci-evidence-form");
+      const evidenceHint = byId("cci-evidence-admin-hint");
+      if (sourceForm) sourceForm.hidden = !admin;
+      if (evidenceForm) evidenceForm.hidden = !admin;
+      if (sourceHint) {
+        sourceHint.textContent = admin
           ? "التسجيل Admin-only؛ التسجيل لا يعني أن المصدر تم التحقق منه."
           : "العرض متاح؛ إضافة المصادر تتطلب صلاحية Admin.";
       }
+      if (evidenceHint) {
+        evidenceHint.textContent = admin
+          ? "الاستيراد Admin-only؛ confidence/freshness يُحسبان من الخادم ولا يقبلهما الطلب."
+          : "Evidence Inspector للقراءة؛ الاستيراد يتطلب صلاحية Admin.";
+      }
     } catch (error) {
-      if (state) {
-        state.textContent = "تعذر تحميل سجل CCI: " + String(error.message || error);
-        state.className = "form-error";
+      const message = String(error.message || error);
+      if (sourceState) {
+        sourceState.textContent = "تعذر تحميل سجل CCI: " + message;
+        sourceState.className = "form-error";
+      }
+      if (evidenceState) {
+        evidenceState.textContent = "تعذر تحميل Evidence Inspector: " + message;
+        evidenceState.className = "form-error";
       }
     }
   }
 
-  async function submit(event) {
+  async function submitSource(event) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!window.confirm("تسجيل هذا المصدر في CCI؟ التسجيل يحفظ metadata فقط ولا يثبت صحة المصدر.")) {
@@ -193,13 +302,62 @@
     }
   }
 
+  async function submitEvidence(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!window.confirm("استيراد هذا الدليل؟ لن يُخزّن المحتوى الخام؛ سيُحفظ hash وexcerpt منقّح فقط.")) {
+      return;
+    }
+    const effectiveInput = byId("cci-evidence-effective-at").value;
+    const contradictionIds = byId("cci-evidence-contradicts").value
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const payload = {
+      source_id: byId("cci-evidence-source").value,
+      capability_id: byId("cci-evidence-capability").value,
+      statement: byId("cci-evidence-statement").value,
+      classification: byId("cci-evidence-classification").value,
+      content: byId("cci-evidence-content").value,
+      content_format: byId("cci-evidence-format").value,
+      extraction_method: byId("cci-evidence-method").value,
+      supersedes_claim_id: byId("cci-evidence-supersedes").value || null,
+      contradicts_claim_ids: contradictionIds,
+      contradiction_rationale: byId("cci-evidence-contradiction-rationale").value,
+      sensitivity: byId("cci-evidence-sensitivity").value,
+    };
+    if (effectiveInput) payload.effective_at = new Date(effectiveInput).toISOString();
+
+    const state = byId("cci-evidence-state");
+    try {
+      await api("/api/cci/evidence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      form.reset();
+      if (state) {
+        state.textContent = "تم استيراد الدليل وحفظ claim/provenance/readback بأمان.";
+        state.className = "form-note text-emerald";
+      }
+      await load();
+    } catch (error) {
+      if (state) {
+        state.textContent = "فشل استيراد الدليل: " + String(error.message || error);
+        state.className = "form-error";
+      }
+    }
+  }
+
   function bind() {
     const tab = byId("tab-btn-cci");
     if (tab) tab.addEventListener("click", () => void load());
     const refresh = byId("btn-refresh-cci");
     if (refresh) refresh.addEventListener("click", () => void load());
-    const form = byId("cci-source-form");
-    if (form) form.addEventListener("submit", submit);
+    const sourceForm = byId("cci-source-form");
+    if (sourceForm) sourceForm.addEventListener("submit", submitSource);
+    const evidenceForm = byId("cci-evidence-form");
+    if (evidenceForm) evidenceForm.addEventListener("submit", submitEvidence);
     const ontologyFilter = byId("cci-ontology-filter");
     if (ontologyFilter) ontologyFilter.addEventListener("change", () => void load());
   }

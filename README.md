@@ -320,7 +320,7 @@ BreachSignal/
 │   │       └── boundary_validator.py         # Session & CSRF boundary validator
 │   ├── auth.py                # Sessions, Argon2id, CSRF & single-admin logic
 │   ├── config.py              # Environment settings, validation & production guards
-│   ├── database.py            # SQLite WAL Schema v12, migrations & online backup
+│   ├── database.py            # SQLite WAL Schema v13, migrations & online backup
 │   ├── main.py                # FastAPI application factory, routes & TAXII endpoints
 │   ├── models.py              # Strict Pydantic domain models
 │   ├── security.py            # SSRF protection, HMAC signing & security headers
@@ -346,6 +346,10 @@ CCI Phase 1 adds an admin-governed, metadata-only Reference and Source Registry 
 ## CCI Capability Ontology (Unreleased Phase 2)
 
 CCI Phase 2 adds a persisted taxonomy browser and deterministic ontology service over 17 immutable OVP roots. Child capabilities carry version, behavior scope, parent, inherited OVP class, and lexical aliases. Cross-OVP parent drift and alias/canonical collisions are blocked; ontology naming never changes the already-closed OVP 17/17 semantics.
+
+## CCI Evidence Model (Unreleased Phase 3)
+
+CCI Phase 3 adds bounded structured evidence intake, immutable classified claims, SHA-256 provenance, server-derived confidence/freshness, durable contradiction/supersession relationships, a safe evidence graph API, and a pure-DOM Evidence Inspector. Raw imported content is not persisted; credential-like values are redacted from excerpts and restricted/private-key material is rejected. This phase creates no comparative parity/gap/superiority verdicts.
 
 ## Version Release History
 

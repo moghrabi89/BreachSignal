@@ -344,6 +344,23 @@ Every non-root capability records a canonical name, version, behavior scope, par
 
 Alias normalization is lexical only (Unicode normalization, case/punctuation/whitespace folding). It is not semantic inference. A normalized alias may never collide with another capability's canonical identity or alias.
 
+## CCI Phase 3 — Evidence Extraction and Confidence Model
+
+Phase 3 adds structured, bounded evidence intake. The API accepts **data**, never instructions: it performs no autonomous source fetch, browser execution, command execution, or external submission.
+
+| Route | Role | Purpose |
+|---|---|---|
+| `GET /api/cci/evidence` | authenticated | Safe paginated evidence read model with source/capability/classification/freshness filters |
+| `POST /api/cci/evidence` | admin only | Import bounded TEXT/JSON evidence and create/reuse an immutable classified claim |
+| `GET /api/cci/evidence/graph` | authenticated | Source → evidence → claim → capability graph plus contradiction/supersession edges |
+| `GET /api/cci/evidence/{evidence_id}` | authenticated | Safe evidence detail; raw imported content is never returned |
+| `GET /api/cci/claims/{claim_id}` | authenticated | Claim state, confidence/freshness, evidence count and open contradiction count |
+| `POST /api/cci/contradictions/{id}/resolve` | admin only | Resolve an open contradiction using CURRENT HIGH/VERY_HIGH evidence on the same capability |
+
+Evidence requests cannot provide confidence or freshness. The server derives them from claim classification, registered source authority, extraction method, and TTL/effective date. `MARKETING_CLAIM` and `DOCUMENTATION_CLAIM` remain below executable-proof strength; `REPRODUCED_BEHAVIOR` requires `AUTHORIZED_OBSERVED_ENV` plus an authorized observation/reproduced fixture method.
+
+Raw content is bounded to 32 KiB, JSON is parsed before persistence, private-key material is rejected, credential-like values are redacted, and only a safe excerpt plus `content_sha256`/provenance hash are persisted. A duplicate content/source/claim identity fails closed. Open contradictions are preserved and cap affected claim confidence; they are never normalized into a clean/parity state.
+
 ## Adaptive Intelligence read API
 
 Phase 6 exposes authenticated, read-only views over committed SQLite state:

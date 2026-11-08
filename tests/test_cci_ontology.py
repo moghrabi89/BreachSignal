@@ -41,11 +41,11 @@ class CciCapabilityOntologyTests(unittest.TestCase):
             (FIXTURES / "ontology_mapping_v1.json").read_text(encoding="utf-8")
         )["input"]
 
-    def test_schema_v12_seeds_exact_frozen_ovp_roots(self) -> None:
+    def test_current_schema_seeds_exact_frozen_ovp_roots(self) -> None:
         db = self._db()
         service = CapabilityOntologyService(db)
         roots = service.list(roots_only=True, limit=100).items
-        self.assertEqual(SCHEMA_VERSION, 12)
+        self.assertEqual(SCHEMA_VERSION, 13)
         self.assertEqual(len(roots), 17)
         self.assertEqual(
             [(item.id, item.canonical_name) for item in roots],
@@ -58,7 +58,7 @@ class CciCapabilityOntologyTests(unittest.TestCase):
             [f"OVP-{index:02d}" for index in range(1, 18)],
         )
 
-    def test_schema_v11_to_v12_preserves_phase1_source_state(self) -> None:
+    def test_schema_v11_to_current_preserves_phase1_source_state(self) -> None:
         conn = sqlite3.connect(self.db_path)
         conn.executescript(
             """
@@ -123,9 +123,19 @@ class CciCapabilityOntologyTests(unittest.TestCase):
                     "WHERE immutable_ovp_root=1"
                 ).fetchone()[0]
             )
-        self.assertEqual(version, 12)
+        self.assertEqual(version, 13)
         self.assertEqual(dict(source), {"id": "cci-src-v11", "name": "Phase 1 Source"})
         self.assertEqual(root_count, 17)
+        with db._read() as migrated:
+            tables = {
+                str(row[0])
+                for row in migrated.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+        self.assertIn("cci_claims", tables)
+        self.assertIn("cci_evidence", tables)
+        self.assertIn("cci_contradictions", tables)
 
     def test_fixture_mapping_alias_resolution_and_restart(self) -> None:
         db = self._db()

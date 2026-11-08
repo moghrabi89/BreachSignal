@@ -11,7 +11,16 @@ from backend.cci.contracts import (
     CapabilityPage,
     CapabilityResolution,
     CciCapability,
+    CciClaim,
+    CciContradiction,
+    CciEvidence,
     CciSourceSummary,
+    ClaimClassification,
+    ContradictionResolutionRequest,
+    EvidenceGraphReadModel,
+    EvidenceImportRequest,
+    EvidenceImportResult,
+    EvidencePage,
     ReferenceSource,
     ReferenceSourceCreate,
     ReferenceSourcePage,
@@ -19,6 +28,13 @@ from backend.cci.contracts import (
     SourceFreshnessState,
     SourceHealthState,
     SourcePolicyDecision,
+)
+from backend.cci.evidence import (
+    EvidenceConflictError,
+    EvidenceIntakeService,
+    EvidencePolicyError,
+    EvidenceReferenceError,
+    EvidenceResolutionError,
 )
 from backend.cci.ontology import (
     CapabilityConflictError,
@@ -181,5 +197,113 @@ def build_cci_router(db: Database) -> APIRouter:
         if capability is None:
             raise HTTPException(status_code=404, detail="CCI capability not found")
         return capability
+
+
+    evidence_service = EvidenceIntakeService(db)
+
+    @router.get("/evidence", response_model=EvidencePage)
+    async def list_cci_evidence(
+        source_id: str | None = Query(default=None, max_length=64),
+        capability_id: str | None = Query(default=None, max_length=64),
+        classification: ClaimClassification | None = Query(default=None),
+        freshness_state: SourceFreshnessState | None = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> EvidencePage:
+        return evidence_service.list_evidence(
+            source_id=source_id,
+            capability_id=capability_id,
+            classification=classification,
+            freshness_state=freshness_state,
+            limit=limit,
+            offset=offset,
+        )
+
+    @router.post(
+        "/evidence",
+        response_model=EvidenceImportResult,
+        status_code=status.HTTP_201_CREATED,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def import_cci_evidence(payload: EvidenceImportRequest) -> EvidenceImportResult:
+        actor = audit_actor()
+        try:
+            result = evidence_service.import_evidence(payload, actor=actor)
+        except EvidenceReferenceError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except EvidenceConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except EvidencePolicyError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        db.add_audit_log(
+            event_type="CCI_EVIDENCE_IMPORTED",
+            target_id=result.evidence.id,
+            action_details=(
+                f"claim_id={result.claim.id}; "
+                f"classification={result.claim.classification.value}; "
+                f"confidence={result.evidence.confidence:.4f}; "
+                f"freshness={result.evidence.freshness_state.value}; "
+                f"redactions={result.evidence.redaction_count}"
+            ),
+            analyst_id=actor,
+        )
+        return result
+
+    @router.get("/evidence/graph", response_model=EvidenceGraphReadModel)
+    async def cci_evidence_graph(
+        capability_id: str | None = Query(default=None, max_length=64),
+        source_id: str | None = Query(default=None, max_length=64),
+        limit: int = Query(default=200, ge=1, le=200),
+    ) -> EvidenceGraphReadModel:
+        return evidence_service.graph(
+            capability_id=capability_id,
+            source_id=source_id,
+            limit=limit,
+        )
+
+    @router.get("/evidence/{evidence_id}", response_model=CciEvidence)
+    async def get_cci_evidence(evidence_id: str) -> CciEvidence:
+        evidence = evidence_service.get_evidence(evidence_id)
+        if evidence is None:
+            raise HTTPException(status_code=404, detail="CCI evidence not found")
+        return evidence
+
+    @router.get("/claims/{claim_id}", response_model=CciClaim)
+    async def get_cci_claim(claim_id: str) -> CciClaim:
+        claim = evidence_service.get_claim(claim_id)
+        if claim is None:
+            raise HTTPException(status_code=404, detail="CCI claim not found")
+        return claim
+
+    @router.post(
+        "/contradictions/{contradiction_id}/resolve",
+        response_model=CciContradiction,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def resolve_cci_contradiction(
+        contradiction_id: str,
+        payload: ContradictionResolutionRequest,
+    ) -> CciContradiction:
+        actor = audit_actor()
+        try:
+            contradiction = evidence_service.resolve_contradiction(
+                contradiction_id,
+                payload,
+                actor=actor,
+            )
+        except EvidenceReferenceError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except EvidenceResolutionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        db.add_audit_log(
+            event_type="CCI_CONTRADICTION_RESOLVED",
+            target_id=contradiction.id,
+            action_details=(
+                f"claim_id={contradiction.claim_id}; "
+                f"resolution_evidence_id={contradiction.resolved_by_evidence_id}"
+            ),
+            analyst_id=actor,
+        )
+        return contradiction
 
     return router

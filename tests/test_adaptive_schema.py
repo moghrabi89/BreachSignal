@@ -179,7 +179,7 @@ class AdaptiveSchemaTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(version, 12)
+        self.assertEqual(version, 13)
         self.assertEqual(dict(row), {"id": "asset-old", "domain": "example.com"})
         self.assertIn("adaptive_runs", tables)
         self.assertIn("planner_traces", tables)
@@ -189,6 +189,9 @@ class AdaptiveSchemaTests(unittest.TestCase):
         self.assertIn("cci_source_revisions", tables)
         self.assertIn("cci_capabilities", tables)
         self.assertIn("cci_capability_aliases", tables)
+        self.assertIn("cci_claims", tables)
+        self.assertIn("cci_evidence", tables)
+        self.assertIn("cci_contradictions", tables)
 
     def test_execution_grant_is_target_profile_bound_single_use(self) -> None:
         db = self._db()

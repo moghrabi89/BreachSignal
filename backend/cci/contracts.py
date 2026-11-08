@@ -183,3 +183,201 @@ class CapabilityResolution(BaseModel):
     normalized_query: str
     matched_by: str = Field(pattern=r"^(CANONICAL|ALIAS)$")
     capability: CciCapability
+
+
+
+class ClaimClassification(StrEnum):
+    OBSERVED_FACT = "OBSERVED_FACT"
+    DOCUMENTATION_CLAIM = "DOCUMENTATION_CLAIM"
+    MARKETING_CLAIM = "MARKETING_CLAIM"
+    INFERRED_BEHAVIOR = "INFERRED_BEHAVIOR"
+    REPRODUCED_BEHAVIOR = "REPRODUCED_BEHAVIOR"
+    CONTRADICTED = "CONTRADICTED"
+    UNKNOWN_UNVERIFIED = "UNKNOWN_UNVERIFIED"
+
+
+class ConfidenceBand(StrEnum):
+    LOW = "LOW"
+    MODERATE = "MODERATE"
+    HIGH = "HIGH"
+    VERY_HIGH = "VERY_HIGH"
+
+
+class EvidenceContentFormat(StrEnum):
+    TEXT = "TEXT"
+    JSON = "JSON"
+
+
+class EvidenceExtractionMethod(StrEnum):
+    MANUAL_IMPORT = "MANUAL_IMPORT"
+    STRUCTURED_IMPORT = "STRUCTURED_IMPORT"
+    AUTHORIZED_OBSERVATION = "AUTHORIZED_OBSERVATION"
+    REPRODUCED_FIXTURE = "REPRODUCED_FIXTURE"
+
+
+class EvidenceSensitivity(StrEnum):
+    PUBLIC = "PUBLIC"
+    REDACTED = "REDACTED"
+    RESTRICTED = "RESTRICTED"
+
+
+class ContradictionState(StrEnum):
+    NONE = "NONE"
+    OPEN = "OPEN"
+    RESOLVED = "RESOLVED"
+
+
+class EvidenceImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    source_id: str = Field(min_length=1, max_length=64)
+    capability_id: str = Field(min_length=1, max_length=64)
+    statement: str = Field(min_length=3, max_length=4000)
+    classification: ClaimClassification
+    content: str = Field(min_length=1, max_length=32768)
+    content_format: EvidenceContentFormat = EvidenceContentFormat.TEXT
+    extraction_method: EvidenceExtractionMethod = EvidenceExtractionMethod.MANUAL_IMPORT
+    effective_at: datetime | None = None
+    supersedes_claim_id: str | None = Field(default=None, max_length=64)
+    contradicts_claim_ids: list[str] = Field(default_factory=list, max_length=25)
+    contradiction_rationale: str = Field(default="", max_length=2000)
+    sensitivity: EvidenceSensitivity = EvidenceSensitivity.PUBLIC
+
+    @model_validator(mode="after")
+    def validate_evidence_import(self) -> EvidenceImportRequest:
+        if self.effective_at is not None and self.effective_at.tzinfo is None:
+            raise ValueError("effective_at must include a timezone")
+        if len(set(self.contradicts_claim_ids)) != len(self.contradicts_claim_ids):
+            raise ValueError("contradicts_claim_ids must be unique")
+        if self.classification == ClaimClassification.CONTRADICTED and not self.contradicts_claim_ids:
+            raise ValueError("CONTRADICTED evidence requires at least one contradiction target")
+        if self.contradicts_claim_ids and not self.contradiction_rationale:
+            raise ValueError("contradiction_rationale is required when contradiction targets exist")
+        if self.supersedes_claim_id and self.supersedes_claim_id in self.contradicts_claim_ids:
+            raise ValueError("a claim cannot both supersede and contradict the same prior claim")
+        if self.sensitivity == EvidenceSensitivity.RESTRICTED:
+            raise ValueError("RESTRICTED content is not accepted by the CCI evidence intake API")
+        return self
+
+
+class ContradictionResolutionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    resolution_evidence_id: str = Field(min_length=1, max_length=64)
+    rationale: str = Field(min_length=3, max_length=2000)
+
+
+class CciClaim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    natural_key: str
+    capability_id: str
+    statement: str
+    normalized_statement: str
+    classification: ClaimClassification
+    confidence: float = Field(ge=0.0, le=1.0)
+    confidence_band: ConfidenceBand
+    freshness_state: SourceFreshnessState
+    contradiction_state: ContradictionState
+    supersedes_claim_id: str | None = None
+    supporting_evidence_count: int = Field(ge=0)
+    open_contradiction_count: int = Field(ge=0)
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class CciEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    claim_id: str
+    source_id: str
+    capability_id: str
+    statement: str
+    classification: ClaimClassification
+    source_reference: str
+    source_access_class: SourceAccessClass
+    source_type: SourceType
+    extraction_method: EvidenceExtractionMethod
+    content_format: EvidenceContentFormat
+    safe_excerpt: str
+    redaction_count: int = Field(ge=0)
+    sensitivity: EvidenceSensitivity
+    content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    provenance_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confidence: float = Field(ge=0.0, le=1.0)
+    confidence_band: ConfidenceBand
+    freshness_state: SourceFreshnessState
+    effective_at: datetime | None = None
+    captured_at: datetime
+    claim_confidence: float = Field(ge=0.0, le=1.0)
+    claim_confidence_band: ConfidenceBand
+    claim_freshness_state: SourceFreshnessState
+    contradiction_state: ContradictionState
+    supporting_evidence_count: int = Field(ge=0)
+    open_contradiction_count: int = Field(ge=0)
+    supersedes_claim_id: str | None = None
+    created_by: str
+    created_at: datetime
+
+
+class CciContradiction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    claim_id: str
+    contradicting_claim_id: str
+    evidence_id: str
+    state: ContradictionState
+    rationale: str
+    resolution_rationale: str = ""
+    resolved_by_evidence_id: str | None = None
+    created_by: str
+    created_at: datetime
+    resolved_by: str | None = None
+    resolved_at: datetime | None = None
+
+
+class EvidenceImportResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    claim: CciClaim
+    evidence: CciEvidence
+    contradictions: list[CciContradiction]
+
+
+class EvidencePage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[CciEvidence]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=200)
+    offset: int = Field(ge=0)
+
+
+class EvidenceGraphNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    node_type: str = Field(pattern=r"^(SOURCE|EVIDENCE|CLAIM|CAPABILITY)$")
+    label: str
+    state: str = ""
+
+
+class EvidenceGraphEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: str
+    target_id: str
+    relationship: str = Field(
+        pattern=r"^(PROVIDES|SUPPORTS|ABOUT|CONTRADICTS|SUPERSEDES)$"
+    )
+
+
+class EvidenceGraphReadModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nodes: list[EvidenceGraphNode]
+    edges: list[EvidenceGraphEdge]
