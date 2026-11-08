@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "CCI-FIX-010",
+  "fixture_version": 1,
+  "source_health": "UNAVAILABLE",
+  "expected_source_freshness": "STALE",
+  "expected_evidence_freshness": "STALE",
+  "expected_false_absence": false,
+  "expected_revalidation_rule": "CCI_REFRESH_SOURCE",
+  "truth_rule": "unavailable is an access failure and must never become capability absence"
+}

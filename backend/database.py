@@ -25,7 +25,7 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS assets (
@@ -975,6 +975,60 @@ _CCI_V16_STATEMENTS = (
 )
 
 
+_CCI_V17_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS cci_material_deltas (
+        id TEXT PRIMARY KEY,
+        natural_key TEXT NOT NULL UNIQUE,
+        delta_type TEXT NOT NULL CHECK (
+            delta_type IN (
+                'SOURCE_HEALTH','SOURCE_FRESHNESS','EVIDENCE_FRESHNESS',
+                'MAPPING_CHANGE','SCORE_CHANGE','SATURATION'
+            )
+        ),
+        material INTEGER NOT NULL CHECK (material IN (0,1)),
+        source_id TEXT,
+        evidence_id TEXT,
+        mapping_id TEXT,
+        score_id TEXT,
+        snapshot_id TEXT,
+        before_state_json TEXT NOT NULL DEFAULT '{}',
+        after_state_json TEXT NOT NULL DEFAULT '{}',
+        reason TEXT NOT NULL,
+        revalidation_rule_id TEXT,
+        revalidation_due_at TEXT,
+        saturation_state TEXT NOT NULL CHECK (
+            saturation_state IN ('ACTIVE','SATURATED')
+        ),
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (source_id)
+            REFERENCES cci_sources(id) ON DELETE RESTRICT,
+        FOREIGN KEY (evidence_id)
+            REFERENCES cci_evidence(id) ON DELETE RESTRICT,
+        FOREIGN KEY (mapping_id)
+            REFERENCES cci_mappings(id) ON DELETE RESTRICT,
+        FOREIGN KEY (score_id)
+            REFERENCES cci_scores(id) ON DELETE RESTRICT,
+        FOREIGN KEY (snapshot_id)
+            REFERENCES cci_snapshots(id) ON DELETE RESTRICT
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_delta_material_created
+        ON cci_material_deltas(material, created_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_delta_type_created
+        ON cci_material_deltas(delta_type, created_at)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cci_delta_revalidation
+        ON cci_material_deltas(revalidation_due_at, delta_type)
+    """,
+)
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -1387,6 +1441,25 @@ class Database:
                 current,
             )
             current = 16
+
+        if current < 17:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for statement in _CCI_V17_STATEMENTS:
+                    conn.execute(statement)
+                conn.execute("PRAGMA user_version=17")
+                conn.execute("COMMIT")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            logger.info(
+                "database schema migrated from %s to 17 (CCI freshness and material delta)",
+                current,
+            )
+            current = 17
 
         if current < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

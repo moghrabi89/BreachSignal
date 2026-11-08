@@ -786,3 +786,104 @@ class ComparativeScoreSummary(BaseModel):
     profile_version: str
     schema_version: int = Field(ge=1)
 
+class MaterialDeltaType(StrEnum):
+    SOURCE_HEALTH = "SOURCE_HEALTH"
+    SOURCE_FRESHNESS = "SOURCE_FRESHNESS"
+    EVIDENCE_FRESHNESS = "EVIDENCE_FRESHNESS"
+    MAPPING_CHANGE = "MAPPING_CHANGE"
+    SCORE_CHANGE = "SCORE_CHANGE"
+    SATURATION = "SATURATION"
+
+
+class FreshnessSaturationState(StrEnum):
+    ACTIVE = "ACTIVE"
+    SATURATED = "SATURATED"
+
+
+class SourceHealthObservationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    health_state: SourceHealthState
+    successful_read: bool = False
+
+    @model_validator(mode="after")
+    def validate_observation(self) -> SourceHealthObservationRequest:
+        if self.health_state in {
+            SourceHealthState.UNKNOWN,
+            SourceHealthState.BLOCKED,
+        }:
+            raise ValueError(
+                "health_state observation must be HEALTHY, DEGRADED, or UNAVAILABLE"
+            )
+        if self.health_state == SourceHealthState.HEALTHY and not self.successful_read:
+            raise ValueError("HEALTHY observation requires successful_read=true")
+        if self.health_state == SourceHealthState.UNAVAILABLE and self.successful_read:
+            raise ValueError("UNAVAILABLE observation cannot be a successful read")
+        return self
+
+
+class MaterialDelta(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    natural_key: str
+    delta_type: MaterialDeltaType
+    material: bool
+    source_id: str | None = None
+    evidence_id: str | None = None
+    mapping_id: str | None = None
+    score_id: str | None = None
+    snapshot_id: str | None = None
+    before_state: dict[str, object]
+    after_state: dict[str, object]
+    reason: str
+    revalidation_rule_id: str | None = None
+    revalidation_due_at: datetime | None = None
+    saturation_state: FreshnessSaturationState
+    created_by: str
+    created_at: datetime
+
+
+class MaterialDeltaPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[MaterialDelta]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=200)
+    offset: int = Field(ge=0)
+
+
+class MaterialDeltaSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total_deltas: int = Field(ge=0)
+    material_deltas: int = Field(ge=0)
+    scheduled_revalidations: int = Field(ge=0)
+    saturation_markers: int = Field(ge=0)
+    by_type: dict[str, int]
+    schema_version: int = Field(ge=1)
+
+
+class SourceHealthObservationResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: ReferenceSource
+    material_change: bool
+    delta: MaterialDelta | None = None
+
+
+class FreshnessSweepResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    swept_at: datetime
+    source_updates: int = Field(ge=0)
+    evidence_updates: int = Field(ge=0)
+    claim_updates: int = Field(ge=0)
+    created_material_deltas: int = Field(ge=0)
+    deduplicated_deltas: int = Field(ge=0)
+    scheduled_revalidations: int = Field(ge=0)
+    no_yield_pivots: int = Field(ge=0, le=3)
+    saturation_state: FreshnessSaturationState
+    deltas: list[MaterialDelta]
+    schema_version: int = Field(ge=1)
+

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from backend.cci.contracts import SourceAccessClass, SourcePolicyDecision
@@ -122,3 +123,24 @@ def evaluate_source_policy(access_class: SourceAccessClass) -> SourcePolicyResul
         SourcePolicyDecision.ALLOW,
         "Source class is permitted for metadata registration under the Phase 0 source policy.",
     )
+
+def source_ttl_days(source: dict[str, Any]) -> int:
+    """Return the frozen Phase 0 TTL for one persisted source."""
+    access = str(source["access_class"])
+    source_type = str(source["source_type"])
+    if access == SourceAccessClass.PUBLIC_STANDARD_RESEARCH.value:
+        return 365
+    if access in {
+        SourceAccessClass.OPEN_SOURCE_LICENSED.value,
+        SourceAccessClass.USER_SUPPLIED_LICENSED.value,
+        SourceAccessClass.AUTHORIZED_OBSERVED_ENV.value,
+        SourceAccessClass.PUBLIC_SECONDARY.value,
+    }:
+        return 30
+    if (
+        access == SourceAccessClass.PUBLIC_PRIMARY.value
+        and source_type == "DOCUMENTATION"
+    ):
+        return 60
+    return 30
+

@@ -30,6 +30,7 @@ from backend.cci.contracts import (
     SourceAccessClass,
     SourceFreshnessState,
 )
+from backend.cci.source_policy import source_ttl_days
 from backend.database import Database
 
 
@@ -162,6 +163,28 @@ def redact_cci_text(content: str, *, limit: int = 1200) -> tuple[str, int]:
 
 
 
+def derive_evidence_confidence(
+    classification: ClaimClassification,
+    access_class: SourceAccessClass,
+    method: EvidenceExtractionMethod,
+    freshness: SourceFreshnessState,
+) -> tuple[float, ConfidenceBand]:
+    """Derive confidence under the frozen CCI evidence policy."""
+    value = min(
+        _CLASSIFICATION_CEILING[classification],
+        _SOURCE_CEILING[access_class],
+        _METHOD_CEILING[method],
+    )
+    if freshness == SourceFreshnessState.UNKNOWN:
+        value = min(value, 0.69)
+    elif freshness == SourceFreshnessState.STALE:
+        value = min(value * 0.70, 0.69)
+    elif freshness == SourceFreshnessState.EXPIRED:
+        value = min(value * 0.50, 0.39)
+    value = round(max(0.0, min(value, 1.0)), 4)
+    return value, _confidence_band(value)
+
+
 class EvidenceIntakeService:
     def __init__(self, db: Database) -> None:
         self.db = db
@@ -172,20 +195,7 @@ class EvidenceIntakeService:
 
     @staticmethod
     def _ttl_days(source: dict[str, Any]) -> int:
-        access = str(source["access_class"])
-        source_type = str(source["source_type"])
-        if access == SourceAccessClass.PUBLIC_STANDARD_RESEARCH.value:
-            return 365
-        if access in {
-            SourceAccessClass.OPEN_SOURCE_LICENSED.value,
-            SourceAccessClass.USER_SUPPLIED_LICENSED.value,
-            SourceAccessClass.AUTHORIZED_OBSERVED_ENV.value,
-            SourceAccessClass.PUBLIC_SECONDARY.value,
-        }:
-            return 30
-        if access == SourceAccessClass.PUBLIC_PRIMARY.value and source_type == "DOCUMENTATION":
-            return 60
-        return 30
+        return source_ttl_days(source)
 
     def _freshness(
         self,
@@ -255,19 +265,12 @@ class EvidenceIntakeService:
         method: EvidenceExtractionMethod,
         freshness: SourceFreshnessState,
     ) -> tuple[float, ConfidenceBand]:
-        value = min(
-            _CLASSIFICATION_CEILING[classification],
-            _SOURCE_CEILING[access_class],
-            _METHOD_CEILING[method],
+        return derive_evidence_confidence(
+            classification,
+            access_class,
+            method,
+            freshness,
         )
-        if freshness == SourceFreshnessState.UNKNOWN:
-            value = min(value, 0.69)
-        elif freshness == SourceFreshnessState.STALE:
-            value = min(value * 0.70, 0.69)
-        elif freshness == SourceFreshnessState.EXPIRED:
-            value = min(value * 0.50, 0.39)
-        value = round(max(0.0, min(value, 1.0)), 4)
-        return value, _confidence_band(value)
 
     def _claim(self, claim_id: str) -> CciClaim:
         row = self.db.get_cci_claim_with_counts(claim_id)

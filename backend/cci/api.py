@@ -44,11 +44,16 @@ from backend.cci.contracts import (
     EvidenceImportRequest,
     EvidenceImportResult,
     EvidencePage,
+    FreshnessSweepResult,
+    MaterialDeltaPage,
+    MaterialDeltaSummary,
     ReferenceSource,
     ReferenceSourceCreate,
     ReferenceSourcePage,
     ScoreState,
     SourceAccessClass,
+    SourceHealthObservationRequest,
+    SourceHealthObservationResult,
     SourceFreshnessState,
     SourceHealthState,
     SourcePolicyDecision,
@@ -60,6 +65,7 @@ from backend.cci.evidence import (
     EvidenceReferenceError,
     EvidenceResolutionError,
 )
+from backend.cci.freshness import FreshnessDeltaService, FreshnessReferenceError
 from backend.cci.mapper import (
     CapabilityMappingService,
     MappingConflictError,
@@ -562,5 +568,75 @@ def build_cci_router(db: Database) -> APIRouter:
         if score is None:
             raise HTTPException(status_code=404, detail="CCI score not found")
         return score
+
+
+    freshness_service = FreshnessDeltaService(db)
+
+    @router.get("/deltas/summary", response_model=MaterialDeltaSummary)
+    async def cci_delta_summary() -> MaterialDeltaSummary:
+        return freshness_service.summary()
+
+    @router.get("/deltas", response_model=MaterialDeltaPage)
+    async def list_cci_deltas(
+        material_only: bool = Query(default=False),
+        limit: int = Query(default=100, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> MaterialDeltaPage:
+        return freshness_service.list(
+            material_only=material_only,
+            limit=limit,
+            offset=offset,
+        )
+
+    @router.post(
+        "/freshness/sources/{source_id}/observe",
+        response_model=SourceHealthObservationResult,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def observe_cci_source_health(
+        source_id: str,
+        payload: SourceHealthObservationRequest,
+    ) -> SourceHealthObservationResult:
+        actor = audit_actor()
+        try:
+            result = freshness_service.observe_source(
+                source_id,
+                payload,
+                actor=actor,
+            )
+        except FreshnessReferenceError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        db.add_audit_log(
+            event_type="CCI_SOURCE_HEALTH_OBSERVED",
+            target_id=source_id,
+            action_details=(
+                f"health={result.source.health_state.value}; "
+                f"freshness={result.source.freshness_state.value}; "
+                f"material_change={int(result.material_change)}"
+            ),
+            analyst_id=actor,
+        )
+        return result
+
+    @router.post(
+        "/freshness/sweep",
+        response_model=FreshnessSweepResult,
+        dependencies=[Depends(require_role(ROLE_ADMIN))],
+    )
+    async def run_cci_freshness_sweep() -> FreshnessSweepResult:
+        actor = audit_actor()
+        result = freshness_service.sweep(actor=actor)
+        db.add_audit_log(
+            event_type="CCI_FRESHNESS_SWEEP_COMPLETED",
+            target_id="cci-phase7-freshness",
+            action_details=(
+                f"source_updates={result.source_updates}; "
+                f"evidence_updates={result.evidence_updates}; "
+                f"material_deltas={result.created_material_deltas}; "
+                f"saturation={result.saturation_state.value}"
+            ),
+            analyst_id=actor,
+        )
+        return result
 
     return router
