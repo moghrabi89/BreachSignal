@@ -391,7 +391,7 @@ class CciFreshnessTests(unittest.TestCase):
             self.assertEqual(listing.status, 200, listing.text)
             summary = server.request("/api/cci/deltas/summary", key=viewer_key)
             self.assertEqual(summary.status, 200, summary.text)
-            self.assertEqual(summary.json()["schema_version"], 17)
+            self.assertEqual(summary.json()["schema_version"], 18)
             observed = server.request(
                 f"/api/cci/freshness/sources/{source.id}/observe",
                 method="POST",

@@ -83,7 +83,7 @@ class CciSourceRegistryTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(version, 17)
+        self.assertEqual(version, 18)
         self.assertEqual(version, SCHEMA_VERSION)
         self.assertEqual(dict(row), {"id": "asset-v10", "domain": "example.com"})
         self.assertIn("cci_sources", tables)
@@ -246,7 +246,7 @@ class CciSourceRegistryTests(unittest.TestCase):
             summary = restarted.request("/api/cci/summary")
             self.assertEqual(summary.status, 200, summary.text)
             self.assertEqual(summary.json()["total_sources"], 1)
-            self.assertEqual(summary.json()["schema_version"], 17)
+            self.assertEqual(summary.json()["schema_version"], 18)
 
 
 if __name__ == "__main__":

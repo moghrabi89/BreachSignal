@@ -165,8 +165,8 @@ class CciBenchmarkTests(unittest.TestCase):
             tables={str(x[0]) for x in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'"
             ).fetchall()}
-        self.assertEqual(SCHEMA_VERSION,17)
-        self.assertEqual(version,17)
+        self.assertEqual(SCHEMA_VERSION,18)
+        self.assertEqual(version,18)
         self.assertEqual(str(row[0]),"preserve-me")
         for name in (
             "cci_benchmark_definitions","cci_benchmark_runs","cci_benchmark_results"
@@ -326,7 +326,7 @@ class CciBenchmarkTests(unittest.TestCase):
             self.assertTrue(second.json()["reproducible"])
             summary = server.request("/api/cci/benchmarks/summary",key=key)
             self.assertEqual(summary.status,200,summary.text)
-            self.assertEqual(summary.json()["schema_version"],17)
+            self.assertEqual(summary.json()["schema_version"],18)
             self.assertEqual(summary.json()["reproducible_runs"],1)
 
 

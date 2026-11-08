@@ -221,8 +221,8 @@ class CciCapabilityMappingTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(SCHEMA_VERSION, 17)
-        self.assertEqual(version, 17)
+        self.assertEqual(SCHEMA_VERSION, 18)
+        self.assertEqual(version, 18)
         self.assertEqual(str(row[0]), "preserve-me")
         self.assertIn("cci_mappings", tables)
         self.assertIn("cci_benchmark_definitions", tables)
@@ -558,7 +558,7 @@ class CciCapabilityMappingTests(unittest.TestCase):
             self.assertEqual(summary.status, 200, summary.text)
             self.assertEqual(summary.json()["active_mappings"], 1)
             self.assertEqual(summary.json()["by_verdict"]["PARITY"], 1)
-            self.assertEqual(summary.json()["schema_version"], 17)
+            self.assertEqual(summary.json()["schema_version"], 18)
 
 
 if __name__ == "__main__":

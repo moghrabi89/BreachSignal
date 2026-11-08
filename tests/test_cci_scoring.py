@@ -182,8 +182,8 @@ class CciScoringTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(SCHEMA_VERSION, 17)
-        self.assertEqual(version, 17)
+        self.assertEqual(SCHEMA_VERSION, 18)
+        self.assertEqual(version, 18)
         self.assertEqual(str(marker[0]), "preserve-me")
         self.assertIn("cci_scores", tables)
         self.assertIn("cci_snapshots", tables)
@@ -383,7 +383,7 @@ class CciScoringTests(unittest.TestCase):
             self.assertEqual(detail.status, 200, detail.text)
             summary = server.request("/api/cci/scores/summary", key=viewer_key)
             self.assertEqual(summary.status, 200, summary.text)
-            self.assertEqual(summary.json()["schema_version"], 17)
+            self.assertEqual(summary.json()["schema_version"], 18)
             self.assertEqual(summary.json()["profile_version"], PROFILE_VERSION)
 
 

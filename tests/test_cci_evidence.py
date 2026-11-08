@@ -116,8 +116,8 @@ class CciEvidenceModelTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()
             }
-        self.assertEqual(SCHEMA_VERSION, 17)
-        self.assertEqual(version, 17)
+        self.assertEqual(SCHEMA_VERSION, 18)
+        self.assertEqual(version, 18)
         self.assertIn("cci_claims", tables)
         self.assertIn("cci_evidence", tables)
         self.assertIn("cci_contradictions", tables)
