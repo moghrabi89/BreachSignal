@@ -14,7 +14,8 @@
 2. **Local admin:** first-run setup creates one Argon2id-protected administrator;
    there is no public registration or anonymous-admin fallback.
 3. **Sessions:** HttpOnly/SameSite cookies, bounded lifetime, logout/invalidation,
-   password change, login throttling and CSRF protection.
+   8-hour idle timeout, password change, login lockout and CSRF protection.
+   First-run setup in production requires the admin API key.
 4. **API keys:** high-entropy, hash-only storage, role-scoped, revocable and
    rotatable; plaintext is shown only at creation. Outbound sensitive API keys
    (such as `hibp-api-key` and `urlscan-api-key`) are never persisted in findings,
@@ -66,6 +67,7 @@
 ```bash
 python -m compileall -q backend tests
 ruff check backend tests
+# tooling: pip install -r requirements-dev.txt
 mypy --ignore-missing-imports backend
 coverage run -m unittest discover -s tests -v
 coverage report --fail-under=80

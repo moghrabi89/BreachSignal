@@ -14,13 +14,13 @@ This directory contains the living engineering specifications, operational guide
 - **[`ADAPTIVE_PLANNER_RULES.md`](ADAPTIVE_PLANNER_RULES.md)** — Formal specification of planner rules, policy profiles (`LOCAL_SAFE`, `AUTHORIZED_VALIDATION`, `AUTHENTICATED_APP_VALIDATION`, `DAST_INJECTION_VALIDATION`), priority scoring, and repetition penalties.
 
 ### Competitive Capability Intelligence (CCI) v1
-- **[\`BREACHSIGNAL_CCI_V1_END_TO_END_EXECUTION_PLAN.md\`](../BREACHSIGNAL_CCI_V1_END_TO_END_EXECUTION_PLAN.md)** — Approved Phase 0–10 execution plan and closure gates.
-- **[\`BREACHSIGNAL_CCI_V1_CHECKLIST.md\`](../BREACHSIGNAL_CCI_V1_CHECKLIST.md)** — Phase ledger, baseline binding, ACRIP doctrine binding, tests, and closure evidence.
-- **[\`BREACHSIGNAL_CCI_V1_ARCHITECTURE.md\`](../BREACHSIGNAL_CCI_V1_ARCHITECTURE.md)** — CCI integration boundaries and dependency map.
+- **[\`BREACHSIGNAL_CCI_V1_END_TO_END_EXECUTION_PLAN.md\`](governance/BREACHSIGNAL_CCI_V1_END_TO_END_EXECUTION_PLAN.md)** — Approved Phase 0–10 execution plan and closure gates.
+- **[\`BREACHSIGNAL_CCI_V1_CHECKLIST.md\`](governance/BREACHSIGNAL_CCI_V1_CHECKLIST.md)** — Phase ledger, baseline binding, ACRIP doctrine binding, tests, and closure evidence.
+- **[\`BREACHSIGNAL_CCI_V1_ARCHITECTURE.md\`](governance/BREACHSIGNAL_CCI_V1_ARCHITECTURE.md)** — CCI integration boundaries and dependency map.
 - **[`CCI_OPERATOR_GUIDE.md`](CCI_OPERATOR_GUIDE.md)** — Phase 9 integrated workspace, semantic states, keyboard/mobile operation, and fail-honest operator workflow.
-- **[\`BREACHSIGNAL_CCI_SOURCE_POLICY.md\`](../BREACHSIGNAL_CCI_SOURCE_POLICY.md)** — Source access, provenance, freshness, contradiction, and legal-use policy.
-- **[\`BREACHSIGNAL_CCI_ONTOLOGY.md\`](../BREACHSIGNAL_CCI_ONTOLOGY.md)** — Frozen capability/claim/verdict vocabulary and OVP-17 mapping.
-- **[\`BREACHSIGNAL_CCI_BENCHMARK_CATALOG.md\`](../BREACHSIGNAL_CCI_BENCHMARK_CATALOG.md)** — Deterministic fixture/benchmark catalog.
+- **[\`BREACHSIGNAL_CCI_SOURCE_POLICY.md\`](governance/BREACHSIGNAL_CCI_SOURCE_POLICY.md)** — Source access, provenance, freshness, contradiction, and legal-use policy.
+- **[\`BREACHSIGNAL_CCI_ONTOLOGY.md\`](governance/BREACHSIGNAL_CCI_ONTOLOGY.md)** — Frozen capability/claim/verdict vocabulary and OVP-17 mapping.
+- **[\`BREACHSIGNAL_CCI_BENCHMARK_CATALOG.md\`](governance/BREACHSIGNAL_CCI_BENCHMARK_CATALOG.md)** — Deterministic fixture/benchmark catalog.
 
 ### API & Protocol Integrations
 - **[`API.md`](API.md)** — Exhaustive REST API reference covering authentication, scan jobs, adaptive queries, manual threat overrides, STIX 2.1 bundles, TAXII 2.1 collections, and Server-Sent Events (SSE).

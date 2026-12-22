@@ -2,6 +2,25 @@
 
 All notable changes to BreachSignal are documented here.
 
+## [Unreleased] — Quality remediation round — 2026-12-22
+
+### Fixed
+- The server no longer crashes on first start without `BREACHSIGNAL_API_KEY`.
+- Login lockout now applies even when the submitted password is correct.
+- CSRF protection for session requests is enforced (the previous middleware never ran).
+- Password change works; idle sessions expire after 8 hours.
+- Finished scan jobs no longer fill the queue; `result_id` holds the real scan id.
+- The exploitability prover no longer confirms findings without evidence, and its
+  default traffic goes through the SSRF-safe client.
+
+### Changed (may affect existing deployments)
+- The placeholder API key from `.env.example` is rejected in production and ignored elsewhere.
+- Production first-run setup requires the admin `X-API-Key` header.
+- Session clients must send `X-CSRF-Token` on every state-changing request, including logout.
+- Backup, verify and restore paths must stay inside the data directory.
+- The frontend builds the DOM without `innerHTML`.
+- Developer tooling is pinned in `requirements-dev.txt`; governance records moved to `docs/governance/`.
+
 ## [Unreleased] — Forensic Executable-Truth Remediation — 2026-11-08
 
 ### Remediated audit counterexamples

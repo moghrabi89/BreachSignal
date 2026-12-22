@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT / "docs" / "governance"
 FIXTURES = ROOT / "tests" / "fixtures" / "cci"
 REQUIRED_DOCS = [
     "BREACHSIGNAL_CCI_V1_END_TO_END_EXECUTION_PLAN.md",
@@ -17,22 +18,22 @@ REQUIRED_DOCS = [
 class CciPhase0GovernanceTests(unittest.TestCase):
     def test_required_documents_exist(self) -> None:
         for name in REQUIRED_DOCS:
-            self.assertTrue((ROOT / name).is_file(), name)
+            self.assertTrue((DOCS / name).is_file(), name)
 
     def test_baseline_binding_is_frozen(self) -> None:
-        text = (ROOT / "BREACHSIGNAL_CCI_V1_CHECKLIST.md").read_text(encoding="utf-8")
+        text = (DOCS / "BREACHSIGNAL_CCI_V1_CHECKLIST.md").read_text(encoding="utf-8")
         self.assertIn("v1.10.1", text)
         self.assertIn("813f7b7efdcdb633368067d36ac56fb8a9746b48", text)
         self.assertIn("SQLite Schema v10", text)
         self.assertIn("three consecutive independent no-yield pivots", text)
 
     def test_ontology_preserves_exactly_17_ovp_classes(self) -> None:
-        text = (ROOT / "BREACHSIGNAL_CCI_ONTOLOGY.md").read_text(encoding="utf-8")
+        text = (DOCS / "BREACHSIGNAL_CCI_ONTOLOGY.md").read_text(encoding="utf-8")
         ids = re.findall(r"^\| OVP-(\d{2}) \|", text, flags=re.MULTILINE)
         self.assertEqual(ids, [f"{i:02d}" for i in range(1, 18)])
 
     def test_source_policy_preserves_noncollapse_invariants(self) -> None:
-        text = (ROOT / "BREACHSIGNAL_CCI_SOURCE_POLICY.md").read_text(encoding="utf-8")
+        text = (DOCS / "BREACHSIGNAL_CCI_SOURCE_POLICY.md").read_text(encoding="utf-8")
         for value in (
             "PUBLIC_PRIMARY",
             "OPEN_SOURCE_LICENSED",
