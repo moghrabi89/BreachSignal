@@ -8,9 +8,21 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
+from urllib.parse import unquote
 
 from fastapi.testclient import TestClient
 
+from backend.adaptive.exploitability_contracts import (
+    CleanupRequirement,
+    ExploitabilityHypothesis,
+    ImpactClass,
+    ProofBoundary,
+    ProofClass,
+)
+from backend.adaptive.workers.exploitability_prover import (
+    ControlledExploitabilityProver,
+    _default_executor,
+)
 from backend.config import ConfigError, load_settings
 from backend.main import create_app
 
@@ -177,6 +189,77 @@ class BackupConfinementTests(_AppCase):
         ):
             with self.subTest(url=url):
                 self.assertEqual(self.client.post(url, headers=self.key).status_code, 422)
+
+
+class ProverEvidenceTests(unittest.TestCase):
+    """The prover must not confirm exploitability without evidence."""
+
+    def _prove(self, finding_type: str, executor):
+        prover = ControlledExploitabilityProver(executor=executor)
+        hypothesis = ExploitabilityHypothesis.create(
+            finding_id="f",
+            finding_type=finding_type,
+            target_endpoint="/x",
+            claimed_weakness="w",
+            expected_impact=ImpactClass.INTEGRITY,
+            proposed_proof_class=ProofClass.READ_ONLY_PROOF,
+        )
+        return prover.prove_readonly_or_marker("https://t.example", hypothesis, ProofBoundary())
+
+    def test_static_or_reflecting_pages_prove_nothing(self) -> None:
+        methods: list[str] = []
+
+        def executor(url: str, method: str = "GET", **_: object) -> dict[str, object]:
+            methods.append(method)
+            probe = unquote(url.partition("probe=")[2])
+            return {"status": 200, "text": f"order 149 total 49 root: {probe}"}
+
+        for family in ("SSTI", "COMMAND_INJECTION", "LFI", "SQL_INJECTION", "OTHER"):
+            with self.subTest(family=family):
+                self.assertFalse(self._prove(family, executor).is_exploitable)
+        self.assertEqual(set(methods), {"GET"})
+
+    def test_marker_present_without_payload_is_rejected(self) -> None:
+        def executor(url: str, **_: object) -> dict[str, object]:
+            return {"status": 200, "text": "root:x:0:0:root"}
+
+        observation = self._prove("LFI", executor)
+        self.assertFalse(observation.is_exploitable)
+        self.assertEqual(observation.stop_reason, "MARKER_PRESENT_IN_CONTROL")
+
+    def test_reflection_outside_html_is_not_xss(self) -> None:
+        def executor(url: str, **_: object) -> dict[str, object]:
+            probe = unquote(url.partition("probe=")[2])
+            return {"status": 200, "text": probe, "headers": {"content-type": "application/json"}}
+
+        self.assertFalse(self._prove("XSS", executor).is_exploitable)
+
+    def test_accepted_post_without_state_change_is_inconclusive(self) -> None:
+        def executor(url: str, method: str = "GET", **_: object) -> dict[str, object]:
+            return {"status": 200, "text": '{"items": []}'}
+
+        hypothesis = ExploitabilityHypothesis.create(
+            finding_id="f",
+            finding_type="UNAUTHORIZED_MUTATION",
+            target_endpoint="/x",
+            claimed_weakness="w",
+            expected_impact=ImpactClass.INTEGRITY,
+            proposed_proof_class=ProofClass.CONTROLLED_STATE_CHANGE_PROOF,
+        )
+        observation = ControlledExploitabilityProver(
+            executor=executor
+        ).prove_controlled_mutation_with_rollback(
+            "https://t.example",
+            hypothesis,
+            ProofBoundary(),
+            CleanupRequirement(cleanup_endpoint="/x/1", cleanup_method="DELETE"),
+        )
+        self.assertFalse(observation.is_exploitable)
+        self.assertEqual(observation.stop_reason, "MUTATION_NOT_OBSERVED")
+
+    def test_default_executor_blocks_internal_destinations(self) -> None:
+        response = _default_executor("http://127.0.0.1:80/")
+        self.assertEqual(response["status"], 0)
 
 
 if __name__ == "__main__":
