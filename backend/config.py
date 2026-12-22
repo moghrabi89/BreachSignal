@@ -43,6 +43,10 @@ def _default_app_version() -> str:
 DEFAULT_APP_VERSION = _default_app_version()
 
 
+# Values that appear in this repository and therefore can never be secrets.
+PUBLIC_PLACEHOLDER_KEYS = frozenset({"replace-with-a-random-32-byte-key"})
+
+
 class ConfigError(RuntimeError):
     """Raised when the deployment configuration is unsafe or invalid."""
 
@@ -313,6 +317,12 @@ def load_settings(overrides: dict[str, object] | None = None) -> Settings:
 
     require_api_key = _as_bool("REQUIRE_API_KEY", True)
     api_key = _env("BREACHSIGNAL_API_KEY")
+    if api_key in PUBLIC_PLACEHOLDER_KEYS:
+        if environment == "production":
+            raise ConfigError(
+                "BREACHSIGNAL_API_KEY is a published placeholder; generate a random key"
+            )
+        api_key = None
     generated = False
     if require_api_key and not api_key:
         if environment == "production":

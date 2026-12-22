@@ -68,7 +68,7 @@ Designed for security operations centers, sovereign enterprises, and critical in
  │    Evidence Graph ──► Hypotheses ──► Planner ──► PolicyGate ──► Retest      │
  ├─────────────────────────────────────────────────────────────────────────────┤
  │                   SOVEREIGN & LOCAL-FIRST OPERATIONAL SSOT                  │
- │    Single-Instance • Single-Admin • SQLite WAL v10 • Zero External Cloud    │
+ │    Single-Instance • Single-Admin • SQLite WAL v18 • Zero External Cloud    │
  └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -89,7 +89,7 @@ Designed for security operations centers, sovereign enterprises, and critical in
 4. **Bounded Injection Validation & Stop-on-First-Proof:**  
    Probing is strictly throttled to a maximum budget of 4 candidate requests per targeted input parameter with strict 10-second per-request timeouts. Probing halts immediately upon positive cryptographic or signature verification.
 5. **Deterministic Negative Controls:**  
-   Every vulnerability validator evaluates negative control baselines prior to confirmation, completely filtering out unstable network baselines and synthetic false positives.
+   The DAST injection validators and the controlled exploitability prover compare against a negative control before confirming, to filter out unstable baselines and coincidental matches.
 6. **Pure DOM Security Architecture:**  
    The frontend UI utilizes strict `document.createElement()` and `textContent` primitives. `innerHTML`, dynamic eval, and inline script handlers are entirely prohibited, ensuring zero client-side DOM-XSS vectors.
 
@@ -193,7 +193,7 @@ All validation candidates must declare an immutable `PayloadSafetyClass`. High-r
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt   # use requirements-dev.txt to run tests
 cp .env.example .env
 ```
 
@@ -212,8 +212,18 @@ BreachSignal enforces an immutable single-administrator pattern. On first startu
    python run_server.py
    ```
 2. Navigate to `http://127.0.0.1:8000`.
-3. Complete the initialization prompt to set the sole administrator credentials (hashed using Argon2id with random salts).
-4. Public registration is permanently closed after this initial setup step.
+   The web UI authenticates with an API key (`BREACHSIGNAL_API_KEY`, or the one
+   generated and printed at startup in development).
+3. Optionally create the sole local administrator for session-based API access
+   (password hashed with Argon2id). There is no setup screen in the UI yet:
+   ```bash
+   curl -X POST http://127.0.0.1:8000/api/setup/admin \
+     -H "Content-Type: application/json" \
+     -H "X-API-Key: $BREACHSIGNAL_API_KEY" \
+     -d '{"username":"admin","password":"<a-strong-password>"}'
+   ```
+   The API key header is mandatory in production.
+4. Setup closes permanently once the administrator exists.
 
 ### 3. Production Deployment with Docker
 
@@ -237,9 +247,10 @@ curl -f http://127.0.0.1:8000/api/health
 |---|:---:|:---:|---|
 | `/api/health` | `GET` | Public | Liveness probe and configuration status. |
 | `/api/health/ready` | `GET` | Admin / Session | Readiness probe running `PRAGMA integrity_check` on SQLite. |
-| `/api/setup/admin` | `POST` | Public (First run only) | Establishes the sole instance administrator. |
+| `/api/setup/admin` | `POST` | First run only (admin API key required in production) | Establishes the sole instance administrator. |
 | `/api/auth/login` | `POST` | Public | Authenticates credentials and issues an HttpOnly/SameSite session cookie. |
-| `/api/auth/logout` | `POST` | Session | Invalidates the active session token and removes cookies. |
+| `/api/auth/logout` | `POST` | Session + CSRF | Invalidates the active session token and removes cookies. |
+| `/api/auth/password/change` | `POST` | Session + CSRF | Changes the password and revokes all sessions. |
 | `/api/scan` | `POST` | Analyst / Admin | Dispatches an attack surface scan and adaptive analysis cycle. |
 | `/api/scans` | `POST` | Analyst / Admin | Queues a persistent scan job in SQLite. |
 | `/api/scans/{job_id}` | `GET` | Analyst / Admin | Retrieves status and findings of a queued scan job. |
@@ -277,7 +288,7 @@ python -m compileall -q backend tests e2e
 # 2. Strict Linter (Ruff)
 ruff check backend tests e2e
 
-# 3. Static Type Analysis (MyPy across all 59 backend modules)
+# 3. Static Type Analysis (MyPy)
 mypy --ignore-missing-imports backend
 
 # 4. Unit & Integration Test Suite with Coverage
@@ -292,12 +303,11 @@ pip-audit -r requirements.txt
 cd e2e && npm test
 ```
 
-### Verified CI Metrics (GitHub Actions Run `42400100517`)
-- **Total Tests:** 351 / 351 PASS (Python 3.11, 3.12, 3.13)
-- **Statement Coverage:** 86% across 9,227 total statements (1,260 missed in CI Linux environment)
-- **Static Type Analysis:** 59 source files checked with 0 issues
-- **SAST & Vulnerabilities:** 0 Bandit findings, 0 pip-audit vulnerabilities, 0 committed secrets
-- **Playwright Chromium E2E:** 1 suite / 1 pass / 0 fail
+### CI gates
+Every pull request must pass the tests on Python 3.11, 3.12 and 3.13 (coverage
+of at least 80%), Ruff, MyPy, Bandit, pip-audit, the secret check, the browser
+smoke test, the container build and the provider profile smoke test. Current
+results are on the repository's Actions tab.
 
 ---
 
@@ -324,13 +334,14 @@ BreachSignal/
 │   │       └── boundary_validator.py         # Session & CSRF boundary validator
 │   ├── auth.py                # Sessions, Argon2id, CSRF & single-admin logic
 │   ├── config.py              # Environment settings, validation & production guards
-│   ├── database.py            # SQLite WAL Schema v17, migrations & online backup
+│   ├── database.py            # SQLite WAL Schema v18, migrations & online backup
 │   ├── main.py                # FastAPI application factory, routes & TAXII endpoints
+│   ├── routes/                # Route modules (setup & session authentication)
 │   ├── models.py              # Strict Pydantic domain models
 │   ├── security.py            # SSRF protection, HMAC signing & security headers
 │   └── collectors/            # Live, conditional & simulated intelligence collectors
 ├── frontend/                  # Pure DOM Arabic/English responsive UI
-├── tests/                     # 413 unit, integration & E2E acceptance tests covering all subsystems
+├── tests/                     # Unit, integration and acceptance tests
 ├── e2e/                       # Playwright Chromium E2E browser test suite
 ├── docs/                      # Architectural, API & operational specifications
 │   ├── ARCHITECTURE.md        # System architecture & data flow diagrams

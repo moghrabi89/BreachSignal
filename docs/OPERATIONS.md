@@ -69,6 +69,10 @@ python run_server.py --host 127.0.0.1 --port 8000
 If no key is configured, the launcher prints a generated development key once.
 Set `BREACHSIGNAL_API_KEY` in `.env` to keep it stable.
 
+In production, first-run administrator setup (`POST /api/setup/admin`) requires
+the admin `X-API-Key` header. Backup, verify and restore paths are limited to the
+directory that holds the database.
+
 After first-run local admin setup, create scoped programmatic keys when needed:
 
 ```bash

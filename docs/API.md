@@ -23,8 +23,14 @@ Authorization: Bearer <your-key>
 The key is **never** accepted in a query string. Missing or invalid credentials
 return `401`. Demo target policy violations return `403`.
 
-The browser uses the local administrator session created during first-run
-setup. Programmatic clients may use API keys.
+The bundled web UI authenticates with an API key. The administrator session
+endpoints are available to API clients; the UI has no login screen yet.
+
+Session requests that change state (`POST`, `PUT`, `PATCH`, `DELETE`) must send
+the value of the `breachsignal_csrf` cookie in the `X-CSRF-Token` header, or
+they are rejected with `403`. This includes logout. Sessions expire after 24
+hours, or after 8 hours without use. Five failed logins from one address within
+the window return `429` for every further attempt, correct password included.
 
 ### Local administrator and scoped API keys
 
@@ -44,7 +50,8 @@ plaintext key is returned once and only its hash is stored.
 
 First-run/session endpoints include `GET /api/setup/status`,
 `POST /api/setup/admin`, `POST /api/auth/login`, `POST /api/auth/logout`,
-and `POST /api/auth/password/change`.
+and `POST /api/auth/password/change`. In production, `POST /api/setup/admin`
+also requires the admin `X-API-Key` header.
 
 ### `GET /api/me`
 

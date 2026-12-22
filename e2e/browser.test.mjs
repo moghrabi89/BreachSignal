@@ -892,6 +892,12 @@ test("browser smoke: auth, identity, SSE and asset write", async (t) => {
   assert.equal(assets.length, 1);
   assert.equal(assets[0].domain, "example.com");
   assert.equal(assets[0].organization_name, "E2E Example Org");
+  // The assets table is rendered from DOM nodes with its action attributes.
+  await page.waitForSelector(
+    '#assets-table-body button[data-action="delete-asset"][data-domain="example.com"]',
+    { timeout: 10_000 }
+  );
+  assert.match(await page.textContent("#assets-table-body"), /E2E Example Org/);
 
   assert.deepEqual(consoleIssues, []);
 });

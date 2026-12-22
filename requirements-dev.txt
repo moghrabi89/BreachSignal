@@ -1,0 +1,8 @@
+# Test, lint, type-check and security tooling. CI installs exactly these.
+-r requirements.txt
+bandit==1.9.4
+coverage==7.18.0
+httpx==0.29.0
+mypy==2.5.0
+pip-audit==2.10.1
+ruff==0.17.8

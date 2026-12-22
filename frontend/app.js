@@ -33,19 +33,26 @@
 
   const $ = (id) => document.getElementById(id);
 
-  const ESCAPE_MAP = {
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  };
+  // All dynamic content is built as DOM nodes: values become text nodes and
+  // can never be parsed as markup.
+  function h(tag, attributes, ...children) {
+    const element = document.createElement(tag);
+    Object.entries(attributes || {}).forEach(([name, value]) => {
+      element.setAttribute(name, String(value ?? ""));
+    });
+    children.flat().forEach((child) => {
+      if (child === null || child === undefined || child === false) return;
+      element.append(child instanceof Node ? child : String(child));
+    });
+    return element;
+  }
 
-  function esc(value) {
-    return String(value === null || value === undefined ? "" : value).replace(
-      /[&<>"']/g,
-      (character) => ESCAPE_MAP[character]
-    );
+  function labelled(label, value) {
+    return h("span", null, h("strong", null, `${label}:`), " ", value);
+  }
+
+  function emptyState(message) {
+    return h("div", { class: "empty-state cyber-panel" }, message);
   }
 
   function asNumber(value, fallback = 0) {
@@ -69,22 +76,21 @@
 
   function originBadge(origin) {
     const value = String(origin || "NONE").toUpperCase();
-    if (value === "LIVE") {
-      return '<span class="badge badge-live">LIVE</span>';
-    }
-    if (value === "SIMULATED") {
-      return '<span class="badge badge-demo">SIMULATED</span>';
-    }
-    return '<span class="badge">N/A</span>';
+    if (value === "LIVE") return h("span", { class: "badge badge-live" }, "LIVE");
+    if (value === "SIMULATED") return h("span", { class: "badge badge-demo" }, "SIMULATED");
+    return h("span", { class: "badge" }, "N/A");
   }
 
   function mitreLink(technique) {
     const value = String(technique || "").trim();
     const match = value.match(/^(T\d{4}(?:\.\d{3})?)\b/);
-    if (!match) {
-      return esc(value || "—");
-    }
-    return `<a class="mitre-link" href="https://attack.mitre.org/techniques/${match[1]}/" target="_blank" rel="noopener noreferrer">${esc(value)}</a>`;
+    if (!match) return value || "—";
+    return h("a", {
+      class: "mitre-link",
+      href: `https://attack.mitre.org/techniques/${match[1]}/`,
+      target: "_blank",
+      rel: "noopener noreferrer",
+    }, value);
   }
 
   function setText(id, value) {
@@ -387,162 +393,151 @@
     });
 
     if (!filtered.length) {
-      wrapper.innerHTML = '<div class="empty-state cyber-panel">لا توجد إنذارات مطابقة للفلاتر الحالية.</div>';
+      wrapper.replaceChildren(emptyState("لا توجد إنذارات مطابقة للفلاتر الحالية."));
       return;
     }
 
-    wrapper.innerHTML = filtered
-      .map((threat) => {
-        const severity = severityClass(threat.severity);
-        const remediated = String(threat.status || "").startsWith("REMEDIATED");
-        const override = threat.analyst_override
-          ? `<span class="badge badge-warn">تعديل محلل: ${esc(threat.analyst_override_by || "—")}</span>`
-          : "";
-        return `
-          <article class="alert-card cyber-panel severity-${severity}">
-            <div class="alert-card-top">
-              <div class="alert-badges">
-                <span class="badge badge-${severity === "critical" ? "crimson" : severity === "high" ? "amber" : "cyan"}">${esc(threat.severity)}</span>
-                ${originBadge(threat.data_origin)}
-                <span class="badge">${esc(threat.source)}</span>
-                ${override}
-                ${remediated ? '<span class="badge badge-emerald">REMEDIATED</span>' : ""}
-              </div>
-              <div class="alert-score">
-                <span class="score-value">${fmtScore(threat.risk_score)}</span>
-                <span class="score-label">/ 100</span>
-              </div>
-            </div>
-            <h3 class="alert-title">${esc(threat.title)}</h3>
-            <p class="alert-summary">${esc(threat.summary)}</p>
-            <div class="alert-meta-grid">
-              <span><strong>النطاق:</strong> ${esc(threat.target_domain)}</span>
-              <span><strong>القناة:</strong> ${esc(threat.source_channel)}</span>
-              <span><strong>MITRE:</strong> ${mitreLink(threat.mitre_attack_technique)}</span>
-              <span><strong>الثقة:</strong> ${Math.round(asNumber(threat.confidence) * 100)}%</span>
-              <span><strong>الاكتشاف:</strong> ${esc(threat.timestamp)}</span>
-            </div>
-            <pre class="raw-snippet-box" aria-label="مقتطف خام">${esc(threat.raw_payload_snippet)}</pre>
-            <div class="alert-remediation">
-              <strong>الإجراء المقترح:</strong> ${esc(threat.remediation_action)}
-            </div>
-            <div class="alert-actions">
-              <button type="button" class="btn-cyber-outline" data-action="override" data-id="${esc(threat.id)}" data-score="${fmtScore(threat.risk_score)}">تعديل درجة المخاطر</button>
-              ${
-                remediated
-                  ? ""
-                  : `<button type="button" class="btn-cyber-primary" data-action="remediate" data-id="${esc(threat.id)}">تسجيل المعالجة</button>`
-              }
-            </div>
-          </article>`;
-      })
-      .join("");
+    wrapper.replaceChildren(...filtered.map(threatCard));
+  }
+
+  function threatCard(threat) {
+    const severity = severityClass(threat.severity);
+    const remediated = String(threat.status || "").startsWith("REMEDIATED");
+    const tone = severity === "critical" ? "crimson" : severity === "high" ? "amber" : "cyan";
+    return h("article", { class: `alert-card cyber-panel severity-${severity}` },
+      h("div", { class: "alert-card-top" },
+        h("div", { class: "alert-badges" },
+          h("span", { class: `badge badge-${tone}` }, threat.severity), " ",
+          originBadge(threat.data_origin), " ",
+          h("span", { class: "badge" }, threat.source), " ",
+          threat.analyst_override
+            ? h("span", { class: "badge badge-warn" }, `تعديل محلل: ${threat.analyst_override_by || "—"}`)
+            : null, " ",
+          remediated ? h("span", { class: "badge badge-emerald" }, "REMEDIATED") : null),
+        h("div", { class: "alert-score" },
+          h("span", { class: "score-value" }, fmtScore(threat.risk_score)), " ",
+          h("span", { class: "score-label" }, "/ 100"))),
+      h("h3", { class: "alert-title" }, threat.title),
+      h("p", { class: "alert-summary" }, threat.summary),
+      h("div", { class: "alert-meta-grid" },
+        labelled("النطاق", threat.target_domain),
+        labelled("القناة", threat.source_channel),
+        labelled("MITRE", mitreLink(threat.mitre_attack_technique)),
+        labelled("الثقة", `${Math.round(asNumber(threat.confidence) * 100)}%`),
+        labelled("الاكتشاف", threat.timestamp)),
+      h("pre", { class: "raw-snippet-box", "aria-label": "مقتطف خام" }, threat.raw_payload_snippet),
+      h("div", { class: "alert-remediation" },
+        h("strong", null, "الإجراء المقترح:"), " ", threat.remediation_action),
+      h("div", { class: "alert-actions" },
+        h("button", {
+          type: "button", class: "btn-cyber-outline", "data-action": "override",
+          "data-id": threat.id, "data-score": fmtScore(threat.risk_score),
+        }, "تعديل درجة المخاطر"), " ",
+        remediated
+          ? null
+          : h("button", {
+              type: "button", class: "btn-cyber-primary", "data-action": "remediate", "data-id": threat.id,
+            }, "تسجيل المعالجة")));
   }
 
   function renderStealers(items) {
     const wrapper = $("stealers-grid-container");
     if (!wrapper) return;
     if (!items.length) {
-      wrapper.innerHTML = '<div class="empty-state cyber-panel">لا توجد سجلات Stealer مخزنة.</div>';
+      wrapper.replaceChildren(emptyState("لا توجد سجلات Stealer مخزنة."));
       return;
     }
-    wrapper.innerHTML = items
-      .map((record) => {
-        const active = Boolean(record.has_active_session);
-        return `
-          <article class="stealer-card cyber-panel ${active ? "active-session" : ""}">
-            <div class="stealer-card-header">
-              <div>
-                <h3>${esc(record.username)}</h3>
-                <p class="stealer-domain">${esc(record.target_domain)}</p>
-              </div>
-              ${originBadge(record.data_origin)}
-            </div>
-            <div class="stealer-details">
-              <span><strong>كلمة المرور:</strong> <code>${esc(record.password_masked)}</code></span>
-              <span><strong>العائلة:</strong> ${esc(record.stealer_malware_family)}</span>
-              <span><strong>الجهاز:</strong> ${esc(record.infected_machine_os)}</span>
-              <span><strong>الدولة:</strong> ${esc(record.infected_machine_country)}</span>
-              <span><strong>مكافح الفيروسات:</strong> ${esc(record.antivirus_installed)}</span>
-              <span><strong>Cookies:</strong> ${fmtNumber(record.cookies_count)} · <strong>Autofill:</strong> ${fmtNumber(record.autofill_count)}</span>
-            </div>
-            <div class="stealer-status-row">
-              <span class="badge ${active ? "badge-crimson" : "badge-emerald"}">${active ? "جلسة نشطة" : "جلسة ملغاة"}</span>
-              <span class="badge">${esc(record.remediation_status)}</span>
-            </div>
-            ${
-              active
-                ? `<button type="button" class="btn-cyber-primary" data-action="revoke-stealer" data-id="${esc(record.id)}">وسم الجلسة كملغاة</button>`
-                : ""
-            }
-          </article>`;
-      })
-      .join("");
+    wrapper.replaceChildren(...items.map(stealerCard));
+  }
+
+  function stealerCard(record) {
+    const active = Boolean(record.has_active_session);
+    return h("article", { class: `stealer-card cyber-panel ${active ? "active-session" : ""}` },
+      h("div", { class: "stealer-card-header" },
+        h("div", null,
+          h("h3", null, record.username),
+          h("p", { class: "stealer-domain" }, record.target_domain)),
+        originBadge(record.data_origin)),
+      h("div", { class: "stealer-details" },
+        labelled("كلمة المرور", h("code", null, record.password_masked)),
+        labelled("العائلة", record.stealer_malware_family),
+        labelled("الجهاز", record.infected_machine_os),
+        labelled("الدولة", record.infected_machine_country),
+        labelled("مكافح الفيروسات", record.antivirus_installed),
+        h("span", null,
+          h("strong", null, "Cookies:"), ` ${fmtNumber(record.cookies_count)} · `,
+          h("strong", null, "Autofill:"), ` ${fmtNumber(record.autofill_count)}`)),
+      h("div", { class: "stealer-status-row" },
+        h("span", { class: `badge ${active ? "badge-crimson" : "badge-emerald"}` }, active ? "جلسة نشطة" : "جلسة ملغاة"), " ",
+        h("span", { class: "badge" }, record.remediation_status)),
+      active
+        ? h("button", {
+            type: "button", class: "btn-cyber-primary", "data-action": "revoke-stealer", "data-id": record.id,
+          }, "وسم الجلسة كملغاة")
+        : null);
   }
 
   function renderIAB(items) {
     const wrapper = $("iab-cards-container");
     if (!wrapper) return;
     if (!items.length) {
-      wrapper.innerHTML = '<div class="empty-state cyber-panel">لا توجد إعلانات IAB مخزنة.</div>';
+      wrapper.replaceChildren(emptyState("لا توجد إعلانات IAB مخزنة."));
       setText("iab-average-price", "—");
       return;
     }
     const average = items.reduce((sum, item) => sum + asNumber(item.asking_price_usd), 0) / items.length;
     setText("iab-average-price", `$${fmtNumber(Math.round(average))}`);
-    wrapper.innerHTML = items
-      .map((listing) => {
-        const severity = severityClass(listing.severity || "HIGH");
-        return `
-          <article class="iab-card cyber-panel severity-${severity}">
-            <div class="iab-card-header">
-              <div>
-                <span class="badge badge-amber">${esc(listing.target_industry)}</span>
-                <h3>${esc(listing.broker_handle)}</h3>
-              </div>
-              ${originBadge(listing.data_origin)}
-            </div>
-            <div class="iab-price">
-              <span class="price-usd">$${fmtNumber(listing.asking_price_usd)}</span>
-              <span class="price-crypto">${esc(listing.asking_price_crypto)}</span>
-            </div>
-            <div class="iab-details">
-              <span><strong>الدولة:</strong> ${esc(listing.target_country)}</span>
-              <span><strong>نوع الوصول:</strong> ${esc(listing.access_type)}</span>
-              <span><strong>الصلاحية:</strong> ${esc(listing.privilege_level)}</span>
-              <span><strong>المنتدى:</strong> ${esc(listing.forum_origin)}</span>
-              <span><strong>الضمان:</strong> ${listing.escrow_verified ? "مُعلن من الوسيط — غير متحقق" : "غير متحقق"}</span>
-              <span><strong>المرحلة:</strong> ${esc(listing.mitre_kill_chain_stage)}</span>
-            </div>
-            <p class="iab-mitigation">${esc(listing.recommended_mitigation)}</p>
-            <button type="button" class="btn-cyber-outline" data-action="contain-iab" data-id="${esc(listing.id)}">تسجيل مراجعة احتواء</button>
-          </article>`;
-      })
-      .join("");
+    wrapper.replaceChildren(...items.map(iabCard));
+  }
+
+  function iabCard(listing) {
+    const severity = severityClass(listing.severity || "HIGH");
+    return h("article", { class: `iab-card cyber-panel severity-${severity}` },
+      h("div", { class: "iab-card-header" },
+        h("div", null,
+          h("span", { class: "badge badge-amber" }, listing.target_industry),
+          h("h3", null, listing.broker_handle)),
+        originBadge(listing.data_origin)),
+      h("div", { class: "iab-price" },
+        h("span", { class: "price-usd" }, `$${fmtNumber(listing.asking_price_usd)}`), " ",
+        h("span", { class: "price-crypto" }, listing.asking_price_crypto)),
+      h("div", { class: "iab-details" },
+        labelled("الدولة", listing.target_country),
+        labelled("نوع الوصول", listing.access_type),
+        labelled("الصلاحية", listing.privilege_level),
+        labelled("المنتدى", listing.forum_origin),
+        labelled("الضمان", listing.escrow_verified ? "مُعلن من الوسيط — غير متحقق" : "غير متحقق"),
+        labelled("المرحلة", listing.mitre_kill_chain_stage)),
+      h("p", { class: "iab-mitigation" }, listing.recommended_mitigation),
+      h("button", {
+        type: "button", class: "btn-cyber-outline", "data-action": "contain-iab", "data-id": listing.id,
+      }, "تسجيل مراجعة احتواء"));
   }
 
   function renderAssets(items) {
     const body = $("assets-table-body");
     if (!body) return;
     if (!items.length) {
-      body.innerHTML = '<tr><td colspan="7" class="empty-cell">لا توجد أصول مسجلة.</td></tr>';
+      body.replaceChildren(h("tr", null,
+        h("td", { colspan: 7, class: "empty-cell" }, "لا توجد أصول مسجلة.")));
       return;
     }
-    body.innerHTML = items
-      .map((asset) => `
-        <tr>
-          <td>${esc(asset.organization_name)}</td>
-          <td><code>${esc(asset.domain)}</code></td>
-          <td>${esc(asset.industry)}</td>
-          <td><span class="badge badge-${severityClass(asset.criticality) === "critical" ? "crimson" : "amber"}">${esc(asset.criticality)}</span></td>
-          <td>${fmtNumber(asset.total_threats_detected)}</td>
-          <td>${fmtScore(asset.average_risk_score)}</td>
-          <td class="table-actions">
-            <button type="button" class="btn-xs btn-outline" data-action="scan-asset" data-domain="${esc(asset.domain)}">فحص</button>
-            <button type="button" class="btn-xs btn-outline" data-action="delete-asset" data-domain="${esc(asset.domain)}">حذف</button>
-          </td>
-        </tr>`)
-      .join("");
+    body.replaceChildren(...items.map((asset) => h("tr", null,
+      h("td", null, asset.organization_name),
+      h("td", null, h("code", null, asset.domain)),
+      h("td", null, asset.industry),
+      h("td", null, h("span", {
+        class: `badge badge-${severityClass(asset.criticality) === "critical" ? "crimson" : "amber"}`,
+      }, asset.criticality)),
+      h("td", null, fmtNumber(asset.total_threats_detected)),
+      h("td", null, fmtScore(asset.average_risk_score)),
+      h("td", { class: "table-actions" },
+        h("button", {
+          type: "button", class: "btn-xs btn-outline", "data-action": "scan-asset", "data-domain": asset.domain,
+        }, "فحص"), " ",
+        h("button", {
+          type: "button", class: "btn-xs btn-outline", "data-action": "delete-asset", "data-domain": asset.domain,
+        }, "حذف")))));
   }
 
   function setLayerState(layer, status, label) {
@@ -605,46 +600,48 @@
     const http = surface.http_security || {};
     const demo = Boolean(quality.simulated);
     const errors = Array.isArray(result.errors) ? result.errors : [];
-    const layerRows = (result.layers || [])
-      .map((layer) => {
-        let statusBadgeClass = "badge";
-        const st = String(layer.status || "").toLowerCase();
-        if (st === "error" || st === "failed") statusBadgeClass = "badge badge-crimson";
-        else if (st === "skipped") statusBadgeClass = "badge badge-amber";
-        else if (st === "simulated") statusBadgeClass = "badge badge-cyan";
-        else if (st === "live" || st === "success") statusBadgeClass = "badge badge-emerald";
+    const layerRows = (result.layers || []).map((layer) => {
+      let statusBadgeClass = "badge";
+      const st = String(layer.status || "").toLowerCase();
+      if (st === "error" || st === "failed") statusBadgeClass = "badge badge-crimson";
+      else if (st === "skipped") statusBadgeClass = "badge badge-amber";
+      else if (st === "simulated") statusBadgeClass = "badge badge-cyan";
+      else if (st === "live" || st === "success") statusBadgeClass = "badge badge-emerald";
 
-        const domainStatus = layer.details && layer.details.domain_search_status
-          ? ` <span class="badge ${layer.details.domain_search_status === 'CLEAN' ? 'badge-emerald' : layer.details.domain_search_status === 'UNVERIFIED' || layer.details.domain_search_status === 'RATE_LIMITED' ? 'badge-amber' : 'badge-crimson'}">${esc(layer.details.domain_search_status)}</span>`
-          : "";
+      let domainStatus = null;
+      const searchStatus = layer.details && layer.details.domain_search_status;
+      if (searchStatus) {
+        const tone = searchStatus === "CLEAN"
+          ? "badge-emerald"
+          : searchStatus === "UNVERIFIED" || searchStatus === "RATE_LIMITED"
+            ? "badge-amber"
+            : "badge-crimson";
+        domainStatus = h("span", { class: `badge ${tone}` }, searchStatus);
+      }
 
-        return `
-        <tr>
-          <td>${fmtNumber(layer.layer)}</td>
-          <td>${esc(layer.name)}</td>
-          <td><span class="${statusBadgeClass}">${esc(layer.status)}</span>${domainStatus}</td>
-          <td>${originBadge(layer.data_origin)}</td>
-          <td>${fmtNumber(layer.findings_count)}</td>
-          <td>${esc(layer.notes || "")}</td>
-        </tr>`;
-      })
-      .join("");
+      return h("tr", null,
+        h("td", null, fmtNumber(layer.layer)),
+        h("td", null, layer.name),
+        h("td", null, h("span", { class: statusBadgeClass }, layer.status), domainStatus ? " " : null, domainStatus),
+        h("td", null, originBadge(layer.data_origin)),
+        h("td", null, fmtNumber(layer.findings_count)),
+        h("td", null, layer.notes || ""));
+    });
 
     const hypotheses = Array.isArray(result.adaptive_hypotheses)
       ? result.adaptive_hypotheses
       : [];
-    const hypothesisRows = hypotheses
-      .map((hypothesis) => `
-        <tr>
-          <td><span class="badge hypothesis-state">${esc(hypothesis.state || "OPEN")}</span></td>
-          <td>${esc(hypothesis.type || "—")}</td>
-          <td>${esc(hypothesis.target || result.target_domain)}<br><small>${esc(hypothesis.entity || "—")}</small></td>
-          <td>${Math.round(asNumber(hypothesis.confidence) * 100)}%</td>
-          <td>${fmtNumber(hypothesis.supporting_evidence_count)}</td>
-          <td>${fmtNumber(hypothesis.contradicting_evidence_count)}</td>
-          <td>${esc(hypothesis.last_update || "—")}</td>
-        </tr>`)
-      .join("");
+    const hypothesisRows = hypotheses.map((hypothesis) => h("tr", null,
+      h("td", null, h("span", { class: "badge hypothesis-state" }, hypothesis.state || "OPEN")),
+      h("td", null, hypothesis.type || "—"),
+      h("td", null,
+        hypothesis.target || result.target_domain,
+        h("br"),
+        h("small", null, hypothesis.entity || "—")),
+      h("td", null, `${Math.round(asNumber(hypothesis.confidence) * 100)}%`),
+      h("td", null, fmtNumber(hypothesis.supporting_evidence_count)),
+      h("td", null, fmtNumber(hypothesis.contradicting_evidence_count)),
+      h("td", null, hypothesis.last_update || "—")));
 
     const adaptiveRun = result.adaptive_run && typeof result.adaptive_run === "object"
       ? result.adaptive_run
@@ -652,18 +649,16 @@
     const plannerDecisions = Array.isArray(result.planner_decisions)
       ? result.planner_decisions
       : [];
-    const plannerRows = plannerDecisions
-      .map((decision) => `
-        <tr>
-          <td><span class="badge planner-decision planner-${esc(String(decision.decision || "").toLowerCase())}">${esc(decision.decision || "—")}</span></td>
-          <td>${esc(decision.action || "—")}<br><small>${esc(decision.collector || "—")}</small></td>
-          <td>${fmtNumber(decision.priority)}</td>
-          <td>${esc(decision.rule_id || "—")}<br><small>${esc(decision.trigger || "—")}</small></td>
-          <td>${esc(decision.reason || "—")}</td>
-          <td>${esc(decision.policy_result || "—")}</td>
-          <td>${esc(decision.status || "—")}</td>
-        </tr>`)
-      .join("");
+    const plannerRows = plannerDecisions.map((decision) => h("tr", null,
+      h("td", null, h("span", {
+        class: `badge planner-decision planner-${String(decision.decision || "").toLowerCase()}`,
+      }, decision.decision || "—")),
+      h("td", null, decision.action || "—", h("br"), h("small", null, decision.collector || "—")),
+      h("td", null, fmtNumber(decision.priority)),
+      h("td", null, decision.rule_id || "—", h("br"), h("small", null, decision.trigger || "—")),
+      h("td", null, decision.reason || "—"),
+      h("td", null, decision.policy_result || "—"),
+      h("td", null, decision.status || "—")));
 
     const surfaceRows = [
       ["DNS", dns.status || "—"],
@@ -672,103 +667,62 @@
       ["TLS issuer", tls.issuer || "—"],
       ["HTTP", http.http_status || "—"],
       ["Server", http.server || "—"],
-    ]
-      .map(([label, value]) => `<span><strong>${esc(label)}:</strong> ${esc(value)}</span>`)
-      .join("");
+    ].map(([label, value]) => labelled(label, value));
 
-    container.innerHTML = `
-      <div class="cyber-panel scan-result-panel glow-border">
-        <div class="panel-header">
-          <div>
-            <span class="panel-tag">SCAN_RESULT</span>
-            <h3>نتيجة فحص ${esc(result.target_domain)}</h3>
-          </div>
-          <div class="scan-result-actions">
-            <span class="badge badge-${demo ? "warn" : "emerald"}">${demo ? "نتائج مختلطة / محاكاة" : "نتائج حية"}</span>
-            <button type="button" class="btn-xs btn-outline" data-action="download-stix" data-domain="${esc(result.target_domain)}">تصدير STIX 2.1</button>
-          </div>
-        </div>
-        <div class="scan-summary-grid">
-          <div class="scan-metric"><span class="scan-metric-value">${fmtScore(result.aggregate_risk_score)}</span><span class="scan-metric-label">مؤشر المخاطر الكلي</span></div>
-          <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(breakdown.threat_findings)}</span><span class="scan-metric-label">نتائج تهديد</span></div>
-          <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(breakdown.stealer_credentials)}</span><span class="scan-metric-label">سجلات Stealer</span></div>
-          <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(breakdown.initial_access_listings)}</span><span class="scan-metric-label">إعلانات IAB</span></div>
-          <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(quality.live_findings)}</span><span class="scan-metric-label">نتائج حية</span></div>
-          <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(quality.simulated_findings)}</span><span class="scan-metric-label">نتائج محاكاة</span></div>
-        </div>
-        <div class="data-quality-note ${demo ? "warning" : ""}">${esc(quality.note || "")}</div>
-        <div class="surface-summary">${surfaceRows}</div>
-        <div class="table-responsive">
-          <table class="cyber-table">
-            <thead><tr><th>الطبقة</th><th>المجمع</th><th>الحالة</th><th>الأصل</th><th>النتائج</th><th>ملاحظات</th></tr></thead>
-            <tbody>${layerRows}</tbody>
-          </table>
-        </div>
-        ${adaptiveRun.run_id
-          ? `<div class="adaptive-hypotheses-panel">
-              <div class="panel-header">
-                <div>
-                  <span class="panel-tag">ADAPTIVE_RUN</span>
-                  <h4>دورة التنفيذ التكيفية</h4>
-                </div>
-                <span class="badge">${esc(adaptiveRun.status || "—")}</span>
-              </div>
-              <div class="scan-summary-grid">
-                <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(adaptiveRun.iterations)}</span><span class="scan-metric-label">Iterations</span></div>
-                <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(adaptiveRun.collector_executions)}</span><span class="scan-metric-label">إجراءات منفذة</span></div>
-                <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(adaptiveRun.new_observations)}</span><span class="scan-metric-label">دلتا مادية</span></div>
-                <div class="scan-metric"><span class="scan-metric-value">${fmtNumber(adaptiveRun.open_hypotheses)}</span><span class="scan-metric-label">فرضيات مفتوحة</span></div>
-              </div>
-              <p class="scan-footnote">سبب التوقف: ${esc(adaptiveRun.stop_reason || adaptiveRun.saturation_reason || "—")}</p>
-            </div>`
-          : ""}
-        <div class="adaptive-hypotheses-panel">
-          <div class="panel-header">
-            <div>
-              <span class="panel-tag">ADAPTIVE_HYPOTHESES</span>
-              <h4>فرضيات مبنية على الأدلة</h4>
-            </div>
-            <span class="badge">${fmtNumber(hypotheses.length)}</span>
-          </div>
-          ${hypotheses.length
-            ? `<div class="table-responsive">
-                <table class="cyber-table hypothesis-table">
-                  <thead>
-                    <tr>
-                      <th>الحالة</th><th>النوع</th><th>الهدف / الكيان</th>
-                      <th>الثقة</th><th>دعم</th><th>تعارض</th><th>آخر تحديث</th>
-                    </tr>
-                  </thead>
-                  <tbody>${hypothesisRows}</tbody>
-                </table>
-              </div>`
-            : `<p class="scan-footnote">لم تُنشأ فرضيات من الأدلة الحالية. هذا لا يعني عدم وجود مخاطر؛ بل يعني أن قواعد Phase 3 لم تجد إشارة مبررة.</p>`}
-        </div>
-        <div class="adaptive-planner-panel">
-          <div class="panel-header">
-            <div>
-              <span class="panel-tag">PLANNER_DECISIONS</span>
-              <h4>قرارات المخطط الحتمي</h4>
-            </div>
-            <span class="badge">${fmtNumber(plannerDecisions.length)}</span>
-          </div>
-          ${plannerDecisions.length
-            ? `<div class="table-responsive">
-                <table class="cyber-table planner-table">
-                  <thead>
-                    <tr>
-                      <th>القرار</th><th>الإجراء</th><th>الأولوية</th>
-                      <th>المحفز</th><th>السبب</th><th>السياسة</th><th>الحالة</th>
-                    </tr>
-                  </thead>
-                  <tbody>${plannerRows}</tbody>
-                </table>
-              </div>`
-            : `<p class="scan-footnote">لا توجد إجراءات تالية مبررة من الأدلة الحالية. Phase 4 لا ينفّذ collectors تلقائيًا.</p>`}
-        </div>
-        ${errors.length ? `<div class="data-quality-note warning">أخطاء: ${esc(errors.join(", "))}</div>` : ""}
-        <p class="scan-footnote">الدرجات محسوبة بواسطة محرك المخاطر من الحقول الفعلية. لا تُعد النتائج المحاكاة دليلاً على اختراق.</p>
-      </div>`;
+    const metric = (value, label) => h("div", { class: "scan-metric" },
+      h("span", { class: "scan-metric-value" }, value),
+      h("span", { class: "scan-metric-label" }, label));
+    const panelHeader = (tag, title, aside) => h("div", { class: "panel-header" },
+      h("div", null, h("span", { class: "panel-tag" }, tag), h("h4", null, title)),
+      h("span", { class: "badge" }, aside));
+    const table = (extraClass, headers, rows) => h("div", { class: "table-responsive" },
+      h("table", { class: `cyber-table${extraClass}` },
+        h("thead", null, h("tr", null, headers.map((title) => h("th", null, title)))),
+        h("tbody", null, rows)));
+
+    container.replaceChildren(h("div", { class: "cyber-panel scan-result-panel glow-border" },
+      h("div", { class: "panel-header" },
+        h("div", null,
+          h("span", { class: "panel-tag" }, "SCAN_RESULT"),
+          h("h3", null, `نتيجة فحص ${result.target_domain ?? ""}`)),
+        h("div", { class: "scan-result-actions" },
+          h("span", { class: `badge badge-${demo ? "warn" : "emerald"}` }, demo ? "نتائج مختلطة / محاكاة" : "نتائج حية"), " ",
+          h("button", {
+            type: "button", class: "btn-xs btn-outline", "data-action": "download-stix",
+            "data-domain": result.target_domain,
+          }, "تصدير STIX 2.1"))),
+      h("div", { class: "scan-summary-grid" },
+        metric(fmtScore(result.aggregate_risk_score), "مؤشر المخاطر الكلي"),
+        metric(fmtNumber(breakdown.threat_findings), "نتائج تهديد"),
+        metric(fmtNumber(breakdown.stealer_credentials), "سجلات Stealer"),
+        metric(fmtNumber(breakdown.initial_access_listings), "إعلانات IAB"),
+        metric(fmtNumber(quality.live_findings), "نتائج حية"),
+        metric(fmtNumber(quality.simulated_findings), "نتائج محاكاة")),
+      h("div", { class: `data-quality-note ${demo ? "warning" : ""}` }, quality.note || ""),
+      h("div", { class: "surface-summary" }, surfaceRows),
+      table("", ["الطبقة", "المجمع", "الحالة", "الأصل", "النتائج", "ملاحظات"], layerRows),
+      adaptiveRun.run_id
+        ? h("div", { class: "adaptive-hypotheses-panel" },
+            panelHeader("ADAPTIVE_RUN", "دورة التنفيذ التكيفية", adaptiveRun.status || "—"),
+            h("div", { class: "scan-summary-grid" },
+              metric(fmtNumber(adaptiveRun.iterations), "Iterations"),
+              metric(fmtNumber(adaptiveRun.collector_executions), "إجراءات منفذة"),
+              metric(fmtNumber(adaptiveRun.new_observations), "دلتا مادية"),
+              metric(fmtNumber(adaptiveRun.open_hypotheses), "فرضيات مفتوحة")),
+            h("p", { class: "scan-footnote" }, `سبب التوقف: ${adaptiveRun.stop_reason || adaptiveRun.saturation_reason || "—"}`))
+        : null,
+      h("div", { class: "adaptive-hypotheses-panel" },
+        panelHeader("ADAPTIVE_HYPOTHESES", "فرضيات مبنية على الأدلة", fmtNumber(hypotheses.length)),
+        hypotheses.length
+          ? table(" hypothesis-table", ["الحالة", "النوع", "الهدف / الكيان", "الثقة", "دعم", "تعارض", "آخر تحديث"], hypothesisRows)
+          : h("p", { class: "scan-footnote" }, "لم تُنشأ فرضيات من الأدلة الحالية. هذا لا يعني عدم وجود مخاطر؛ بل يعني أن قواعد Phase 3 لم تجد إشارة مبررة.")),
+      h("div", { class: "adaptive-planner-panel" },
+        panelHeader("PLANNER_DECISIONS", "قرارات المخطط الحتمي", fmtNumber(plannerDecisions.length)),
+        plannerDecisions.length
+          ? table(" planner-table", ["القرار", "الإجراء", "الأولوية", "المحفز", "السبب", "السياسة", "الحالة"], plannerRows)
+          : h("p", { class: "scan-footnote" }, "لا توجد إجراءات تالية مبررة من الأدلة الحالية. Phase 4 لا ينفّذ collectors تلقائيًا.")),
+      errors.length ? h("div", { class: "data-quality-note warning" }, `أخطاء: ${errors.join(", ")}`) : null,
+      h("p", { class: "scan-footnote" }, "الدرجات محسوبة بواسطة محرك المخاطر من الحقول الفعلية. لا تُعد النتائج المحاكاة دليلاً على اختراق.")));
   }
 
   // ------------------------------------------------------------------

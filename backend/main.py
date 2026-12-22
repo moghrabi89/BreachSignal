@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import ipaddress
 import json
 import logging
 import secrets
@@ -54,24 +53,16 @@ from backend.adaptive.api import (
     adaptive_run_payload,
 )
 from backend.auth import (
-    CSRF_COOKIE,
     DEFAULT_TENANT,
     ROLE_ADMIN,
     ROLE_ANALYST,
-    SESSION_COOKIE,
     Principal,
     audit_actor,
-    csrf_cookie_settings,
     generate_api_key,
-    generate_csrf_token,
     get_current_principal,
-    hash_password,
     make_auth_dependency,
     require_role,
-    session_cookie_settings,
     set_current_principal,
-    validate_csrf_token,
-    verify_password,
 )
 from backend.cci.api import build_cci_router
 from backend.collectors.base import stable_id
@@ -99,11 +90,13 @@ from backend.providers import ProviderRegistry
 from backend.providers.audit import anchor as anchor_audit_provider
 from backend.providers.breach import check_pwned_password_sha1
 from backend.providers.notifications import send as send_provider_notification
+from backend.routes.session_auth import build_session_router
 from backend.security import (
     BodySizeLimitMiddleware,
     RateLimiter,
     RequestContextMiddleware,
     SecurityHeadersMiddleware,
+    client_ip,
     safe_request,
     safe_webhook_post,
     sign_payload,
@@ -139,28 +132,6 @@ class DatabaseEventBus:
 
 def _now() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
-# Login throttling constants
-MAX_FAILED_LOGINS = 5
-LOGIN_BACKOFF_SECONDS = 300
-LOGIN_WINDOW_SECONDS = 900
-
-# Session lifetime constants
-SESSION_IDLE_SECONDS = 8 * 3600
-SESSION_ABSOLUTE_SECONDS = 24 * 3600
-
-
-def client_ip_func(request: Request, settings: Settings) -> str:
-    if settings.trust_proxy_headers:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        if forwarded:
-            candidate = forwarded.split(",")[0].strip()
-            try:
-                return str(ipaddress.ip_address(candidate))
-            except ValueError:
-                pass
-    return request.client.host if request.client else "unknown"
 
 
 def _is_demo_target(domain: str, settings: Settings) -> bool:
@@ -270,6 +241,16 @@ def _enforce_target_authorization(domain: str, db, settings: Settings) -> None:
     )
 
 
+def _confined_path(value: str, root: Path) -> Path:
+    """Resolve a caller-supplied path and reject anything outside ``root``."""
+    base = root.resolve()
+    candidate = Path(value)
+    candidate = (candidate if candidate.is_absolute() else base / candidate).resolve()
+    if candidate != base and not candidate.is_relative_to(base):
+        raise HTTPException(status_code=422, detail=f"Path must stay inside {base}")
+    return candidate
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     configure_logging(settings.log_level)
@@ -283,7 +264,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logger.warning(
             "generated_development_api_key",
             extra={
-                "message": (
+                "detail": (
                     "BREACHSIGNAL_API_KEY was not set. A random development key was "
                     "generated for this process; set it in .env to keep it stable."
                 )
@@ -327,7 +308,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def lookup_session(session_token: str) -> Principal | None:
         """Resolve a session token to a Principal (single admin user)."""
-        import hashlib
 
         token_hash = hashlib.sha256(session_token.encode("utf-8")).hexdigest()
         session = control_db.get_session(token_hash)
@@ -347,22 +327,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     auth = make_auth_dependency(settings, lookup_principal, lookup_session)
 
-    # First-run setup state (mutable container so routes can update it)
-    _setup_state = {"required": not control_db.admin_user_exists()}
-
-    def _require_setup_mode(request: Request):
-        if not _setup_state["required"]:
-            raise HTTPException(
-                status_code=403,
-                detail="Setup already completed; administrator account exists.",
-            )
-
     async def rate_limit(request: Request) -> None:
         principal = getattr(request.state, "principal", None)
         key = (
             f"key:{principal.key_id}"
             if principal is not None
-            else f"ip:{client_ip_func(request, settings)}"
+            else f"ip:{client_ip(request, settings)}"
         )
         if settings.rate_limit_backend == "sqlite":
             try:
@@ -402,13 +372,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         db.update_scan_job(job_id, status="RUNNING", started_at=_now())
         try:
             result = await _run_scan_limited(payload, actor, initiated_by=actor)
-            result_id = f"result-{uuid.uuid4().hex[:12]}"
             db.update_scan_job(
                 job_id,
                 status="COMPLETED",
                 finished_at=_now(),
-                result=None,
-                result_id=result_id,
+                result_id=str(result["scan_id"]),
             )
             await app.state.bus.publish(
                 {
@@ -454,16 +422,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ],
         max_age=600,
     )
-
-    # CSRF protection for state-changing requests on session-authenticated clients.
-    @app.middleware("http")
-    async def csrf_middleware(request: Request, call_next):
-        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-            principal = getattr(request.state, "principal", None)
-            if principal is not None and principal.auth_type == "session":
-                validate_csrf_token(request)
-        response = await call_next(request)
-        return response
 
     # ------------------------------------------------------------------
     # Exception handlers
@@ -523,141 +481,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(public_api)
 
-    # ------------------------------------------------------------------
-    # First-run setup: single admin account
-    # ------------------------------------------------------------------
-    @public_api.post("/setup/admin", status_code=201)
-    async def create_admin(payload: dict[str, Any], request: Request):
-        _require_setup_mode(request)
-        username = str(payload.get("username", "")).strip()
-        password = str(payload.get("password", ""))
-        if not username or len(username) < 3:
-            raise HTTPException(status_code=422, detail="Username must be at least 3 characters")
-        if len(password) < 8:
-            raise HTTPException(status_code=422, detail="Password must be at least 8 characters")
-        if control_db.get_admin_user(username):
-            raise HTTPException(status_code=409, detail="Administrator already exists")
-        password_hash = hash_password(password)
-        control_db.create_admin_user(username, password_hash)
-        _setup_state["required"] = False
-        db.add_audit_log(
-            event_type="ADMIN_CREATED",
-            target_id=username,
-            action_details="First-run administrator account created.",
-            analyst_id="system",
+    app.include_router(
+        build_session_router(
+            control_db, settings, auth=auth, rate_limit=rate_limit, lookup_key=lookup_principal
         )
-        return {"status": "CREATED", "username": username}
-
-    @public_api.get("/setup/status")
-    async def setup_status():
-        return {"setup_required": _setup_state["required"]}
-
-    # ------------------------------------------------------------------
-    # Session-based login / logout / password change
-    # ------------------------------------------------------------------
-    @public_api.post("/auth/login")
-    async def login(payload: dict[str, Any], request: Request):
-        username = str(payload.get("username", "")).strip()
-        password = str(payload.get("password", ""))
-        client_ip = client_ip_func(request, settings)
-
-        user = control_db.get_admin_user(username)
-        if not user:
-            control_db.record_login_attempt(username, client_ip, False)
-            raise HTTPException(status_code=401, detail="Invalid credentials")
-
-        if not verify_password(password, str(user["password_hash"])):
-            control_db.record_login_attempt(username, client_ip, False)
-            failures = control_db.failed_login_count(client_ip)
-            if failures >= MAX_FAILED_LOGINS:
-                raise HTTPException(
-                    status_code=429,
-                    detail="Too many failed login attempts. Try again later.",
-                    headers={"Retry-After": str(LOGIN_BACKOFF_SECONDS)},
-                )
-            raise HTTPException(status_code=401, detail="Invalid credentials")
-
-        control_db.record_login_attempt(username, client_ip, True)
-
-        now = datetime.now(UTC)
-        expires_at = (now + timedelta(seconds=SESSION_ABSOLUTE_SECONDS)).isoformat()
-        session_token = secrets.token_urlsafe(32)
-        actual_hash = hashlib.sha256(session_token.encode("utf-8")).hexdigest()
-        control_db.create_session(
-            user_id=str(user["id"]),
-            token_hash=actual_hash,
-            expires_at=expires_at,
-        )
-
-        response = JSONResponse(
-            content={
-                "status": "OK",
-                "username": username,
-                "expires_at": expires_at,
-            }
-        )
-        cookie_attrs = session_cookie_settings(settings)
-        response.set_cookie(
-            SESSION_COOKIE,
-            session_token,
-            httponly=cookie_attrs["httponly"],
-            samesite=cookie_attrs["samesite"],
-            secure=cookie_attrs["secure"],
-            path=cookie_attrs["path"],
-        )
-        csrf_token = generate_csrf_token()
-        response.set_cookie(
-            CSRF_COOKIE,
-            csrf_token,
-            httponly=csrf_cookie_settings(settings)["httponly"],
-            samesite=csrf_cookie_settings(settings)["samesite"],
-            secure=csrf_cookie_settings(settings)["secure"],
-            path=csrf_cookie_settings(settings)["path"],
-        )
-        return response
-
-    @public_api.post("/auth/logout")
-    async def logout(request: Request):
-        session_token = request.cookies.get(SESSION_COOKIE)
-        if session_token:
-            token_hash = hashlib.sha256(session_token.encode("utf-8")).hexdigest()
-            control_db.revoke_session(token_hash)
-        response = JSONResponse(content={"status": "OK"})
-        response.delete_cookie(SESSION_COOKIE, path="/")
-        response.delete_cookie(CSRF_COOKIE, path="/")
-        return response
-
-    @public_api.post("/auth/password/change")
-    async def change_password(payload: dict[str, Any], request: Request):
-        principal = getattr(request.state, "principal", None)
-        if principal is None or principal.auth_type != "session":
-            raise HTTPException(status_code=401, detail="Session authentication required")
-        validate_csrf_token(request)
-        old_password = str(payload.get("old_password", ""))
-        new_password = str(payload.get("new_password", ""))
-        if len(new_password) < 8:
-            raise HTTPException(status_code=422, detail="Password must be at least 8 characters")
-        user = control_db.get_admin_user(str(principal.label))
-        if not user or not verify_password(old_password, str(user["password_hash"])):
-            raise HTTPException(status_code=401, detail="Invalid credentials")
-        # Update password hash
-        with control_db._write() as conn:
-            conn.execute(
-                "UPDATE admin_users SET password_hash = ? WHERE id = ?",
-                (hash_password(new_password), str(user["id"])),
-            )
-        # Revoke all sessions so the user must re-login
-        control_db.revoke_all_sessions(str(user["id"]))
-        db.add_audit_log(
-            event_type="PASSWORD_CHANGED",
-            target_id=str(user["id"]),
-            action_details="Administrator password changed.",
-            analyst_id=audit_actor(),
-        )
-        response = JSONResponse(content={"status": "OK"})
-        response.delete_cookie(SESSION_COOKIE, path="/")
-        response.delete_cookie(CSRF_COOKIE, path="/")
-        return response
+    )
 
     @app.get("/health", dependencies=[Depends(rate_limit)])
     async def health_alias():
@@ -1429,21 +1257,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _enforce_target_policy(payload.domain, settings)
         _enforce_target_authorization(payload.domain, db, settings)
         _authorize_adaptive_scan_profile(payload)
-        # Enforce queue size using persistent jobs
-        queued_count = db.list_scan_jobs(limit=1, offset=0)[1]
-        if queued_count >= settings.scan_queue_size:
-            # Clean up completed/failed jobs to make room
-            with db._write() as conn:
-                conn.execute(
-                    "DELETE FROM scan_jobs WHERE status IN ('COMPLETED', 'FAILED') "
-                    "AND id NOT IN ("
-                    "SELECT id FROM scan_jobs WHERE status IN ('COMPLETED', 'FAILED') "
-                    "ORDER BY finished_at DESC LIMIT ?"
-                    ")",
-                    (settings.scan_queue_size,),
-                )
-            queued_count = db.list_scan_jobs(limit=1, offset=0)[1]
-        if queued_count >= settings.scan_queue_size:
+        # Only queued/running jobs occupy the queue; history is pruned separately.
+        db.prune_finished_scan_jobs(settings.scan_queue_size)
+        if db.count_active_scan_jobs() >= settings.scan_queue_size:
             raise HTTPException(
                 status_code=503,
                 detail="Scan queue is full; retry after existing scans finish.",
@@ -2301,11 +2117,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         """Create a consistent backup of the database and local files."""
 
-        bd = backup_dir or str(settings.db_path.parent / "backups")
+        data_root = settings.db_path.parent
+        backup_root = data_root / "backups"
+        bd = _confined_path(backup_dir, backup_root) if backup_dir else backup_root
         result = control_db.backup(
             backup_dir=bd,
-            evidence_dir=Path(evidence_dir) if evidence_dir else None,
-            reports_dir=Path(reports_dir) if reports_dir else None,
+            evidence_dir=_confined_path(evidence_dir, data_root) if evidence_dir else None,
+            reports_dir=_confined_path(reports_dir, data_root) if reports_dir else None,
             config_path=settings.db_path.parent / ".env",
         )
         db.add_audit_log(
@@ -2319,14 +2137,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @api.post("/backup/verify", dependencies=[Depends(require_role(ROLE_ADMIN))])
     async def verify_backup_endpoint(backup_dir: str):
         """Verify a backup directory's integrity."""
-        return control_db.verify_backup(backup_dir)
+        backup_root = settings.db_path.parent / "backups"
+        return control_db.verify_backup(_confined_path(backup_dir, backup_root))
 
     @api.post("/backup/restore", dependencies=[Depends(require_role(ROLE_ADMIN))])
     async def restore_backup_endpoint(
         backup_dir: str, target_db: str | None = None
     ):
         """Restore from a verified backup."""
-        result = control_db.restore(backup_dir, target_db)
+        data_root = settings.db_path.parent
+        result = control_db.restore(
+            _confined_path(backup_dir, data_root / "backups"),
+            _confined_path(target_db, data_root) if target_db else None,
+        )
         if result.get("restored"):
             db.add_audit_log(
                 event_type="BACKUP_RESTORED",
