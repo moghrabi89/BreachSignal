@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "breachsignal-cti"
-version = "1.11.0"
+version = "1.12.0"
 description = "Auditable, honest cyber threat-intelligence platform with live OSINT and clearly labelled simulated layers."
 readme = "README.md"
 requires-python = ">=3.11"
