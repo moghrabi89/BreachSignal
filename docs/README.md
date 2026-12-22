@@ -1,6 +1,6 @@
 # BreachSignal Technical Documentation & Architecture Portal
 
-Welcome to the central technical documentation portal for **BreachSignal** (Current Version: `v1.11.0`).
+Welcome to the central technical documentation portal for **BreachSignal** (Current Version: `v1.12.0`).
 
 This directory contains the living engineering specifications, operational guides, and architectural models governing the platform.
 

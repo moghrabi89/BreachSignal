@@ -1,9 +1,9 @@
-# BreachSignal v1.11.0
+# BreachSignal v1.12.0
 
 > **Sovereign Cyber Threat Intelligence, Business Logic Intelligence, Controlled Exploitability & Continuous Retest Platform**
 
 [![Python 3.11 | 3.12 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
-[![Release v1.11.0](https://img.shields.io/badge/release-v1.11.0-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.11.0)
+[![Release v1.12.0](https://img.shields.io/badge/release-v1.12.0-green.svg)](https://github.com/moghrabi89/BreachSignal/releases/tag/v1.12.0)
 [![CI Pipeline](https://img.shields.io/badge/CI%20Pipeline-required%20gates-brightgreen.svg)](https://github.com/moghrabi89/BreachSignal/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -55,7 +55,7 @@ Designed for security operations centers, sovereign enterprises, and critical in
 
 ```text
  ┌─────────────────────────────────────────────────────────────────────────────┐
- │                         BREACHSIGNAL v1.11.0 PLATFORM                       │
+ │                         BREACHSIGNAL v1.12.0 PLATFORM                       │
  ├──────────────────────────────────────┬──────────────────────────────────────┤
  │  SOVEREIGN CTI & ATTACK SURFACE      │  CONTINUOUS RETEST & VERIFIED CLOSURE│
  │  • Surface OSINT (DNS/TLS/HTTP)      │  • Authoritative Targeted Retesting  │
@@ -392,7 +392,8 @@ CCI Phase 9 keeps SQLite at Schema v18 and adds no backend truth fields. The exi
 
 ## Version Release History
 
-- **v1.11.0 — Competitive Capability Intelligence (CCI) v1 Canonical Closure (Current):** Evidence-backed source registry, capability ontology, provenance-preserving evidence intake, deterministic mapping, reproducible local benchmarks, explainable comparative scoring, freshness/material-delta tracking, policy-gated roadmap candidates, integrated Intelligence UX, and immutable release provenance over SQLite Schema v18. Unknown/stale/contradicted state remains fail-honest, and roadmap approval never grants implementation authority.
+- **v1.12.0 — Security & Quality Remediation (Current):** Enforced CSRF and login lockout, evidence-based exploitability proof behind the SSRF-safe client, DOM-only frontend rendering, fail-closed retest semantics and pinned developer tooling. Schema unchanged (v18).
+- **v1.11.0 — Competitive Capability Intelligence (CCI) v1 Canonical Closure:** Evidence-backed source registry, capability ontology, provenance-preserving evidence intake, deterministic mapping, reproducible local benchmarks, explainable comparative scoring, freshness/material-delta tracking, policy-gated roadmap candidates, integrated Intelligence UX, and immutable release provenance over SQLite Schema v18. Unknown/stale/contradicted state remains fail-honest, and roadmap approval never grants implementation authority.
 - **v1.8.0 — Continuous Retest historical milestone:** Introduced targeted retesting, lifecycle transitions and regression detection. The historical 17/17 closure claim attached to this lineage was later superseded by the 2026-11-08 independent forensic audit; current `main` contains the resulting remediation, while canonical 17/17 re-certification remains pending.
 - **v1.7.0 — Controlled Exploitability Proof v1:** Bounded, non-destructive, state-preserving exploitability proof plans (`EXPLOITABILITY_PROOF_PLAN`), mandatory automated rollback and cleanup guarantees, multi-stage attack path correlation, and `CONTROLLED_EXPLOITABILITY` policy profile.
 - **v1.6.0 — Business Logic Intelligence & Validation v1:** Evidence-driven workflow and business-rule validation, invariant extraction from application states and input surfaces, bounded sequence & prerequisite validator, replay & idempotency validator, limit & quantity boundary validator, role/state/approval-chain dual-control validator, `BUSINESS_LOGIC_VALIDATION` policy profile, and dedicated Chromium E2E assertions.
