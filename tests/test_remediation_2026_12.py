@@ -262,5 +262,16 @@ class ProverEvidenceTests(unittest.TestCase):
         self.assertEqual(response["status"], 0)
 
 
+class FrontendMarkupSinkTests(unittest.TestCase):
+    def test_no_script_uses_an_html_parsing_sink(self) -> None:
+        sinks = ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write")
+        scripts = sorted((Path(__file__).resolve().parent.parent / "frontend").glob("*.js"))
+        self.assertTrue(scripts)
+        for script in scripts:
+            source = script.read_text(encoding="utf-8")
+            with self.subTest(script=script.name):
+                self.assertEqual([sink for sink in sinks if sink in source], [])
+
+
 if __name__ == "__main__":
     unittest.main()
