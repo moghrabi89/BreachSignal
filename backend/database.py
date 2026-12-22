@@ -25,6 +25,9 @@ from typing import Any
 
 logger = logging.getLogger("BreachSignal.Database")
 
+# Sessions unused for this long are rejected.
+SESSION_IDLE_SECONDS = 8 * 3600
+
 SCHEMA_VERSION = 18
 
 _DDL = """
@@ -4265,6 +4268,25 @@ class Database:
             ).fetchall()
         return [self._scan_job_row(row) for row in rows], int(total)
 
+    def count_active_scan_jobs(self) -> int:
+        """Jobs that still occupy a queue slot; finished history does not count."""
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS c FROM scan_jobs WHERE status IN ('QUEUED', 'RUNNING')"
+            ).fetchone()
+        return int(row["c"])
+
+    def prune_finished_scan_jobs(self, keep: int) -> None:
+        """Bound the history of finished jobs."""
+        with self._write() as conn:
+            conn.execute(
+                "DELETE FROM scan_jobs WHERE status IN ('COMPLETED', 'FAILED') "
+                "AND id NOT IN (SELECT id FROM scan_jobs "
+                "WHERE status IN ('COMPLETED', 'FAILED') "
+                "ORDER BY finished_at DESC LIMIT ?)",
+                (keep,),
+            )
+
     def update_scan_job(
         self,
         job_id: str,
@@ -4286,7 +4308,7 @@ class Database:
         if finished_at is not None:
             updates.append("finished_at = ?")
             params.append(finished_at)
-        if result is not None:
+        if result is not None or result_id is not None:
             updates.append("result_id = ?")
             params.append(result_id or f"result-{uuid.uuid4().hex[:12]}")
         if error is not None:
@@ -4386,6 +4408,13 @@ class Database:
             return None
         return dict(row)
 
+    def set_admin_password(self, user_id: str, password_hash: str) -> None:
+        with self._write() as conn:
+            conn.execute(
+                "UPDATE admin_users SET password_hash = ? WHERE id = ?",
+                (password_hash, user_id),
+            )
+
     def admin_user_exists(self) -> bool:
         with self._read() as conn:
             row = conn.execute(
@@ -4432,7 +4461,13 @@ class Database:
             expires = datetime.fromisoformat(str(row["expires_at"]).replace("Z", "+00:00"))
             if expires.tzinfo is None:
                 expires = expires.replace(tzinfo=UTC)
-            if expires <= datetime.now(UTC):
+            now = datetime.now(UTC)
+            if expires <= now:
+                return None
+            last_seen = datetime.fromisoformat(str(row["last_seen_at"]).replace("Z", "+00:00"))
+            if last_seen.tzinfo is None:
+                last_seen = last_seen.replace(tzinfo=UTC)
+            if now - last_seen > timedelta(seconds=SESSION_IDLE_SECONDS):
                 return None
         except (ValueError, TypeError):
             return None

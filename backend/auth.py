@@ -35,17 +35,17 @@ DEFAULT_TENANT = "default"
 
 API_KEY_HEADER = APIKeyHeader(name="X-API-Key", auto_error=False)
 
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
 # Session cookie names
 SESSION_COOKIE = "breachsignal_session"
 CSRF_COOKIE = "breachsignal_csrf"
 
 # Session lifetime: 8 hours idle, absolute 24 hours
-SESSION_IDLE_SECONDS = 8 * 3600
 SESSION_ABSOLUTE_SECONDS = 24 * 3600
 
 # Login throttling
 MAX_FAILED_LOGINS = 5
-LOGIN_BACKOFF_SECONDS = 300  # 5 minutes backoff after threshold
 LOGIN_WINDOW_SECONDS = 900  # 15-minute window for counting failures
 
 _ph = PasswordHasher()
@@ -170,6 +170,10 @@ def make_auth_dependency(
                     tenant_id=principal.tenant_id,
                     auth_type="session",
                 )
+                # Cookies are sent automatically by browsers, so state-changing
+                # session requests must also prove knowledge of the CSRF token.
+                if request.method not in SAFE_METHODS:
+                    validate_csrf_token(request)
                 set_current_principal(principal)
                 request.state.principal = principal
                 request.state.auth_type = "session"
